@@ -1,0 +1,220 @@
+(footprint "SNES_Controller_Socket_RightAngle"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "SNES controller socket, 7 pins, PCB mount, right angle, face on the board edge; pin row from the raphnet-tech vertical socket drawing rev. 3, housing depth estimated (check against a real socket)")
+	(tags "SNES Super Nintendo controller pad socket connector right angle horizontal")
+	(property "Reference" "REF**"
+		(at 13.25 -3.5 0)
+		(layer "F.SilkS")
+		(uuid "9a54f58b-8149-5586-b83b-be27850c4cc7")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "SNES_Controller_Socket_RightAngle"
+		(at 13.25 9.5 0)
+		(layer "F.Fab")
+		(uuid "11ec5a8e-eeb7-541a-b05d-bc1509342baa")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" "https://www.raphnet-tech.com/products/snes_controller_connector/"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "68c8ce05-d2b7-5fa4-acb2-b819ce8e5cff")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" "SNES controller socket, right angle"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "69aaf895-fdbc-5b83-b6a7-f5e2b22e0b13")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr through_hole)
+	(fp_rect
+		(start -5.76 -1.5)
+		(end 32.79 13)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "d56a90a5-f935-5202-ad0b-9f86880eff30")
+	)
+	(fp_rect
+		(start -7.705 13)
+		(end 34.735 15)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "1cb17373-e5dd-5c5b-8ac8-4f68650be2d1")
+	)
+	(fp_rect
+		(start -5.87 -1.61)
+		(end 32.9 13)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "eb85d74c-907c-51c4-9afe-7eae4082896b")
+	)
+	(fp_line
+		(start -8.705 15)
+		(end 35.735 15)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "Dwgs.User")
+		(uuid "f69b6bf4-f6ba-5a12-9c6d-201e7bdec835")
+	)
+	(fp_text user "PCB edge"
+		(at 13.25 16.2 0)
+		(layer "Dwgs.User")
+		(uuid "7386ba56-f2b0-5725-a1d4-784c4afb2416")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_text user "${REFERENCE}"
+		(at 13.25 7.5 0)
+		(layer "F.Fab")
+		(uuid "01ed26d4-39dc-50ea-98d1-0225e90ce8be")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_text user "flat end"
+		(at 2 10.5 0)
+		(layer "F.Fab")
+		(uuid "aec19a52-b55e-5fb3-a44d-ad22735ccec0")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_text user "round end"
+		(at 24.5 10.5 0)
+		(layer "F.Fab")
+		(uuid "cb348c0f-beb6-5466-9585-a2e1ed764785")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_line
+		(start -3.2 -1.2)
+		(end -3.2 1.2)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "ca02c445-d166-5f74-a404-cf0239fb8484")
+	)
+	(fp_rect
+		(start -8.205 -2)
+		(end 35.235 15.5)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "9009361a-3cef-549c-aa49-d0a074fd0f75")
+	)
+	(pad "1" thru_hole rect
+		(at 0 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "2e582036-d55f-5504-a9ad-91236e53350d")
+	)
+	(pad "2" thru_hole circle
+		(at 4 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "b443c3e1-9a87-59d1-b0c1-3ce69991b7dc")
+	)
+	(pad "3" thru_hole circle
+		(at 8 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "b9a9ae80-7657-53e1-b485-125a2d9e4da1")
+	)
+	(pad "4" thru_hole circle
+		(at 12 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "03883685-e9f9-5993-ab94-07590d02df70")
+	)
+	(pad "5" thru_hole circle
+		(at 18.5 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "db66210c-ff6a-5468-9728-8182c22496e0")
+	)
+	(pad "6" thru_hole circle
+		(at 22.5 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "53d80538-6340-51be-a29e-3af0a7d15d65")
+	)
+	(pad "7" thru_hole circle
+		(at 26.5 0)
+		(size 2.5 2.5)
+		(drill 1.25)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "bae7d501-b6ad-56c6-bb6d-2939475a5e69")
+	)
+	(embedded_fonts no)
+)

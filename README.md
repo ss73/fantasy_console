@@ -6,3 +6,5 @@ ESP32-S3 I/O controller.
 
 - [`SPEC.md`](SPEC.md): the hardware and software specification
 - [`emulator/`](emulator/): the desktop emulator, ROMs, demos and tools (see its README)
+- [`schematic.svg`](schematic.svg): wiring of the breadboard prototype
+- [`hardware/`](hardware/): KiCad schematic for the PCB (not yet verified on hardware)

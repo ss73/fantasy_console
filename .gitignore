@@ -6,3 +6,10 @@ tools/cc65/
 *.sav
 fcemu-*.png
 .DS_Store
+
+# KiCad local and generated files
+*.kicad_prl
+*-backups/
+fp-info-cache
+_autosave-*
+~*.lck

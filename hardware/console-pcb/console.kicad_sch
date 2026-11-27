@@ -1,0 +1,262 @@
+(kicad_sch
+	(version 20260306)
+	(generator "eeschema")
+	(generator_version "10.0")
+	(uuid "0560b91f-ec9c-57ee-b952-6b0b1179796b")
+	(paper "A4")
+	(title_block
+		(title "Pico Retro Console - PCB")
+		(date "2026-11-27")
+		(rev "0.1")
+		(company "Pico Retro Console")
+		(comment 1 "Not yet verified on hardware; may need updating after breadboard testing")
+		(comment 2 "Hierarchy")
+	)
+	(lib_symbols)
+	(text "Not yet verified on hardware. This design may need updating once\nbreadboard testing is complete (see SPEC.md, PCB version)."
+		(exclude_from_sim no)
+		(at 25.4 30.48 0)
+		(effects
+			(font
+				(size 2 2)
+			)
+			(justify left bottom)
+		)
+		(uuid "cae7807c-9a17-5a83-9d11-961fff35694a")
+	)
+	(sheet
+		(at 203.2 63.5)
+		(size 63.5 25.4)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "2382c548-0152-5282-9b76-9833a9180852")
+		(property "Sheetname" "Video and audio"
+			(at 203.2 62.7884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "video_audio.kicad_sch"
+			(at 203.2 89.4846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b"
+					(page "4")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 114.3 114.3)
+		(size 63.5 25.4)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "36e60b59-1d89-5e47-9f43-73fd2ddc87f8")
+		(property "Sheetname" "Pads and USB"
+			(at 114.3 113.5884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "pads_usb.kicad_sch"
+			(at 114.3 140.2846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b"
+					(page "6")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 25.4 63.5)
+		(size 63.5 25.4)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "831b5de5-6b24-5abe-a8cb-f02d8b0a9c4c")
+		(property "Sheetname" "Main board"
+			(at 25.4 62.7884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "main.kicad_sch"
+			(at 25.4 89.4846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b"
+					(page "2")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 25.4 114.3)
+		(size 63.5 25.4)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "a59d542e-0885-538a-ba1c-a54f6451076c")
+		(property "Sheetname" "IO controller"
+			(at 25.4 113.5884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "io_controller.kicad_sch"
+			(at 25.4 140.2846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b"
+					(page "5")
+				)
+			)
+		)
+	)
+	(sheet
+		(at 114.3 63.5)
+		(size 63.5 25.4)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(fields_autoplaced yes)
+		(stroke
+			(width 0.1524)
+			(type solid)
+		)
+		(fill
+			(color 0 0 0 0)
+		)
+		(uuid "ebfe65b3-b3ec-540e-81ba-490fabd0ab00")
+		(property "Sheetname" "Power"
+			(at 114.3 62.7884 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left bottom)
+			)
+		)
+		(property "Sheetfile" "power.kicad_sch"
+			(at 114.3 89.4846 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left top)
+			)
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b"
+					(page "3")
+				)
+			)
+		)
+	)
+	(sheet_instances
+		(path "/"
+			(page "1")
+		)
+	)
+)

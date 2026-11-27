@@ -576,6 +576,8 @@ Flashing and debugging use no GPIOs: BOOTSEL is on the flash chip-select line, a
 
 Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set in firmware.
 
+[`schematic.svg`](schematic.svg) shows every connection of the breadboard prototype: power input, both boards, the peripherals and the connectors.
+
 **Bill of materials (breadboard prototype)**
 
 | Qty | Part | Notes |
@@ -593,6 +595,26 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 | 1 | Debugprobe (or a second Pico running it) | SWD flashing and debugging |
 | 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 470 µF capacitor (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
 | — | Breadboard, jumper wires |  |
+
+### PCB version
+
+**Not yet verified.** The PCB design in [`hardware/`](hardware/) has not been tested on hardware and may need updating once breadboard testing is complete.
+
+The PCB replaces the breakout modules with discrete parts on one board. The Pico 2 and the ESP32-S3 stay plug-in boards: the ESP module carries the RF certification and a tuned antenna, a bare RP2350 would add its own flash, crystal and power design for no saving at hobby volumes, and both boards are fitted after the carrier is assembled.
+
+| Block | Breadboard | PCB |
+| --- | --- | --- |
+| Pico 2 | Board on headers | The same module with a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) soldered to its GP12–19 end, plugged into two 1×15 sockets (pins 1–15 and 26–40), so it is fitted after the board is assembled; SWD through the Sock's debug pins |
+| ESP32-S3 | DevKitC-1 board | The same DevKitC-1, plugged into two 1×22 sockets beside the Pico 2, its antenna at the board edge over a copper keep-out; it keeps its own 3.3 V regulator, EN delay, GPIO 0 pull-up and USB-to-serial port for flashing, and its 3V3 pin feeds the low side of the level shifters |
+| Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
+| DAC | PCM5102A module | PCM5102A chip with its charge-pump and LDO capacitors, decoupling, an RC output filter and a 3.5 mm jack; FMT, FLT, DEMP and SCK tied low, XSMT high |
+| microSD | SPI breakout | Push-push socket on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to a free GPIO (20–22) |
+| Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 50 mA PTC fuse for the Sock's optional HDMI 5 V header |
+| Protection | Polyfuses and one TVS diode | Also ESD diode arrays on USB-A and both SNES ports, and a TVS on the USB-C input |
+
+**Shared USB pins.** The DevKit's own USB port uses the same GPIO 19 and 20 as the console's USB-A socket, so only one of them can be in use at a time.
+
+**Power.** The DAC gets a small low-noise 3.3 V LDO of its own from the 5 V rail, because the Pico 2's 3.3 V comes from a switching regulator and the ESP's carries Wi-Fi current spikes. The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.
 
 ## Toolchain and roadmap
 
@@ -622,7 +644,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 13. **Bluetooth LE.** Pairing page, BLE keyboards, mice and pads.
 14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
 15. **Lua personality** on the same chips.
-16. **Hardware v2.** Custom PCB and enclosure.
+16. **Hardware v2.** Custom PCB and enclosure (see PCB version).
 
 ## Emulator v0 decisions
 
