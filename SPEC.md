@@ -569,6 +569,15 @@ The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, micro
 
 Flashing and debugging use no GPIOs: BOOTSEL is on the flash chip-select line, and SWD has dedicated pins. Every Pico 2 pin in use carries 3.3 V signals only; all 5 V connectors are on the I/O controller side. Power enters through the dedicated USB-C socket; the Pico 2's micro-USB port is for development only.
 
+**Debug console.** The firmware's debug console runs on UART0 (GPIO 0/1, the debug UART header) and, at the same time, as a USB serial port (CDC, TinyUSB) on the Pico 2's micro-USB, so a single USB cable to a computer is enough to debug the main board without the I/O controller:
+
+- **Output.** Logs, crash reports and the on-device monitor go to both.
+- **Input.** Characters typed into the terminal drive the monitor, or are fed into the keyboard event queue as if they came from the I/O controller, so programs, BASIC and the system menu see real keypresses. Escape sequences stand in for pad buttons, so the system menu can be used with no pad attached.
+- **Flashing.** Opening the USB serial port at 1200 baud reboots the Pico 2 into BOOTSEL, so `picotool` can flash it without the button.
+- The USB device stack is interrupt-driven and runs on core 0, so core 1's video and CPU work is unaffected; the VSYS diodes let the cable stay connected with USB-C power on.
+
+The I/O controller offers the same console for its own firmware on its UART0 header and its micro-USB port.
+
 Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set in firmware.
 
 [`schematic.svg`](schematic.svg) shows every connection of the breadboard prototype: power input, both boards, the peripherals and the connectors.
@@ -616,7 +625,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 - **Cart development (6502).** cc65 suite (`ca65` assembler, `cc65` C compiler, `ld65`) with supplied linker configs for carts and for .prg programs with a BASIC stub, plus include files naming every register; llvm-mos as a second C target once a platform definition exists.
 - **Cart development (Lua).** Any editor; the emulator hot-reloads Lua on save.
 - **Emulator and debugger.** Breakpoints and single-step, memory and RAM-bank viewer, VRAM/tile/sprite/palette viewer, live chip register views, per-frame cycle profiler (CPU, blitter, MXU).
-- **On-device monitor.** ROM bank 1: inspect and edit memory, disassemble, jump — over the UART or on screen.
+- **On-device monitor.** ROM bank 1: inspect and edit memory, disassemble, jump — over the debug console (UART or USB serial, see Pin map) or on screen.
 - **Cart packer and push.** `cartpack` builds a `.cart` from assembled ROM banks or Lua, plus PNG graphics and music files; `cartpush` sends it to the console over Wi-Fi.
 - **I/O controller firmware.** Pico SDK on the Pico 2 W, with TinyUSB, Pico-PIO-USB, BTstack, Bluepad32 and lwIP; flashed over its own micro-USB port or SWD during development, and over Wi-Fi afterwards.
 
