@@ -1,0 +1,950 @@
+# Pico Retro Console — Technical Specification
+
+Draft, November 2026
+
+**Contents**
+
+1. [Overview](#overview)
+2. [Hardware platform](#hardware-platform)
+3. [System architecture](#system-architecture)
+4. [CPU and memory map](#cpu-and-memory-map)
+5. [BASIC](#basic)
+6. [Video (VDP)](#video-vdp)
+7. [Blitter](#blitter)
+8. [Audio (APU)](#audio-apu)
+9. [Math and matrix coprocessor (MXU)](#math-and-matrix-coprocessor-mxu)
+10. [Input](#input)
+11. [I/O controller](#io-controller)
+12. [Networking](#networking)
+13. [System menu and firmware updates](#system-menu-and-firmware-updates)
+14. [Storage and cartridge format](#storage-and-cartridge-format)
+15. [Lua personality and RAM budget](#lua-personality-and-ram-budget)
+16. [Pin map and bill of materials](#pin-map-and-bill-of-materials)
+17. [Toolchain and roadmap](#toolchain-and-roadmap)
+18. [Emulator v0 decisions](#emulator-v0-decisions)
+19. [Open decisions](#open-decisions)
+20. [Sources](#sources)
+21. [Appendix: Register map](#appendix-register-map)
+
+## Overview
+
+The console is a fantasy 8-bit computer on a Raspberry Pi Pico 2: an emulated 65C02 at 8 MHz with banked memory drives a set of memory-mapped virtual chips — a video processor with layers, sprites and a blitter, a 6-voice sound chip, and a math/matrix coprocessor — while an ESP32-S3 I/O controller handles SNES pads, USB and Bluetooth LE input, and Wi-Fi. A cart can instead select a Lua personality that drives exactly the same chips.
+
+The model is the Commodore 64 and Commander X16 school of design: you program registers, not an API. Everything is a proposed default; open choices are listed at the end, and the RP2350 and ESP32-S3 facts that were checked are listed under Sources.
+
+**Design goals**
+
+- **Close to the metal.** Programs talk to hardware through a 256-byte I/O page; there is no hidden OS between the code and the chips.
+- **Better than a VIC-II, still 8-bit in spirit.** 320×240, 256 colours, two scrolling layers, 128 sprites, a blitter, raster interrupts.
+- **One machine, two personalities.** A 65C02 for assembly, C (cc65, llvm-mos) and Microsoft BASIC at power-on; Lua for fast prototyping. Same chips, same register map.
+- **Deterministic.** The CPU, blitter and coprocessor run on a fixed cycle cost model, so a program behaves identically on every unit and in the desktop emulator.
+- **Cheap and buildable.** Off-the-shelf modules, HDMI out, USB power.
+
+**Non-goals for v1**
+
+- Cycle-exact emulation of any real machine, or running existing C64 or X16 software.
+- An on-device code editor.
+
+## Hardware platform
+
+The target is the Pico 2 (RP2350), not the original Pico (RP2040): its HSTX peripheral drives DVI almost for free, and its 520 KB of SRAM fits a double-buffered 320×240 screen plus a usable Lua heap.
+
+| Property | Pico (RP2040) | Pico 2 (RP2350) — chosen |
+| --- | --- | --- |
+| CPU | 2× Cortex-M0+, 133 MHz | 2× Cortex-M33 (or Hazard3 RISC-V), 150 MHz |
+| Floating point | Software only | Single-precision FPU per core |
+| SRAM | 264 KB | 520 KB |
+| On-board flash | 2 MB | 4 MB |
+| PIO | 2 blocks, 8 state machines | 3 blocks, 12 state machines |
+| DVI output | PIO + heavy CPU (PicoDVI) | HSTX peripheral, hardware TMDS encode |
+
+**Clocking.** The 65C02 interpreter needs roughly 18 host cycles per emulated cycle to hold 8 MHz. Stock 150 MHz may be enough; the plan assumes a 252 MHz overclock (a multiple of the 25.2 MHz DVI pixel clock, widely used in Pico DVI projects) and will be confirmed by benchmark at milestone 2.
+
+**Optional PSRAM.** Boards such as the Pimoroni Pico Plus 2 add 8 MB PSRAM on the QSPI bus. v1 does not depend on it; if present, it can hold larger carts, sample banks, or a bigger Lua heap.
+
+**Power.** The console has its own USB-C power socket; the Pico 2's micro-USB port is used only for development, so reflashing or swapping a debug cable never restarts the console.
+
+- **Input.** A USB-C socket with 5.1 kΩ pull-downs on CC1 and CC2, which makes any USB-C charger supply 5 V without a negotiation chip, followed by a polyfuse, a TVS diode, a 470 µF bulk capacitor for the ESP's Wi-Fi current spikes, and an optional power switch and LED.
+- **Distribution.** The 5 V rail feeds the Pico 2's VSYS through a Schottky diode, the ESP board's 5 V pin, the USB-A socket through its 500 mA polyfuse, and the SNES pads.
+- **Budget.** Worst case about 1.2 A in short peaks: Wi-Fi transmit bursts on the ESP plus up to 500 mA for a device on the USB-A port. The charger must offer at least 1.5 A; 3 A is recommended and is what most phone chargers advertise.
+- **Why not the Pico's own port.** Its micro-USB connector and on-board diode are sized for the Pico alone, not for the ESP and a USB device as well.
+- **Two cables during development.** With USB-C power and the Pico's micro-USB both connected, the two diodes into VSYS keep the supplies apart, as the Pico datasheet recommends for powering through VSYS. The ESP board's own USB ports also feed its 5 V rail; until its schematic confirms a diode there, its USB port is used only with the console's USB-C power unplugged.
+- **Later option.** Reading the CC voltage on an ADC pin would let the console warn about a charger offering only 500 mA. That needs moving I2S from GPIO 26–28 to the free GPIO 20–22, so it is not in v1.
+
+## System architecture
+
+The firmware is a set of virtual chips (VDP, blitter, APU, MXU, input, timers) behind one register map, plus a swappable CPU personality that drives them; the cart header picks the personality at load time.
+
+![System architecture: a cart picks the CPU personality on core 0, which drives the chips on both cores through the bus decoder](architecture.svg)
+
+Swapping the highlighted box is the only difference between a 6502 cart and a Lua cart; every chip, register and cost model stays the same.
+
+**Personalities**
+
+| Personality | Program form | Reaches the chips by | Timing model |
+| --- | --- | --- | --- |
+| 65C02 (primary) | Machine code in ROM and RAM banks | Loads and stores to the I/O page at $9F00–$9FFF | Fixed 8 MHz, cycle-counted; interrupts from VDP, blitter, timers |
+| Lua 5.4 | Lua source or bytecode | `poke`/`peek` on the same addresses, plus a helper library | Frame callbacks at 60 Hz |
+
+The personality layer is a small C interface (`reset`, `run_cycles`, `irq`, `bus_read`, `bus_write`), so further personalities — a Z80 or 6809, for example — can be added later without touching the chips.
+
+**Core split.** Core 0 runs the personality, the bus decoder and the MXU (its results must be ready at a deterministic cycle). Core 1 runs everything tied to the display clock: VDP scanline compositing, the blitter, and the APU mixer.
+
+**Determinism.** Chips advance in CPU-cycle time, not wall-clock time. A blit or matrix batch completes after its modelled cycle cost, whatever the real host speed, so the same program produces the same frames on hardware and in the emulator.
+
+## CPU and memory map
+
+The CPU is a WDC 65C02 (including `BBR`/`BBS`/`RMB`/`SMB`, `STP`, `WAI`) at a fixed 8 MHz — 133,350 cycles per 60 Hz frame (525 DVI lines × 254 cycles) — with a 64 KB address space laid out like the Commander X16: fixed RAM, an 8 KB RAM bank window, a 16 KB ROM bank window, and one I/O page.
+
+| Address | Size | Contents |
+| --- | --- | --- |
+| `$0000` | 1 B | RAM bank select (window at `$A000`) |
+| `$0001` | 1 B | ROM bank select (window at `$C000`) |
+| `$0002`–`$00FF` | 254 B | Zero page |
+| `$0100`–`$01FF` | 256 B | Stack |
+| `$0200`–`$03FF` | 512 B | Kernal variables and RAM vectors (IRQ, BRK, NMI) |
+| `$0400`–`$9EFF` | 38.75 KB | Fixed program RAM |
+| `$9F00`–`$9FFF` | 256 B | I/O page (chip registers) |
+| `$A000`–`$BFFF` | 8 KB | Banked RAM window: 16 banks = 128 KB (256 banks = 2 MB with PSRAM) |
+| `$C000`–`$FFFF` | 16 KB | Banked ROM window; vectors at `$FFFA`–`$FFFF` |
+
+**ROM banks.** Bank 0 is the kernal: reset, IRQ dispatch through a RAM vector at `$0300`, a jump table at `$FF00` (text out, file load/save, pad read, music driver tick). Bank 1 is a machine-code monitor. Bank 2 is BASIC (see BASIC). Banks 3–130 are cart ROM, stored in the flash cart slot and served to the CPU through a RAM bank cache.
+
+**Code placement.** Nothing on a hot path runs or fetches from flash. Flash is read through a small XIP cache (16 kB, two-way set-associative, 1-cycle hit, per the RP2350 datasheet), and any miss stalls for a flash read. While flash is being written, nothing can execute from it at all.
+
+| Code or data | Where it runs from | Why |
+| --- | --- | --- |
+| Core 1 (VDP, blitter, APU mixer, DMA and IRQ handlers) | SRAM, always | Video and audio must not stall, including during flash writes |
+| Active personality's inner loop (65C02 interpreter or Lua VM core) plus bus decode and MXU | SRAM, loaded at cart start as an overlay | Holds the \~18 host cycles per emulated cycle budget |
+| Boot, launcher, FatFs, LittleFS, rest of Lua | Flash (XIP) | Cold paths; saves SRAM |
+| Kernal ROM (bank 0) | SRAM, always resident | IRQ handlers and vectors are hit constantly |
+| BASIC (bank 2) and cart ROM banks 3–130 | 4-slot SRAM bank cache, filled from flash | Predictable fetch speed without loading the whole cart |
+| Monitor ROM (bank 1) | Flash (XIP) | Not speed-critical |
+
+Hot functions are placed with the SDK's `__not_in_flash_func()`; the whole image is not copied to RAM, because the SRAM is needed for VRAM and RAM banks.
+
+**ROM bank cache.** Four 16 KB SRAM slots hold the most recently used cart banks; writing `$0001` to select a cached bank costs nothing extra. A miss replaces the least recently used slot with a DMA copy of 16 KB from flash, roughly 0.5 ms (about 3% of a frame, to be measured). Emulated cycle counts are unaffected, so game logic stays deterministic; only real-time headroom is spent. Carts should keep their frequently switched banks to four or fewer; an optional refinement executes a missed bank directly from flash while the copy completes in the background.
+
+**I/O page**
+
+| Range | Chip |
+| --- | --- |
+| `$9F00`–`$9F0F` | System: IRQ status/enable, 2 timers, frame and cycle counters, RNG, debug out |
+| `$9F10`–`$9F17` | Input: two pad slots |
+| `$9F18`–`$9F1F` | Storage mailbox (kernal file calls) |
+| `$9F20`–`$9F3F` | VDP: VRAM ports, layers, scroll, raster IRQ, display list |
+| `$9F40`–`$9F5F` | Blitter |
+| `$9F60`–`$9F7F` | APU |
+| `$9F80`–`$9F9F` | MXU math/matrix coprocessor |
+| `$9FA0`–`$9FAF` | Keyboard and mouse |
+| `$9FB0`–`$9FBF` | Modem (Wi-Fi serial) |
+| `$9FC0`–`$9FFF` | Reserved for expansion |
+
+Register-level detail: [Register map](#appendix-register-map)
+
+**Interrupts.** One IRQ line, eight sources (VSYNC, raster line, sprite collision, blit done, timer, I/O, APU FIFO, MXU done), each enabled and acknowledged in the system block. The two timers share one source; `TIMER_CTRL` says which fired. The I/O source covers key events, mouse button changes and modem data. The system menu is run by the firmware outside the CPU, so NMI is reserved.
+
+## BASIC
+
+When no cart autoboots and a keyboard is connected, the console starts in Microsoft BASIC for 6502, version 1.1, released by Microsoft under the MIT license in 2025 ([microsoft/BASIC-M6502](https://github.com/microsoft/BASIC-M6502)). It is extended with console commands, and its floating point runs on the MXU.
+
+**Boot rule**
+
+| Situation at power-on | What starts |
+| --- | --- |
+| A cart is marked to autoboot | The cart |
+| Otherwise, a keyboard is connected | BASIC, at the `READY.` prompt |
+| Otherwise (pads only) | The launcher, since BASIC needs a keyboard |
+
+The system menu's Start-up page can override this to always start BASIC or always start the launcher. From BASIC, `CARTS` opens the launcher and `CART"name"` starts a cart directly.
+
+**Port.** The original source is converted to ca65 syntax and lives in ROM bank 2. BASIC and the kernal share the one 16 KB ROM window, so BASIC calls kernal routines through small trampolines in fixed RAM that switch banks and back, as on the Commander X16; the few dozen extra cycles per call do not matter for BASIC. The I/O hooks are character output to the VDP text layer, keyboard input from the key FIFO, and `LOAD`/`SAVE` through the storage mailbox. Programs live in fixed RAM (`$0400`–`$9EFF`), so the start-up banner reports about 38,000 bytes free.
+
+**Floating point on the MXU.** BASIC's own floating-point package is removed, which also frees ROM space. All floating-point maths goes through the MXU in float32:
+
+- Variables and arrays store 4-byte IEEE float32 values instead of Microsoft's 5-byte format.
+- `+ - * /`, `^`, `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `LOG`, `EXP` and `RND` map to MXU operations (`LOG` and `EXP` are added to the MXU for this).
+- Number-to-text and text-to-number conversion are rewritten on top of MXU multiply and divide.
+- Integer variables (`A%`) stay 16-bit and need no MXU.
+- **Consequence:** about 7 significant digits instead of about 9. `PRINT 1/3` shows `.3333333`, and type-in listings from the C64 era can print slightly different results in the last digits.
+
+**Console commands**
+
+| Command | Does |
+| --- | --- |
+| `VPOKE addr, v` / `VPEEK(addr)` | Write / read VRAM (17-bit address) through a data port |
+| `BANK n` | Select the RAM bank at `$A000` |
+| `SPRITE n, x, y, tile [, flags]` | Set a sprite's position, graphics and attributes |
+| `SOUND voice, freq, vol, wave [, adsr]` | Program an APU voice and gate it |
+| `JOY(n)` | Buttons of pad slot n, in the auto-read layout (bit 0 = B) |
+| `LINE x1, y1, x2, y2, c` / `BOX x1, y1, x2, y2, c [, fill]` | Draw with the blitter on the bitmap layer |
+| `BLIT src, dst, w, h` | Blitter copy within VRAM |
+| `CARTS` / `CART"name"` | Open the launcher / start a cart |
+| `MON` | Enter the machine-code monitor (ROM bank 1); `X` returns to BASIC |
+| File commands | See Program files below |
+
+The new keywords are appended to BASIC's keyword table and dispatched by its statement parser; apart from the floating-point package, the original code stays intact.
+
+**Program files.** BASIC and machine-code programs share one format, as on the C64: a `.prg` file is a 2-byte little-endian load address followed by the data. BASIC programs are saved with load address `$0401`, the start of the BASIC program area. Files live in `/basic` on the SD card.
+
+| Command | Does |
+| --- | --- |
+| `LOAD"name"` | Loads a BASIC program at BASIC start whatever the header says, and relinks its lines (like C64 `LOAD"name",8`) |
+| `LOAD"name",8,1` | Loads machine code at the address in the header (like C64 `LOAD"name",8,1`); an address in `$A000`–`$BFFF` lands in the selected RAM bank. The device number is accepted and ignored, since there is only one drive. |
+| `RUN"name"` | Loads a BASIC program and runs it |
+| `SAVE"name"` | Saves the BASIC program as a `.prg` |
+| `BSAVE"name", start, end` | Saves a memory range as a `.prg` with `start` as its load address |
+| `VLOAD"name", addr` | Loads a raw file (no header) into VRAM: tiles, sprites, palettes |
+| `DIR` | Lists `/basic` |
+| `SYS addr` | Starts machine code (standard MS BASIC) |
+
+- **Machine code that runs with `RUN`.** Assembled programs can start with a one-line BASIC stub (`10 SYS 1037`), so `LOAD` then `RUN` works as for BASIC; the supplied cc65 linker config produces this automatically.
+- **Plain-text BASIC.** `LOAD` also accepts `.bas` text files and tokenizes them while loading, and `SAVE"name.bas"` writes plain text, so programs can be edited on a PC and sent over with `cartpush`.
+- **Compatibility.** C64 `.prg` files do not run here: the hardware differs, BASIC starts at `$0401` rather than `$0801`, and the kernal is different. Old type-in listings work best typed in or loaded as `.bas` text.
+
+## Video (VDP)
+
+The VDP owns 128 KB of VRAM that the CPU reaches only through auto-incrementing data ports or the blitter; each scanline it composites two background layers and up to 128 sprites through a 256-colour palette and sends the result out as 640×480 DVI.
+
+| Parameter | Value |
+| --- | --- |
+| Output | DVI (HDMI-compatible), 640×480 @ 60 Hz; logical 320×240, each pixel 2×2 |
+| VRAM | 128 KB, separate from CPU memory |
+| CPU access | 2 address/data ports, 17-bit address, auto-increment step 0, ±1, ±2 … ±320 |
+| Palette | 256 entries × RGB565, at VRAM `$1FA00`; rewritable per scanline |
+| Layers | 2, each tile or bitmap mode, independent scroll X/Y, enable bit |
+| Tile mode | 1, 2, 4 or 8 bpp; 8×8 or 16×16 tiles; maps 32–256 cells per side; 16-bit cells (tile 0–1023, flip H/V, 4-bit palette offset) |
+| Bitmap mode | 320×240 at 4 bpp (37.5 KB) or 8 bpp (75 KB), palette offset |
+| Sprites | 128, attribute table at VRAM `$1FC00` (8 B each); 8–64 px per side; 4 or 8 bpp; flip; palette offset; depth: behind, between or in front of layers |
+| Sprite limits | 64 sprites or 512 sprite pixels per scanline, whichever comes first |
+| Collision | 4-bit collision mask per sprite; overlap sets a flag and can raise an IRQ |
+| Raster | Readable scanline counter; line-compare IRQ; VSYNC IRQ |
+| Text | 8×8 font in kernal ROM, copied to VRAM at boot for a text layer |
+
+**Display list.** A list in VRAM of (scanline, register, value) entries that the VDP applies at the start of each matching line — a copper-style coprocessor. It gives split screens, palette gradients and per-line scroll with no CPU time.
+
+**VRAM layout at boot.** `$00000`–`$1EFFF` (124 KB) free for bitmaps, tile maps, tiles and sprite graphics; `$1F000`–`$1F9FF` display list and font, `$1FA00`–`$1FBFF` palette, `$1FC00`–`$1FFFF` sprite attributes.
+
+**Double buffering.** Two 4 bpp bitmaps fit in VRAM; an 8 bpp bitmap is single-buffered and redrawn by the blitter during vblank, or double-buffered if spare SRAM is given to VRAM (see Open decisions).
+
+## Blitter
+
+The blitter is a VRAM rectangle and primitive engine with six operations; the CPU sets up to 14 registers, writes GO, and keeps running while the blit completes after a fixed, documented number of CPU cycles.
+
+| Op | What it does | Cost model (CPU cycles at 8 MHz) |
+| --- | --- | --- |
+| `COPY` | VRAM → VRAM rectangle, any source/destination stride, flip X/Y | 8 + 1 per 2 bytes |
+| `FILL` | Rectangle filled with one colour | 8 + 1 per 4 bytes |
+| `KEY` | Copy skipping a transparent colour (software sprites, masked tiles) | 8 + 1 per pixel |
+| `DMA` | CPU RAM or a RAM bank → VRAM rectangle | 8 + 1 per byte |
+| `LINE` | Bresenham line, one colour, clipped | 16 + 1 per pixel |
+| `TRI` | Flat-filled triangle, one colour, clipped (pairs with the MXU for 3D) | 32 + 1 per pixel |
+
+A full-screen 8 bpp clear is 76,800 bytes = 19,208 cycles, about 14% of a frame.
+
+- **Formats.** 4 bpp or 8 bpp, matching the target layer; colour key and fill colour are palette indices.
+- **Pixel mode.** With `FORMAT` bit 3 set, `COPY`, `FILL`, `KEY` and `DMA` take pixel coordinates instead of byte addresses: `SRC` and `DST` are the origins of the source and target bitmaps (strides as usual), `X0`/`Y0` is the signed destination position, `X1`/`Y1` the source offset and `X2`/`Y2` the target's size for clipping. At 4 bpp the blitter shifts nibbles itself, so a blit can start at any pixel, sit partly off any edge and be cut from anywhere in a sheet. Cost: 1 extra cycle per row when source and destination start on different nibbles; clipped pixels cost nothing. Byte addressing (bit 3 clear) stays the default.
+- **Bobs.** A bob is a pixel-mode `KEY` blit: `COPY` the background under it to spare VRAM, `KEY` the bob on top, and `COPY` the background back before the next frame's draw. The colour in `KEY` is transparent, so a 4 bpp bob has 15 visible colours; there is no separate mask.
+- **Clipping.** `LINE` and `TRI` clip to the rectangle in `WIDTH`/`HEIGHT`. In pixel mode, `COPY`, `FILL`, `KEY` and `DMA` clip to the target bitmap's size in `X2`/`Y2`, including negative positions; byte-mode blits are not clipped.
+- **Queue.** One command can be queued while another runs; `BUSY` clears when both are done, optionally raising the blit-done IRQ.
+- **Contention.** Touching a VDP data port while the blitter is busy stalls the CPU until the blit finishes, so VRAM is never seen half-written.
+- **Implementation.** Core 1 executes the blit between scanlines; the result is committed at its modelled completion cycle, so timing is identical on hardware and in the emulator.
+
+## Audio (APU)
+
+The APU is a SID-flavoured register-programmed synth: 4 oscillator voices and 2 PCM FIFO voices, mixed on core 1 at 22,050 Hz and sent to an I2S DAC. The CPU plays a note by writing frequency, waveform and envelope registers and setting a gate bit.
+
+| Parameter | Value |
+| --- | --- |
+| Output | I2S to a PCM5102A DAC, 16-bit, 22,050 Hz, mono (pan register reserved for stereo) |
+| Voice access | `VOICE_SEL` picks voice 0–5; the registers after it then address that voice |
+| Oscillator voices | 4: pulse (16 widths), triangle, sawtooth, noise; frequency = value × 22,050 / 65,536 Hz (0.34 Hz steps) |
+| Envelope | Attack, decay, sustain, release, 16 steps each; gate bit starts attack/release |
+| Modulation | Hard sync and ring modulation from the previous voice |
+| PCM voices | 2, 8-bit signed, 2 KB FIFO each, rate register, half-empty IRQ, loop mode |
+| Master | Master volume, per-voice volume 0–63 |
+
+**Music.** No tracker in hardware. The kernal ships a music driver (called once per VSYNC IRQ) that plays a compact pattern format by writing APU registers; programs can replace it with their own.
+
+## Math and matrix coprocessor (MXU)
+
+The MXU gives the 65C02 what it lacks — multiply, divide, square root, trig, floating point and 4×4 matrix transforms — as a register-mapped coprocessor. Combined with the blitter's `LINE` and `TRI` ops, it makes flat-shaded and wireframe 3D practical on an 8-bit CPU.
+
+**Number formats** (selected per operation by `FMT`): 16/32-bit integer, signed 16.16 fixed point (the default, easiest from assembly), and IEEE 754 float32. Angles are 65,536 units per turn in the integer and 16.16 formats, and radians in float32 (which BASIC uses).
+
+**Registers.** Three 32-bit operands `A`, `B` and `C` (`C` is used by the matrix builders), a 32-bit result `R`, an op register, a status register (busy, divide-by-zero, overflow, domain error), and a matrix and vertex block. Reading `R` before the op's cost has elapsed stalls the CPU, so code never reads a stale result. The opcode table is in the [register map](#mxu-opcodes).
+
+| Operation | Cost (CPU cycles) |
+| --- | --- |
+| `MUL` integer 16×16 → 32 | 4 |
+| `MUL` 16.16 fixed | 6 |
+| `DIV`, `MOD` (integer or fixed) | 20 |
+| `SQRT`, `RSQRT` | 20 |
+| `SIN`, `COS` | 8 |
+| `ATAN2` | 24 |
+| `LOG`, `EXP` (natural log and e^x; used by BASIC) | 32 |
+| Float `ADD`, `SUB`, `MUL` | 8 |
+| Float `DIV` | 24 |
+| Conversions (int ↔ fixed ↔ float) | 4 |
+| Matrix build (identity, translate, scale, rotate X/Y/Z) | 16 |
+| Matrix × matrix (4×4) | 96 |
+| Vertex transform, per vertex | 48 |
+
+**Matrix unit.** Eight 4×4 matrix slots inside the MXU, loaded through an auto-incrementing port or built by op. `MMUL` multiplies slot a × slot b into slot c, so a model-view-projection chain is three ops.
+
+**Vertex batches.** Point `VSRC` at an array of vertices in CPU RAM or a RAM bank (x, y, z as 16.16, 12 bytes each, or packed 8.8, 6 bytes each), set `VCOUNT`, pick a matrix slot and go. The MXU writes screen X, Y and depth as 16-bit integers to `VDST`, with optional perspective divide and viewport mapping. 1,000 vertices cost 48,000 cycles, about 36% of a frame, and the CPU can keep working while the batch runs.
+
+```
+; R = A × B in 16.16 fixed point (ca65)
+        lda #FMT_FIX16
+        sta MXU_FMT
+        ldx #3
+@copy:  lda val_a,x
+        sta MXU_A,x
+        lda val_b,x
+        sta MXU_B,x
+        dex
+        bpl @copy
+        lda #OP_MUL
+        sta MXU_OP
+        lda MXU_R+2       ; integer part, low byte
+```
+
+## Input
+
+Programs read two pad slots the NES way: strobe a latch register, then read a serial register once per button, one bit per read. An SNES-style auto-read mode, off at reset, can instead latch both slots into 16-bit registers at every vblank. Behind the slots, the ESP32-S3 I/O controller gathers input from the SNES ports, USB and Bluetooth LE.
+
+- **Manual read (default).** Write 1 then 0 to bit 0 of `JOY_CTRL` to latch both slots. Each read of `JOY1_SERIAL` or `JOY2_SERIAL` returns the next button in bit 0 and shifts.
+- **Bit order:** B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, then four 0s, then 1s for every further read — the sequence a real SNES pad shifts out.
+- **Polarity:** 1 = pressed (NES-style), on both the serial and auto-read registers.
+- **Auto-read (optional).** Setting bit 7 of `JOY_CTRL` latches both slots at the start of each vblank into `JOY1_AUTO` and `JOY2_AUTO`, in the same bit order.
+- **No edge detection in hardware.** Working out which buttons went down this frame is the program's job; the kernal's pad routine does it for programs that want it.
+- **Virtual shift register.** The I/O controller sends each slot's buttons to the Pico 2 whenever they change and at least every millisecond. A latch write copies the latest state into a virtual shift register, so the program sees exactly the strobe-and-clock behaviour of real hardware, with deterministic timing and identical behaviour in the desktop emulator. The 6502 never touches pad hardware.
+- **System menu shortcut:** Start + Select held for 1 s on any pad opens the firmware system menu, however the program reads the pads.
+
+A full manual read of one pad costs about 200 cycles, about 0.15% of a frame:
+
+```
+; Result matches JOY1_AUTO: bit 0 = B ... bit 11 = R, bits 12-15 = 0
+        lda #1
+        sta JOY_CTRL      ; latch both pads
+        stz JOY_CTRL
+        ldx #16
+@bit:   lda JOY1_SERIAL   ; bit 0 = next button, 1 = pressed
+        lsr               ; into carry
+        ror pad1_hi       ; carry in at bit 15, shift right
+        ror pad1_lo       ; first button read ends at bit 0
+        dex
+        bne @bit
+```
+
+**Pad slots.** Programs always see two slots, whatever is connected.
+
+- A pad takes the first free slot when it connects or first presses a button; SNES port 1 and port 2 default to slots 1 and 2. The ESP detects a pad in an SNES port by clocking a 17th bit: genuine pads tie their shift register's serial input low, so that bit reads low, while an empty port reads high through the DATA pull-up (to be confirmed with clone pads).
+- The system menu's Controllers page swaps or reassigns slots.
+- A pad that disconnects frees its slot and reads as all buttons released, so games never see a stuck button.
+- Every pad is mapped onto the SNES layout: analog sticks act as the D-pad, triggers act as L and R when a pad lacks shoulder buttons.
+
+**Controller support**
+
+| Tier | Controllers | Promise |
+| --- | --- | --- |
+| Guaranteed | SNES pads in the two SNES ports | Always work; the reference for timing and layout |
+| Supported | USB and BLE pads on the tested list (e.g. Xbox controllers wired and over BLE, plus common USB pads as they are tested) | Correct mapping, tested on hardware, bugs fixed |
+| Best effort | Any other USB or BLE pad that presents as a standard HID gamepad | Generic mapping; remap in the Controllers page (press each SNES button when asked; saved per controller) |
+| Not supported | Pads that only speak classic Bluetooth (PS4, PS5, Switch Pro) over Bluetooth | Cannot connect to the ESP32-S3; over a USB cable they are best effort |
+
+Wired Xbox controllers use their own small driver, since they are not HID devices.
+
+**Keyboard and mouse.** For using the console as a TV computer, a keyboard and mouse connect by USB or Bluetooth LE and appear as registers at `$9FA0`–`$9FAF`, identical whichever way they connect.
+
+- **USB:** one USB-A port on the I/O controller. One device needs no hub: a keyboard, a keyboard with a built-in trackpad, or a wireless set with a single dongle. Separate wired devices, or a USB pad plus a keyboard, need an external hub.
+- **Bluetooth LE:** BLE keyboards and mice, paired from the system menu; pairings are stored on the ESP and reconnect automatically. Classic-Bluetooth-only devices cannot connect.
+- **Keyboard events.** A 16-entry FIFO of events, each a USB HID key code plus a released bit; reading an event pops it, overflow sets a flag, the LEDs are writable. The kernal's key routine turns key codes into characters using a layout chosen in the system menu.
+- **Mouse.** Signed 16-bit X and Y movement summed since the last latch, buttons and wheel; writing the latch bit snapshots and resets the totals. The firmware also tracks a clamped screen position and can make sprite 127 follow it as a hardware pointer.
+- **Interrupts.** The I/O IRQ fires on any key event or mouse button change.
+
+## I/O controller
+
+An ESP32-S3 board owns every connector a person plugs into — two SNES ports, one USB-A host port, Bluetooth LE and Wi-Fi — and talks to the Pico 2 over one 3.3 V UART link, so nothing plugged in ever touches the Pico 2 directly.
+
+**Board.** ESP32-S3-DevKitC-1 with the N16R8 module (16 MB flash, 8 MB PSRAM): Wi-Fi, BLE and USB host stacks together need the headroom. Its USB-to-serial port is used to flash it during development (with the console's USB-C power unplugged; see Power); its native USB pins drive the console's USB-A socket.
+
+| ESP32-S3 pin | Function |
+| --- | --- |
+| GPIO 4 | SNES CLOCK (shared) |
+| GPIO 5 | SNES LATCH (shared) |
+| GPIO 6 | SNES DATA, port 1 |
+| GPIO 7 | SNES DATA, port 2 |
+| GPIO 8 | "Data waiting" interrupt to the Pico 2 |
+| GPIO 17 | UART TX → Pico 2 |
+| GPIO 18 | UART RX ← Pico 2 |
+| GPIO 19, 20 | USB D−, D+ to the USB-A socket (fixed by the chip) |
+| GPIO 0 | Boot mode, driven by the Pico 2 for firmware updates |
+| EN | Reset, driven by the Pico 2 |
+
+The other boot-mode pins (GPIO 3, 45, 46) and the pins used by the module's flash and PSRAM are left unconnected.
+
+**Electrical.** The ESP and everything on its logic side run at 3.3 V, while the SNES pads always run at their original 5 V, so every pad, original or clone, sees the levels it was designed for. All four pad lines (CLOCK, LATCH and the two DATA lines) cross between 3.3 V and 5 V through a translator. A divider alone would not be enough: it can bring DATA down, but cannot raise CLOCK and LATCH, and a 3.3 V high is below the 3.5 V minimum that CD4000-series shift registers (such as the CD4021) require at 5 V.
+
+The translator is a BSS138 bidirectional level shifter on all four lines, in both the prototype (one 4-channel module) and the PCB (discrete BSS138s). Its rising edges come from pull-up resistors rather than active drive, so the design uses stiffer 4.7 kΩ pull-ups and clocks the pads at about 20 kHz (a full 17-bit read still takes under 1 ms). That keeps edges clean even with 2–3 m pad cables. The PCB adds 100–330 Ω series resistors at the pad connectors.
+
+The USB-A socket gets 5 V through a 500 mA polyfuse; the PCB version adds ESD protection diodes on all connectors.
+
+**Firmware.** ESP-IDF: SNES pads read by a timer every millisecond, USB host for HID keyboards, mice and gamepads (see USB hub support below), a NimBLE BLE HID host, the Wi-Fi station and modem, and the controller mapping table.
+
+**USB hub support.** Checked against the [ESP-IDF v6.0.2 USB host documentation](https://docs.espressif.com/projects/esp-idf/en/v6.0.2/esp32s3/api-reference/peripherals/usb_host.html):
+
+- **Confirmed:** low-speed and full-speed devices work on the root port, so a single keyboard, mouse or dongle needs no hub. External hubs are supported, single-level (`CONFIG_USB_HOST_HUBS_SUPPORTED`) or multi-level (`CONFIG_USB_HOST_HUB_MULTI_LEVEL`).
+- **Channel limit:** the ESP32-S3 has 8 host channels. Each claimed interrupt endpoint uses one, and one must stay free to enumerate a new device. A hub, a keyboard, a mouse and a pad fit, but a multi-interface dongle plus a pad behind a hub comes close to the limit.
+- **Open risk:** Espressif's [v5.4.1 documentation](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-reference/peripherals/usb_host.html) said the hub driver only handles devices at the same speed as the upstream port, which would rule out low-speed keyboards and mice behind a hub. The v6.0.2 pages no longer say this but don't confirm it was fixed. The milestone 3 spike must test a low-speed keyboard behind a hub.
+- **Not implemented in the hub driver:** overcurrent handling and port debounce. The 500 mA polyfuse covers overcurrent in hardware.
+
+**Link protocol.** UART at 3 Mbaud (about 300 KB/s), framed packets with type, length and CRC.
+
+| Packet | Direction | Contents |
+| --- | --- | --- |
+| `PADS` | ESP → Pico | Both slots, 16 bits each; on change and at least every 1 ms |
+| `KEY` | ESP → Pico | HID key code + released flag |
+| `MOUSE` | ESP → Pico | Movement, buttons, wheel |
+| `MODEM` | Both | Modem data and status |
+| `FILE` | Both | Cart push and firmware transfer, in chunks |
+| `CTRL` | Both | Keyboard LEDs, menu requests, pairing and Wi-Fi setup; ESP heartbeat every 500 ms |
+
+On the Pico 2, a DMA ring buffer receives the link and core 0 drains it between CPU bursts, so link traffic never touches core 1's real-time work.
+
+**Latency.** SNES pads under 2 ms to the registers; USB devices add their 1–10 ms polling interval, BLE devices 7.5–15 ms.
+
+## Networking
+
+Wi-Fi lives entirely on the I/O controller. Carts see it as a serial port with a Hayes-style AT modem, like today's Wi-Fi modem cartridges for the C64; the firmware and launcher use it for cart downloads, pushing carts from a PC, time sync and updates.
+
+**Modem for carts** (`$9FB0`–`$9FBF`)
+
+- A cart writes bytes to `MDM_DATA` and reads received bytes from it, checking `MDM_STATUS` for data available, room to send and carrier.
+- In command mode the ESP interprets AT commands: `AT`, `ATI` (info), `ATDT host:port` (open a TCP connection), `ATH` (hang up), and `+++` with a pause to return to command mode.
+- v1 supports outgoing TCP connections only; no listening sockets.
+- 512-byte receive and transmit buffers sit in the Pico 2's chip state; the I/O IRQ can fire when data arrives.
+- A cart must set the network flag in its `HEAD` chunk; the launcher shows it, and the system menu can deny network access per cart. Wi-Fi credentials stay on the ESP and are never visible to carts.
+
+**Firmware uses**
+
+- **Cart push.** A small host tool sends a built cart from the PC to the console over Wi-Fi; it lands in `/carts` and can start immediately. This is the main development loop.
+- **Downloads.** The launcher can fetch carts from a configured catalogue URL.
+- **Time.** The ESP syncs the clock over NTP for save timestamps.
+- **Updates.** New firmware for the ESP and the Pico 2 (see System menu and firmware updates).
+
+**Coexistence.** Wi-Fi and BLE share the ESP's 2.4 GHz radio. During a large transfer, BLE input can lag or stutter; SNES pads and USB devices are unaffected. Carts are unaffected too, because network data arrives through registers like any other input.
+
+## System menu and firmware updates
+
+The system menu belongs to the Pico 2 firmware, not to the running cart: opening it freezes the CPU personality and its chips, draws over the screen, and resumes the cart exactly where it stopped. A crashed or misbehaving cart can therefore never block it.
+
+**Opening it.** A physical system button on the case, wired to the Pico 2 (GPIO 7) so it works even while the ESP is unresponsive or being updated; or Start + Select held for 1 s on any pad.
+
+| System button press | Action |
+| --- | --- |
+| Short | Open or close the system menu |
+| Hold 3 s | Quit the cart and return to the launcher |
+| Hold 10 s | Hard reset of the whole console, Pico 2 and ESP |
+| Held while powering on | Recovery mode: restore the I/O controller firmware (see below) |
+
+**Pages.** Controllers (slot assignment, BLE pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (BASIC or launcher) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
+
+**Updating the ESP from the Pico 2.** The ESP32-S3's serial bootloader is in mask ROM and cannot be erased, which gives an update path that can't permanently brick the ESP.
+
+1. The new ESP firmware is placed on the SD card or downloaded over Wi-Fi.
+2. The user chooses "Update I/O controller" on the System page and confirms; this explicit step is the unlock, so it never happens by accident.
+3. The Pico 2 holds the ESP's GPIO 0 low and pulses EN to start the ROM bootloader, writes the image over the link UART (using Espressif's esp-serial-flasher library, whose current readme lists the Pico 2 / RP2350 as a supported host), verifies it, and restarts the ESP.
+
+In normal use the ESP updates itself over Wi-Fi, using ESP-IDF's two app slots with automatic rollback, so a bad update reverts on its own; the Pico-driven path is the recovery route when that fails. Espressif's esptool boot-mode documentation confirms the wiring: GPIO 0 low at reset selects the serial bootloader as long as GPIO 46 is low or floating, and GPIO 46 is ignored in normal boot, so it stays unconnected.
+
+**Recovery without any input device.** All pads, keyboards and mice reach the console through the ESP, so if its firmware is broken (for example, a Pico-driven flash interrupted by a power cut) nothing can navigate a menu. Recovery therefore needs only the system button:
+
+1. **Detection.** The ESP sends a heartbeat on the link every 500 ms. If the Pico 2 hears none for 5 s after boot, it shows a full-screen message: "I/O controller not responding. Hold the system button for 3 s to restore."
+2. **Power-on entry.** Holding the system button while powering on enters recovery mode directly, whatever state the ESP is in.
+3. **One fixed action.** Recovery always does the same thing: start the ESP's ROM bootloader, flash `/firmware/esp-recovery.bin` from the SD card, verify it and restart the ESP, with a progress bar on screen. Nothing needs selecting.
+
+The recovery image (about 1.5 MB with Wi-Fi, BLE and USB host) does not fit in the Pico 2's 4 MB flash, so recovery needs the SD card. The console ships with one, and the firmware refreshes the recovery image after every ESP update that has been confirmed working.
+
+**Updating the Pico 2.** Through BOOTSEL and UF2 or the Debugprobe during development. Over Wi-Fi, using the RP2350 boot ROM's A/B partitions and "try before you buy" (datasheet sections 5.1.7 and 5.1.17): the new image is written to the inactive partition and the console reboots into it under a watchdog. The image must confirm itself within 16.7 s, or the boot ROM falls back to the previous one. This needs the two 512 KB firmware partitions in the flash layout.
+
+## Storage and cartridge format
+
+A cart is one `.cart` file holding two kinds of content: ROM banks (up to 2 MB) that the CPU reaches instantly through the SRAM bank cache, and named assets of any size that the program loads on demand into RAM, a RAM bank or VRAM. Lua code and the boot-time chunks are copied to RAM and VRAM when the cart starts.
+
+**Flash layout (4 MB)**
+
+| Region | Size | Contents |
+| --- | --- | --- |
+| Firmware A | 512 KB | Runtime, chips, both personalities, kernal and monitor ROM banks |
+| Firmware B | 512 KB | Second firmware partition for safe updates (see System menu and firmware updates) |
+| Cart slot | 2 MB | ROM banks of the loaded 6502 cart (up to 128 × 16 KB); rewritten only when a different cart loads |
+| Built-in carts | 512 KB | LittleFS volume with demo carts and the launcher's assets |
+| Save data | 512 KB | Per-cart saves, wear-levelled by LittleFS |
+
+**microSD.** SPI mode, FAT32 via FatFs. Carts in `/carts`, saves in `/saves`, BASIC and machine-code programs (`.prg`, `.bas`) in `/basic`. Carts read only their own assets and their own save file through the storage mailbox; BASIC, and programs started from it, can read and write `/basic`. There is no other file system access.
+
+**Cart file.** A header plus tagged chunks; a loader skips chunks it does not know.
+
+| Chunk | Personality | Max size | Contents |
+| --- | --- | --- | --- |
+| `HEAD` | Both | 128 B | Magic `RCRT`, version, personality (`6502` or `LUA`), title, author, cart ID, flags (e.g. uses network) |
+| `ROM` | 6502 | 2 MB | ROM banks 3–130, 16 KB each; entry point in bank 3 |
+| `RAM` | 6502 | 166 KB | Initial contents for fixed RAM and RAM banks, as (address, length, data) records |
+| `CODE` | Lua | 64 KB | Lua source or bytecode |
+| `VRAM` | Both | 124 KB | Initial VRAM image: tiles, maps, sprites, palette |
+| `MUS` | Both | 16 KB | Songs and SFX loaded at start, in the kernal music driver's format |
+| `PCM` | Both | 64 KB | Samples loaded at start for the PCM voices |
+| `LABL` | Both | 12 KB | 128×96 cover image shown in the launcher |
+| `ADIR` | Both | 32 KB | Asset directory: up to 1,024 entries of 32 B (15-character name, type, offset, length) |
+| `ADAT` | Both | Limited by FAT32 (4 GB) | Asset data, each entry aligned to a 512 B SD sector |
+
+**Assets.** Levels, extra tile sets, music, samples or code overlays go in `ADAT` and are loaded by name at runtime. A 6502 program writes the name to memory, points `ST_ADDR` at it and issues `OPEN`, then `READ` into RAM, a RAM bank, or VRAM with `LOAD_VRAM`. Lua uses `asset.load(name, target)`. Asset types are hints for tools only; the runtime treats every asset as bytes.
+
+- **Speed (estimate, to measure at milestone 8).** SD over SPI should sustain roughly 1–2 MB/s: an 8 KB RAM bank in a few milliseconds, a full 124 KB VRAM set in under 0.1 s. Fine between levels or rooms, not for per-frame streaming.
+- **Blocking.** A load runs on core 0 and pauses the CPU personality; core 1 keeps video and audio running, so a loading screen or music can play.
+- **Where carts can live.** A cart that fits the 512 KB built-in volume can be installed to flash; larger carts run from microSD, and the launcher marks them as SD-only.
+- **PSRAM builds.** With 2 MB of RAM banks, a cart can preload assets at start and copy them to VRAM at memory speed.
+
+**Saves.** Up to 8 KB per cart, written through the storage mailbox (6502) or `save()` (Lua). Saves go to microSD when a card is present. Without one they go to flash; flash is not executable during the write, so the running cart pauses for it while core 1, running from SRAM, keeps video and audio going.
+
+## Lua personality and RAM budget
+
+In Lua mode the 6502's RAM is handed to the Lua heap and the game drives the same chips: `peek`/`poke` on I/O page addresses behave exactly as 6502 loads and stores, and a thin helper library wraps common register sequences.
+
+- **Raw access.** `peek`, `poke`, `peek16`, `poke16` on `$9F00`–`$9FFF`; `vpeek`, `vpoke` and `vcopy` for VRAM through the data ports.
+- **Helpers.** `spr`, `layer`, `scroll`, `pal`, `cls`, `rect`, `line`, `tri`, `blit`, `sfx`, `music`, `mat`, `transform` — each is a few register writes, so a Lua prototype can be ported to assembly one routine at a time.
+- **Frame model.** `init()`, then `update()` and `draw()` once per VSYNC. Blitter and MXU helpers wait for `BUSY` to clear unless called with `async = true`.
+- **Interrupts.** A Lua function can be registered for the raster-line IRQ; it runs between frames' callbacks, not mid-instruction.
+
+```lua
+function update()
+  if btn(LEFT) then x = x - 1 end
+  poke16(0x9F30, x)            -- layer 0 scroll X, same register as on the 6502
+end
+
+function draw()
+  blit.fill(0, 200, 320, 40, 3) -- blitter FILL into the bitmap layer
+  spr(0, 12, x, 120)            -- sprite 0 uses tile 12
+end
+```
+
+**SRAM budget (520 KB)**
+
+| Use | 6502 mode | Lua mode |
+| --- | --- | --- |
+| CPU address space | 64 KB | — |
+| RAM banks (16 × 8 KB) | 128 KB | — |
+| Lua heap | — | 192 KB |
+| VRAM | 128 KB | 128 KB |
+| Kernal ROM bank, resident | 16 KB | — |
+| Cart ROM bank cache (4 × 16 KB) | 64 KB | — |
+| Hot code in SRAM: core 1 chips + personality overlay | 32 KB | 32 KB |
+| VDP line buffers, MXU matrices, chip state | 8 KB | 8 KB |
+| APU state, PCM FIFOs, mix buffers | 8 KB | 8 KB |
+| Firmware data, stacks, FatFs | 64 KB | 64 KB |
+| Unallocated reserve | 8 KB | 88 KB |
+
+**Decided:** the 6502-mode layout is final — 4 ROM cache slots, 128 KB VRAM, 16 RAM banks — and the remaining 8 KB stays unallocated as headroom. Lua mode keeps 88 KB spare, a candidate for a larger Lua heap.
+
+## Pin map and bill of materials
+
+The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 20–22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
+
+| GPIO | Function | Peripheral |
+| --- | --- | --- |
+| 0, 1 | UART TX / RX (debug console) | UART0 |
+| 2 | ESP EN (reset), open-drain | GPIO |
+| 3 | ESP GPIO 0 (boot mode), open-drain | GPIO |
+| 4 | Link TX → ESP GPIO 18 | UART1 TX |
+| 5 | Link RX ← ESP GPIO 17 | UART1 RX |
+| 6 | "Data waiting" interrupt from ESP GPIO 8 | GPIO |
+| 7 | System button to ground, internal pull-up | GPIO |
+| 8 | microSD MISO | SPI1 RX |
+| 9 | microSD CS | SPI1 CSn |
+| 10 | microSD SCK | SPI1 SCK |
+| 11 | microSD MOSI | SPI1 TX |
+| 12–19 | DVI: 4 TMDS differential pairs (3 data + clock) | HSTX |
+| 20–22 | Free (expansion) | — |
+| 25 | Status LED (on-board) | GPIO |
+| 26 | I2S DATA | PIO |
+| 27 | I2S BCLK | PIO |
+| 28 | I2S LRCLK | PIO |
+
+Flashing and debugging use no GPIOs: BOOTSEL is on the flash chip-select line, and SWD has dedicated pins. Every Pico 2 pin in use carries 3.3 V signals only; all 5 V connectors are on the I/O controller side. Power enters through the dedicated USB-C socket; the Pico 2's micro-USB port is for development only.
+
+Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set in firmware.
+
+**Bill of materials (breadboard prototype)**
+
+| Qty | Part | Notes |
+| --- | --- | --- |
+| 1 | Raspberry Pi Pico 2 (or Pico Plus 2 for PSRAM) | Main board |
+| 1 | DVI/HDMI breakout for Pico (e.g. Pico DVI Sock) | Wired to GPIO 12–19 |
+| 1 | PCM5102A I2S DAC module with 3.5 mm jack | Audio out |
+| 1 | microSD SPI breakout, 3.3 V |  |
+| 1 | ESP32-S3-DevKitC-1, N16R8 module | I/O controller: pads, USB host, BLE, Wi-Fi |
+| 2 | SNES-style controller + socket | Powered at 5 V |
+| 1 | 4-channel BSS138 level shifter module | CLOCK, LATCH and both DATA lines between the ESP (3.3 V) and the pads (5 V); discrete BSS138s with 4.7 kΩ pull-ups on the PCB |
+| 1 | USB-A socket + 500 mA polyfuse | Keyboard, mouse, USB pads or a hub |
+| 1 | Momentary push button | System button, to Pico 2 GPIO 7 |
+| 1 | Schottky diode | On the Pico 2's VSYS input |
+| 1 | Debugprobe (or a second Pico running it) | SWD flashing and debugging |
+| 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 470 µF capacitor (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
+| — | Breadboard, jumper wires |  |
+
+## Toolchain and roadmap
+
+Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so the same code builds a desktop emulator (SDL2) with a debugger, and cart code is built with existing 6502 tools.
+
+- **Cart development (6502).** cc65 suite (`ca65` assembler, `cc65` C compiler, `ld65`) with supplied linker configs for carts and for .prg programs with a BASIC stub, plus include files naming every register; llvm-mos as a second C target once a platform definition exists.
+- **Cart development (Lua).** Any editor; the emulator hot-reloads Lua on save.
+- **Emulator and debugger.** Breakpoints and single-step, memory and RAM-bank viewer, VRAM/tile/sprite/palette viewer, live chip register views, per-frame cycle profiler (CPU, blitter, MXU).
+- **On-device monitor.** ROM bank 1: inspect and edit memory, disassemble, jump — over the UART or on screen.
+- **Cart packer and push.** `cartpack` builds a `.cart` from assembled ROM banks or Lua, plus PNG graphics and music files; `cartpush` sends it to the console over Wi-Fi.
+- **I/O controller firmware.** ESP-IDF on the ESP32-S3, flashed over its USB-to-serial port during development and from the Pico 2 afterwards.
+
+**Milestones**
+
+1. **Video bring-up.** DVI test pattern, then a one-layer VDP scanline compositor.
+2. **65C02 core.** Pass Klaus Dormann's 6502/65C02 functional tests; benchmark to fix the clock (150 vs 252 MHz host, 8 vs 4 MHz guest), comparing the interpreter in SRAM against flash and measuring the cost of a ROM bank cache miss.
+3. **USB host spike (in parallel).** ESP32-S3 with a hub, a keyboard, a mouse, a single-dongle wireless set and one USB pad. It must include a low-speed keyboard and mouse behind the hub and a count of host channels with everything attached. This retires the biggest I/O risk early.
+4. **VDP complete.** Two layers, sprites, palette, raster IRQ, display list.
+5. **I/O controller v0 and kernal v0.** Link protocol, SNES pads, reset, IRQ dispatch, text out; first assembly demo.
+6. **Blitter** with its cycle cost model.
+7. **APU** and the kernal music driver.
+8. **MXU.** Scalar ops, then matrices and vertex batches; spinning flat-shaded cube demo.
+9. **Storage.** Cart loader, flash cart slot, assets, launcher, saves; then the BASIC port (I/O hooks, MXU floating point, console commands) and the boot rule.
+10. **System menu.** Button, freeze and resume, controller slots.
+11. **USB keyboard, mouse and pads** through the I/O controller.
+12. **Wi-Fi.** Modem registers, `cartpush`, NTP, ESP updates from the Pico 2.
+13. **Bluetooth LE.** Pairing page, BLE keyboards, mice and pads.
+14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
+15. **Lua personality** on the same chips.
+16. **Hardware v2.** Custom PCB and enclosure.
+
+## Emulator v0 decisions
+
+The desktop emulator in `emulator/` implements the register map. Where this spec left a detail open, the emulator settles it as below. Each point is a proposal for the spec and can still change.
+
+**Timing**
+
+- A frame is 525 DVI lines × 254 CPU cycles = 133,350 cycles (8.001 MHz effective). A logical scanline spans two DVI lines, vblank starts at DVI line 480, and `SCANLINE` counts 0–262.
+- The VDP renders each scanline at its start, after applying that line's display-list entries and raising its LINE IRQ, so changes made in a LINE handler show from the next line.
+
+**Memory, interrupts and boot**
+
+- CPU reads of `$FFFA`–`$FFFF` always come from ROM bank 0. The kernal's vectors point at RAM stubs at `$0310` (IRQ and BRK, through `IRQ_VEC` at `$0300`) and `$0313` (NMI, through `$0304`), so interrupts work whichever ROM bank is mapped.
+- Code in a cart bank calls the kernal through `KCALL` at `$0340`, with the target in `$033E`: it maps bank 0, calls the routine and restores the cart bank. Routines that read through a pointer need their data in RAM.
+- The firmware hands over by setting `BOOT_MODE` at `$0204` (1 = cart, entry `$C000` of bank 3; 2 = program at `BOOT_ADDR`, `$0205`) before releasing reset. A `.prg` whose first BASIC line is `SYS n` starts at n.
+
+**VDP**
+
+- Tile map cell: bits 0–9 tile, 10 flip H, 11 flip V, 12–15 palette offset (× 16). In 1 bpp the nibble is the foreground colour 0–15 itself, which the text layer uses.
+- The leftmost pixel is in the most significant bits (high nibble first at 4 bpp). Colour 0 of a tile, bitmap or sprite is transparent, and the backdrop is the `BORDER` colour.
+- Step index table: 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 320, 640, 40, 80, 160, 512.
+- Display-list entry: 4 bytes, uint16 line, I/O register (low byte of `$9Fxx`), value; sorted by line and ended by line `$FFFF`. Any I/O register can be written, so data-port writes change palette entries per line.
+- Bitmap layers ignore scroll. Where sprites overlap, the lower index wins; overlapping sprites whose collision masks share a bit raise SPRCOL at vblank.
+- Boot VRAM: text map `$1E000` (64 × 32 cells), font `$1F000`, display list `$1F800`.
+
+**Blitter**
+
+- GO snapshots the registers and computes the cost; the pixels land at the completion cycle. GO with the queue full stalls the CPU until the running blit ends.
+- With `SRC` bit 23 set, `COPY` and `KEY` also read CPU memory; `DMA` always does. Reads continue across RAM banks.
+
+**MXU**
+
+- Results are bit-identical on every host: fixed-point trig uses a 1,025-entry quarter-wave table, `ATAN2` uses CORDIC, and float functions are series built only from IEEE basic operations, compiled with `-ffp-contract=off`.
+- Integer formats: `SIN`/`COS` return 2.14 (±16,384), `SQRT` the integer root, `RSQRT` a 16.16 value; `LOG`/`EXP` set the domain error. `CMP` returns −1, 0 or 1 as int32. int16 `ADD`/`SUB`/`NEG`/`ABS` wrap to 16 bits and flag overflow.
+- Matrix slots hold 16.16 values unless `FMT` is float32. `MPERSP` assumes a 4:3 aspect. A vertex batch writes int16 x, y, z (6 bytes per vertex); viewport mapping sends x to 0–320, y to 240–0 and depth to ±32,767.
+- Costs missing from the cost table: `NEG`, `ABS`, `CMP`, `FLOOR` and integer `ADD`/`SUB` 2 cycles; `MTRANSPOSE` and `MPERSP` 16; `MINVERT` 96.
+
+**APU**
+
+- Attack times for nibbles 0–15: 2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500 and 800 ms, then 1, 3, 5 and 8 s. Decay and release take three times as long.
+- Pulse width is (n + 1)/32. The noise generator is clocked 16 times per oscillator cycle. Sync and ring modulation use voice n − 1 (voice 0 uses voice 3).
+- The PCM half-empty IRQ fires when a FIFO drops below 1,024 samples.
+
+**Storage mailbox**
+
+- `OPEN` returns the file size in `ST_LEN` and `ST_BANK` (bits 16–23); `SEEK` takes its position from the same registers. `READ` continues into the next RAM bank past `$BFFF`.
+- Error codes: 1 not found, 2 bad handle, 3 read-only, 4 no space, 5 no free handle.
+- BASIC's file commands (7–10) take a name of up to 31 characters at `ST_ADDR`. Names match without regard to case; FOPEN tries the name as given, then with `.prg`, then with `.bas`, and FCREATE adds `.prg` when the name has no extension. The DIROPEN listing has one `NAME  SIZE` line per file, ending in CR. START looks in `/basic` and the folder above it, then switches programs at the end of the frame.
+- The emulator charges 2,000 cycles plus 5 per byte (about 1.5 MB/s) as CPU stall.
+
+**BASIC (emulator v0)**
+
+- **Source.** Michael Steil's ca65 reconstruction of Microsoft BASIC for 6502 ([mist64/msbasic](https://github.com/mist64/msbasic), BSD 2-clause) at the 2C level (the base of its W65C816SXB build), with the console's target in `emulator/rom/basic`. Changes to the shared sources are guarded by `.ifdef PICO`.
+- **Floating point.** Still Microsoft's own 5-byte, 9-digit package: the MXU float32 port described above is not done yet. `PRINT 1/3` shows `.333333333`.
+- **Memory.** Program text from `$0401` (`$0400` holds 0) to `$9DFF`: 39,423 bytes free. `$9E00`–`$9EFF` is BASIC's file buffer. BASIC's zero page runs from `$02` to about `$E2`, plus `$F0`/`$F1`; BASIC's variables in kernal RAM are at `$0238`–`$026F`.
+- **Boot.** The kernal copies two trampolines to `$0220` (they switch the ROM window, so they run from RAM), checks for the signature `MSB` at `$C003` of bank 2, and jumps to `$C000` there. With bank 2 empty it shows its banner as before.
+- **Tokens.** Statements keep Commodore's token numbers where both have the keyword (`DATA` `$83`, `PRINT` `$99`, `SYS` `$9E`, `NEW` `$A2`), so the usual `10 SYS 1037` stub tokenizes as on a C64. Slots Commodore used for file I/O hold console statements. The keyword table is longer than 256 bytes, so the tokenizer and `LIST` walk it with a zero-page pointer.
+- **Keyboard.** Letters outside quotes become capitals as they are typed. Esc is the BREAK key. `GET` does not wait; keys typed while a program runs wait in an 8-key queue. The line editor has a blinking cursor, drawn through a new kernal entry at `$FF30` (draw character A at the cursor without moving it).
+- **Graphics.** At start BASIC turns layer 0 into a 4 bpp 320×240 bitmap at VRAM `$00000`, cleared to colour 0 (transparent) under the text layer. `LINE` and `BOX` draw on it with colours 0–15; `BOX` with a nonzero fill argument fills, clipped to the screen. `BLIT` copies within VRAM in that bitmap's layout (4 bpp, 160 bytes per row; width in pixels, height in rows).
+- **Arguments.** `SPRITE n, x, y, graphics [, flags]`: graphics is the VRAM address ÷ 32 (+32,768 for 8 bpp), flags is attribute byte 6 + 256 × byte 7 (default 12 + 256 × 5: in front, 16×16). `SOUND voice, freq, vol, wave [, adsr]`: adsr is `ATK_DEC` × 256 + `SUS_REL`; volume 0 releases the voice, otherwise the envelope restarts. `JOY(n)` takes slot 1 or 2.
+- **Files.** `/basic` is a folder on the desktop: `basic/` next to the loaded program, or in the current folder, or `--basic-dir`. `LOAD` decides between `.prg` and text from a `.bas` name or the first byte (a digit, space or line end means text). Text loads replace the program and are read through the line editor, so they behave exactly as if typed. `SAVE"name.bas"` writes `LIST` output with LF line ends.
+- **New errors.** `?NOT FOUND ERROR` and `?FILE ERROR` (the message table is indexed by an 8-bit register, so they are short).
+
+**Kernal**
+
+- Jump table: `$FF00` CHROUT, `$FF03` CLS, `$FF06` PADREAD, `$FF09` SETCOLOUR, `$FF0C` PLOT, `$FF0F` GETKEY, `$FF12` PRINT, `$FF15` MUSIC_PLAY, `$FF18` MUSIC_STOP, `$FF1B` SFX_PLAY, `$FF1E` PCM_PLAY, `$FF21` MUSIC_TICK, `$FF24` PCM_STOP, `$FF27` MONITOR, `$FF30` CURSOR (BASIC's cursor). CHROUT preserves A, X and Y.
+- Kernal RAM: `$0204`–`$0218` boot, pads and text state; `$0219`–`$027F` BASIC; `$0280`–`$02B7` music driver; `$02B8`–`$02FF` monitor; `$0300`–`$03FF` vectors and RAM code (interrupt stubs, KCALL, and helpers the music driver and monitor patch, at fixed addresses).
+- The default IRQ handler acknowledges every source and runs the music driver on VSYNC. If the interrupt was a `BRK`, it saves the registers and opens the monitor instead; leaving the monitor continues after the `BRK`.
+
+**Music driver**
+
+- A cart's `MUS` chunk (16 KB at most) is loaded into RAM banks 14–15 and its `PCM` chunk (64 KB at most) into banks 6–13, so carts that use them give up those banks.
+- `MUS` data: song count, instrument count, then 9 bytes per song (speed in frames per tick and four channel offsets), 6 bytes per instrument (`WAVE`, `ATK_DEC`, `SUS_REL`, `VOLUME`, sync/ring bits, reserved), then the channel streams: `$00`–`$5F` note (C0 up) and length in ticks, `$60` rest, `$61` instrument, `$62` volume, `$63` loop point, `$64` jump to the loop point, `$65` end, `$66` play a PCM sample on voice 4.
+- Channels 1–4 play on APU voices 0–3. A sound effect (channel 1 of any song) borrows voice 3 until it ends; the music channel there keeps its place silently.
+- `PCM` data: sample count, then 5 bytes per sample (offset, length, `PCM_RATE` value), then signed 8-bit samples. The driver fills the 2 KB FIFO and tops it up with 1 KB whenever it is half empty.
+- Tools: `mus.py` compiles a text format with MML channels; `pcm.py` packs WAV files.
+
+**Modem**
+
+- Hayes-style commands: `AT`, `ATI`, `ATE0`/`ATE1` (echo, on by default), `ATZ`, `ATH`, `ATO`, and `ATDT host:port` (port 23 if omitted), which replies `CONNECT` or `NO CARRIER`. `+++` written after a one-second pause, then followed by another, returns to command mode with `OK`; the remote end closing gives `NO CARRIER`.
+- Network access: a cart needs flag bit 0 in `HEAD`; programs without a cart header (`.prg`, raw ROMs) are allowed. The system menu can change it for the running cart. `MDM_STATUS` bit 7 is set when the host has a network.
+- Received data raises the I/O IRQ when `MDM_CTRL` bit 0 is set. The emulator moves data once per frame, so its timing is not deterministic.
+
+**Monitor (ROM bank 1)**
+
+- Commands: `R` registers, `M [addr [end]]` dump, `D [addr]` disassemble, `: addr bytes` write, `F start end byte` fill, `G addr` go, `K n` and `B n` pick the ROM and RAM bank shown, `X` leave, `?` help. It never uses zero page; the I/O page shows as `..` because reading registers can change them.
+
+**Launcher, system menu and debugger (firmware screens)**
+
+- The launcher lists the `.cart` and `.prg` files in a folder with title, size, a network note and the `LABL` cover. The system menu has resume, reset, quit to launcher, controller slots (swap), fullscreen and volume, network access for the running cart, and system information. Both pause the CPU and draw over the frame.
+- The desktop debugger can stop at breakpoints (by address, in whatever bank is mapped), step one instruction or one frame, and shows registers, disassembly, stack, memory in any bank, the VDP state (layers, palette, sprites, tiles), the other chips, and a per-frame profile of CPU, waiting, blitter and MXU cycles. It works on the emulator's frame loop, which can stop mid-frame and resume.
+
+**Lua personality (emulator v0)**
+
+- A Lua cart has personality 1 in `HEAD` and its source in the `CODE` chunk (64 KB). The 6502 is halted. `init()` runs once; `update()` then `draw()` run at the start of every frame.
+- Layer 0 is a 4 bpp 320×240 bitmap, double buffered at VRAM `$00000` and `$09600`. At the start of each frame the finished buffer is shown and drawing goes to the other, so nothing tears.
+- Helpers: `peek`/`poke`/`peek16`/`poke16` (I/O page only), `vpeek`/`vpoke`/`vcopy`, `vload(asset, addr)`; `cls(c)`, `rect(x, y, w, h, c)`, `line`, `tri` (blitter jobs on the back buffer) and `text(s, x, y, c)`; `pal(i, r, g, b)`; `spr(n, tile, x, y [, flags])` with 16×16 4 bpp tiles at VRAM `$14000` + tile × 128, defined with `sprdef(tile, rows)`; `btn(b [, pad])`, `btnp(b)` with constants `A`, `B`, `X`, `Y`, `L`, `R`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `START`, `SELECT`; `sound(voice, hz, wave [, vol, atk_dec, sus_rel])`, `quiet(voice)`; `frame()`.
+- Only the base, string, table, math, utf8 and coroutine libraries are available; the heap is limited to 192 KB; `math.random` starts from a fixed seed. Errors are shown on screen.
+- Not yet: the raster-line callback, the kernal music driver for Lua carts, and the spec's `async` flag (helpers queue blits, which finish before the next frame).
+
+**Cart file**
+
+- Chunks are a 4-character tag, a uint32 length and the data, all little-endian. `HEAD` comes first: `RCRT`, version, personality (0 = 6502, 1 = Lua), uint16 flags (bit 0 network, bit 1 autoboot), title (32 bytes at offset 8), author (32 bytes at 40) and a uint32 cart ID at 72.
+- `RAM` records: uint16 address, bank, uint16 length, data. `VRAM` records: uint32 address, uint32 length, data. `ADIR` entries: name (16 bytes), type, 3 reserved bytes, uint32 offset from the start of the `ADAT` data, uint32 length.
+- `LABL` is the launcher's 128×96 cover, one byte per pixel in the default palette. `MUS`, `PCM` and `CODE` are described above.
+
+## Open decisions
+
+Each lists the current default.
+
+- [ ] **CPU clock:** 8 MHz (X16-like) or 4 MHz (safer on stock clocks, closer to a C64)? Default: 8 MHz, confirmed by the milestone 2 benchmark.
+- [ ] **VRAM access style:** ports only (VERA-like, current spec) or also an 8 KB VRAM window in CPU space? Default: ports only.
+- [ ] **MXU number format default:** 16.16 fixed or float32? Default: 16.16 fixed.
+- [ ] **Blitter scope:** keep `TRI` flat-fill only, or add textured or Gouraud triangles later? Default: flat only for v1.
+- [ ] **Four players:** add pad slots 3 and 4 in the reserved I/O space? Default: two slots in v1.
+- [ ] **Network access default:** allow carts that declare network use automatically, or ask the first time? Default: ask the first time.
+- [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off and could also hold the ESP recovery image, so recovery would no longer need the SD card.
+- [ ] **Form factor:** TV console (DVI) or handheld (SPI LCD)? Default: TV console.
+- [ ] **Name and licence:** console and chip names, cart extension, open-source licence.
+
+## Sources
+
+Checked Nov 23, 2026.
+
+- [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf): GPIO fault tolerance (tables 1673, 1674, 1680), XIP cache, UART1 on GPIO 4/5, A/B partitions and try before you buy (sections 5.1.7, 5.1.17).
+- [ESP-IDF v6.0.2 USB host, ESP32-S3](https://docs.espressif.com/projects/esp-idf/en/v6.0.2/esp32s3/api-reference/peripherals/usb_host.html) and [v5.4.1](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-reference/peripherals/usb_host.html): hub support, channel limit, hub speed limitation.
+- [esptool boot mode selection, ESP32-S3](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html): GPIO 0 and GPIO 46 strapping.
+- [esp-serial-flasher readme](https://components.espressif.com/components/espressif/esp-serial-flasher/versions/2.1.0/readme): Pico and Pico 2 host support.
+- [Adafruit: Super Nintendo USB controller](https://learn.adafruit.com/super-nintendo-usb-controller?view=all): SNES pads at 3.3 V.
+- [Microsoft BASIC for 6502, v1.1](https://github.com/microsoft/BASIC-M6502): MIT-licensed source ([announcement coverage](https://www.theregister.com/2025/09/04/microsoft_open_sources_6502_basic/)).
+
+## Appendix: Register map
+
+Every chip register in the I/O page at `$9F00`–`$9FFF`, plus the VRAM-resident sprite table. Multi-byte values are little-endian. Draft v0: bit assignments will change as milestones land.
+
+### System — `$9F00`–`$9F0F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F00` | `IRQ_STATUS` | R, write 1 to clear | bit 0 VSYNC, 1 LINE, 2 SPRCOL, 3 BLIT, 4 TIMER (either timer), 5 IO (key event, mouse button change or modem data), 6 APU, 7 MXU |
+| `$9F01` | `IRQ_ENABLE` | R/W | Same bits as `IRQ_STATUS` |
+| `$9F02`–`$9F03` | `TIMER0` | R/W | 16-bit reload value; counts CPU cycles ÷ 8 |
+| `$9F04`–`$9F05` | `TIMER1` | R/W | As `TIMER0` |
+| `$9F06` | `TIMER_CTRL` | R/W | bits 0–1 run T0/T1; bits 2–3 one-shot T0/T1; bits 4–5 T0/T1 fired (read; write 1 to clear) |
+| `$9F07` | `FRAME` | R | Increments at each VSYNC |
+| `$9F08`–`$9F0B` | `CYCLES` | R | 32-bit CPU cycle counter, latched when `$9F08` is read |
+| `$9F0C` | `MACHINE_ID` | R | High nibble personality (0 = 6502, 1 = Lua); low nibble spec version |
+| `$9F0D` | `RNG` | R | Random byte |
+| `$9F0E` | `SYS_CTRL` | W | bit 0 return to launcher; bit 1 soft reset |
+| `$9F0F` | `DEBUG_OUT` | W | Byte sent to UART and the emulator console |
+
+### Input — `$9F10`–`$9F17`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F10` | `JOY_CTRL` | R/W | bit 0 latch (write 1 then 0 to snapshot both pads); bit 7 auto-read enable (0 at reset) |
+| `$9F11` | `JOY1_SERIAL` | R | Next button of pad 1 in bit 0 (1 = pressed), then shifts; order B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, four 0s, then 1s |
+| `$9F12` | `JOY2_SERIAL` | R | As `JOY1_SERIAL`, for pad 2 |
+| `$9F13` | — | — | Reserved |
+| `$9F14`–`$9F15` | `JOY1_AUTO` | R | Auto-read snapshot of pad 1, latched at vblank: bit 0 B … bit 11 R (serial order), 1 = pressed; 0 when auto-read is off |
+| `$9F16`–`$9F17` | `JOY2_AUTO` | R | As `JOY1_AUTO`, for pad 2 |
+
+### Storage mailbox — `$9F18`–`$9F1F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F18` | `ST_CMD` | W | 1 OPEN (asset name from the cart's ADIR, or SAVE for the cart's save file), 2 READ, 3 WRITE (save file, or a file from FCREATE), 4 CLOSE, 5 SEEK, 6 LOAD_VRAM (read into VRAM at the VDP's ADDR0); for BASIC: 7 FOPEN (read a file in `/basic`), 8 FCREATE (create or truncate one), 9 DIROPEN (the `/basic` listing as a text file), 10 START (start the cart or program named at `ST_ADDR`) |
+| `$9F19` | `ST_STATUS` | R | bit 7 busy, bit 6 error, bits 0–5 error code |
+| `$9F1A`–`$9F1B` | `ST_ADDR` | R/W | CPU address of the buffer, or of the zero-terminated asset name for OPEN |
+| `$9F1C`–`$9F1D` | `ST_LEN` | R/W | Byte count |
+| `$9F1E` | `ST_BANK` | R/W | RAM bank used when `ST_ADDR` is in `$A000`–`$BFFF` |
+| `$9F1F` | `ST_HANDLE` | R/W | File handle |
+
+### VDP — `$9F20`–`$9F3F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F20`–`$9F22` | `ADDR0` | R/W | VRAM address bits 0–16 (bit 0 of `$9F22` = A16); `$9F22` bit 3 decrement, bits 4–7 step index (0, 1, 2, 4 … 256, 320) |
+| `$9F23` | `DATA0` | R/W | VRAM byte at `ADDR0`, then step |
+| `$9F24`–`$9F26` | `ADDR1` | R/W | As `ADDR0` |
+| `$9F27` | `DATA1` | R/W | As `DATA0`, for `ADDR1` |
+| `$9F28` | `DC_CTRL` | R/W | bit 0 display on, 1 layer 0, 2 layer 1, 3 sprites, 4 display list |
+| `$9F29` | `BORDER` | R/W | Border palette index |
+| `$9F2A`–`$9F2B` | `LINE_CMP` | R/W | Scanline 0–239 that raises the LINE IRQ |
+| `$9F2C`–`$9F2D` | `SCANLINE` | R | Current scanline; `$9F2D` bit 7 = in vblank |
+| `$9F2E`–`$9F2F` | `DLIST_BASE` | R/W | Display list VRAM address ÷ 4 |
+| `$9F30`–`$9F31` | `L0_SCROLL_X` | R/W | 12-bit horizontal scroll |
+| `$9F32`–`$9F33` | `L0_SCROLL_Y` | R/W | 12-bit vertical scroll |
+| `$9F34` | `L0_CONFIG` | R/W | bit 0 bitmap mode; bits 1–2 bpp (1/2/4/8); bit 3 16×16 tiles; bits 4–5 map width (32/64/128/256); bits 6–7 map height |
+| `$9F35` | `L0_MAP_BASE` | R/W | Map VRAM address ÷ 512 |
+| `$9F36` | `L0_TILE_BASE` | R/W | Tile or bitmap VRAM address ÷ 512 |
+| `$9F37` | `L0_PAL_OFS` | R/W | Palette offset (bitmap mode) |
+| `$9F38`–`$9F3F` | `L1_*` | R/W | Layer 1, same layout as `$9F30`–`$9F37` |
+
+### Sprite attributes — VRAM `$1FC00` + 8 × n
+
+| Byte | Meaning |
+| --- | --- |
+| 0–1 | Graphics VRAM address ÷ 32 (bits 0–11); bit 15 = 8 bpp |
+| 2–3 | X, 10-bit signed |
+| 4–5 | Y, 10-bit signed |
+| 6 | bits 0–1 flip X/Y; bits 2–3 depth (off, behind L0, between layers, front); bits 4–7 collision mask |
+| 7 | bits 0–1 width (8/16/32/64); bits 2–3 height; bits 4–7 palette offset |
+
+### Blitter — `$9F40`–`$9F5F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F40`–`$9F42` | `SRC` | R/W | VRAM address, or with bit 23 set: CPU address (bits 0–15) and RAM bank (bits 16–22); in pixel mode, origin of the source bitmap |
+| `$9F43`–`$9F45` | `DST` | R/W | VRAM address; in pixel mode and for `LINE`/`TRI`, origin of the target bitmap |
+| `$9F46`–`$9F47` | `WIDTH` | R/W | Pixels; for `LINE`/`TRI`, clip width |
+| `$9F48`–`$9F49` | `HEIGHT` | R/W | Rows; for `LINE`/`TRI`, clip height |
+| `$9F4A`–`$9F4B` | `SRC_STRIDE` | R/W | Bytes per source row |
+| `$9F4C`–`$9F4D` | `DST_STRIDE` | R/W | Bytes per destination row |
+| `$9F4E` | `COLOUR` | R/W | Fill, line or triangle colour |
+| `$9F4F` | `KEY` | R/W | Transparent colour for `KEY` |
+| `$9F50` | `FORMAT` | R/W | bit 0 8 bpp (else 4 bpp); bit 1 flip X; bit 2 flip Y; bit 3 pixel mode for `COPY`, `FILL`, `KEY`, `DMA` |
+| `$9F51` | `OP` | R/W | 0 COPY, 1 FILL, 2 KEY, 3 DMA, 4 LINE, 5 TRI |
+| `$9F52` | `CTRL` | W | bit 0 GO; bit 1 IRQ when done |
+| `$9F53` | `STATUS` | R | bit 7 busy; bit 6 queue full |
+| `$9F54`–`$9F5F` | `X0 Y0 X1 Y1 X2 Y2` | R/W | Six 16-bit signed coordinates: 2 points for `LINE`, 3 for `TRI`. Pixel mode: `X0`/`Y0` destination position, `X1`/`Y1` source offset, `X2`/`Y2` target bitmap size (clip) |
+
+### APU — `$9F60`–`$9F7F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F60` | `VOICE_SEL` | R/W | 0–3 oscillator voices, 4–5 PCM voices |
+| `$9F61`–`$9F62` | `FREQ` | R/W | f = value × 22,050 / 65,536 Hz |
+| `$9F63` | `VOLUME` | R/W | 0–63 |
+| `$9F64` | `PAN` | R/W | Reserved for stereo |
+| `$9F65` | `WAVE` | R/W | bits 0–1 pulse, triangle, sawtooth, noise; bits 4–7 pulse width |
+| `$9F66` | `ATK_DEC` | R/W | High nibble attack, low nibble decay |
+| `$9F67` | `SUS_REL` | R/W | High nibble sustain level, low nibble release |
+| `$9F68` | `CTRL` | R/W | bit 0 gate; bit 1 sync; bit 2 ring modulation |
+| `$9F69` | `PCM_RATE` | R/W | PCM voices: rate = value × 86.13 Hz |
+| `$9F6A` | `PCM_DATA` | W | Push one sample into the selected voice's FIFO |
+| `$9F6B` | `PCM_CTRL` | R/W | bit 0 reset FIFO; bit 1 loop; bit 6 half empty (R); bit 7 empty (R) |
+| `$9F6C` | `MASTER_VOL` | R/W | 0–63 |
+| `$9F6D`–`$9F7F` | — | — | Reserved |
+
+### MXU — `$9F80`–`$9F9F`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9F80`–`$9F83` | `A` | R/W | Operand A, 32-bit |
+| `$9F84`–`$9F87` | `B` | R/W | Operand B, 32-bit |
+| `$9F88`–`$9F8B` | `R` | R | Result; reading early stalls the CPU until ready |
+| `$9F8C` | `OP` | W | Starts an operation; see MXU opcodes below |
+| `$9F8D` | `FMT` | R/W | 0 int16, 1 int32, 2 fixed 16.16, 3 float32 |
+| `$9F8E` | `STATUS` | R | bit 7 busy; bit 2 domain error (LOG of a value ≤ 0, SQRT of a negative); bit 1 overflow; bit 0 divide by zero |
+| `$9F8F` | `MSEL` | R/W | bits 0–3 matrix slot a; bits 4–7 slot b |
+| `$9F90` | `MDST` | R/W | Destination slot c; also the slot `MPORT` addresses |
+| `$9F91` | `MPORT` | R/W | Matrix data port, 64 bytes per slot, auto-increment |
+| `$9F92`–`$9F94` | `VSRC` | R/W | Vertex source: CPU address + RAM bank |
+| `$9F95`–`$9F97` | `VDST` | R/W | Output: CPU address + RAM bank |
+| `$9F98`–`$9F99` | `VCOUNT` | R/W | Number of vertices |
+| `$9F9A` | `VMODE` | R/W | bit 0 packed 8.8 input; bit 1 perspective divide; bit 2 viewport map; bits 4–6 matrix slot |
+| `$9F9B` | `VCTRL` | W | bit 0 GO; bit 1 IRQ when done |
+| `$9F9C`–`$9F9F` | C | R/W | Operand C, 32-bit; third parameter for the matrix builders |
+
+#### MXU opcodes
+
+Operands and result use the format in `FMT` unless noted. Angles are 65,536 units per turn in integer and 16.16 formats, radians in float32. Costs are in the [MXU section](#math-and-matrix-coprocessor-mxu).
+
+| Opcode | Name | Operation |
+| --- | --- | --- |
+| `$00` | `NOP` | None |
+| `$01` | `MUL` | R = A × B |
+| `$02` | `DIV` | R = A ÷ B; divide by zero sets `STATUS` bit 0 |
+| `$03` | `MOD` | R = A mod B |
+| `$04` | `ADD` | R = A + B |
+| `$05` | `SUB` | R = A − B |
+| `$06` | `NEG` | R = −A |
+| `$07` | `ABS` | R = \|A\| |
+| `$08` | `CMP` | R = −1, 0 or 1 as A <, = or > B |
+| `$09` | `SQRT` | R = √A; A < 0 sets the domain error |
+| `$0A` | `RSQRT` | R = 1 ÷ √A |
+| `$0B` | `SIN` | R = sin A |
+| `$0C` | `COS` | R = cos A |
+| `$0D` | `ATAN2` | R = atan2(A, B), with A = y and B = x |
+| `$0E` | `LOG` | R = ln A (natural log); A ≤ 0 sets the domain error. float32 and 16.16 only |
+| `$0F` | `EXP` | R = e^A; overflow sets `STATUS` bit 1. float32 and 16.16 only |
+| `$10` | `FLOOR` | R = largest whole number ≤ A (BASIC's `INT`) |
+| `$11` | `TOINT` | R = A converted from `FMT` to int32, truncated |
+| `$12` | `TOFIX` | R = A converted from `FMT` to 16.16 |
+| `$13` | `TOFLT` | R = A converted from `FMT` to float32 |
+| `$20` | `MIDENT` | Slot `MDST` = identity |
+| `$21` | `MTRANSLATE` | Slot `MDST` = translation by (A, B, C) |
+| `$22` | `MSCALE` | Slot `MDST` = scale by (A, B, C) |
+| `$23` | `MROTX` | Slot `MDST` = rotation by angle A about X |
+| `$24` | `MROTY` | Slot `MDST` = rotation by angle A about Y |
+| `$25` | `MROTZ` | Slot `MDST` = rotation by angle A about Z |
+| `$26` | `MMUL` | Slot `MDST` = slot a × slot b (from `MSEL`) |
+| `$27` | `MTRANSPOSE` | Slot `MDST` = transpose of slot a |
+| `$28` | `MINVERT` | Slot `MDST` = inverse of slot a (affine matrices) |
+| `$29` | `MPERSP` | Slot `MDST` = perspective projection: field of view A, near plane B, far plane C |
+
+Unused opcodes in `$14`–`$1F` and `$2A`–`$FF` are reserved and act as `NOP`. Vertex batches are started by `VCTRL`, not by an opcode. BASIC derives `^` from `LOG` and `EXP`, and `TAN` from `SIN` and `COS`.
+
+### Keyboard and mouse — `$9FA0`–`$9FAF`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9FA0` | `KBD_CODE` | R | USB HID key code of the oldest event; 0 when the FIFO is empty |
+| `$9FA1` | `KBD_FLAGS` | R | bit 0 released (else pressed); reading pops the event, so read `KBD_CODE` first |
+| `$9FA2` | `KBD_STATUS` | R/W | bits 0–4 events queued (0–16); bit 6 overflow (write 1 to clear); bit 7 mouse changed since last latch |
+| `$9FA3` | `KBD_LEDS` | W | bit 0 Num Lock, bit 1 Caps Lock, bit 2 Scroll Lock |
+| `$9FA4` | `MOUSE_CTRL` | W | bit 0 latch (snapshot, then reset the movement totals); bit 1 sprite 127 follows the pointer |
+| `$9FA5` | `MOUSE_BTN` | R | bit 0 left, 1 right, 2 middle, 3–4 extra buttons; 1 = pressed |
+| `$9FA6`–`$9FA7` | `MOUSE_DX` | R | Signed X movement since the previous latch |
+| `$9FA8`–`$9FA9` | `MOUSE_DY` | R | Signed Y movement since the previous latch |
+| `$9FAA` | `MOUSE_WHEEL` | R | Signed wheel movement since the previous latch |
+| `$9FAB` | — | — | Reserved |
+| `$9FAC`–`$9FAD` | `MOUSE_X` | R | Pointer X, clamped to 0–319, as of the latch |
+| `$9FAE`–`$9FAF` | `MOUSE_Y` | R | Pointer Y, clamped to 0–239, as of the latch |
+
+### Modem — `$9FB0`–`$9FBF`
+
+| Address | Name | Access | Meaning |
+| --- | --- | --- | --- |
+| `$9FB0` | `MDM_DATA` | R/W | Read pops the next received byte; write queues a byte to send. In command mode, bytes written are AT commands and bytes read are modem replies |
+| `$9FB1` | `MDM_STATUS` | R | bit 0 data available; bit 1 room to send; bit 2 carrier (TCP connected); bit 3 receive overflow; bit 6 network allowed for this cart; bit 7 Wi-Fi connected |
+| `$9FB2` | `MDM_CTRL` | W | bit 0 IRQ on received data; bit 1 hang up; bit 2 return to command mode; bit 3 clear overflow |
+| `$9FB3` | `MDM_RXCOUNT` | R | Bytes waiting, 0–255 (saturates) |
+| `$9FB4`–`$9FBF` | — | — | Reserved |

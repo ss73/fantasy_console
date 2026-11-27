@@ -1,0 +1,28 @@
+# tune.mus - music for the tune demo (tools/mus.py format).
+# An original 8-bar loop in C minor: Cm - Ab - Eb - Bb, twice.
+
+instrument lead wave=pulse width=6 attack=0 decay=5 sustain=9 release=5 volume=44
+instrument bass wave=saw attack=0 decay=4 sustain=10 release=2 volume=40
+instrument arp  wave=triangle attack=0 decay=3 sustain=6 release=3 volume=34
+instrument zap  wave=saw attack=0 decay=3 sustain=0 release=1 volume=55
+instrument coin wave=pulse width=4 attack=0 decay=4 sustain=0 release=3 volume=50
+
+song theme speed=3
+  1: @lead o5 l8 $
+  1:   g4 e- f g4 >c4<      a-4. g f4 e-4       g4 b- a- g4 f4      f2. r4
+  1:   g g a- b- >c4< b-4   a-4 >c4< a-4 g4     g4 f e- f4 d4       c2 r2
+  2: @bass l8 $
+  2:   o2 c c o3 c o2 c c c o3 c o2 c     o1 a- a- o2 a- o1 a- a- a- o2 a- o1 a-
+  2:   o2 e- e- o3 e- o2 e- e- e- o3 e- o2 e-   o1 b- b- o2 b- o1 b- b- b- o2 b- o1 b-
+  3: @arp l16 $
+  3:   o4 c e- g o5 c o4 g e- c e- g o5 c o4 g e- c e- g e-
+  3:   o3 a- o4 c e- a- e- c o3 a- o4 c e- a- e- c o3 a- o4 c e- c
+  3:   o4 e- g b- o5 e- o4 b- g e- g b- o5 e- o4 b- g e- g b- g
+  3:   o3 b- o4 d f b- f d o3 b- o4 d f b- f d o3 b- o4 d f d
+  4: $ %kick r8 %hat r8 %snare r8 %hat r8 %kick r8 %kick r8 %snare r8 %hat r8
+
+sfx zap speed=1
+  1: @zap o6 l32 c o5 b a g f e d c
+
+sfx coin speed=2
+  1: @coin o6 l32 b o7 e8

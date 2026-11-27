@@ -1,0 +1,8 @@
+# build output and fetched dependencies
+emulator/build/
+emulator/build-*/
+emulator/third_party/
+tools/cc65/
+*.sav
+fcemu-*.png
+.DS_Store

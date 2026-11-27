@@ -1,0 +1,7 @@
+-std=c99
+-Wall
+-Wextra
+-Fthird_party
+-Ithird_party/SDL2.framework/Headers
+-Ibuild
+-Ithird_party/lua

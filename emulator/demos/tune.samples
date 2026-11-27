@@ -1,0 +1,4 @@
+# samples for tune.s (built into the PCM chunk, numbered in this order)
+kick=tune/kick.wav
+snare=tune/snare.wav
+hat=tune/hat.wav
