@@ -23,6 +23,7 @@ for s in fp_snes_vertical fp_snes_right_angle fp_pico_dvi_sock fp_pico_2_w fp_mi
     python3 "$HERE/$s.py" "$PRJ/console.pretty"
 done
 python3 "$HERE/gen_symlib.py" "$PRJ/console.kicad_sym"
+python3 "$HERE/model_jack_sj1_3513n.py" "$PRJ/console.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.wrl"
 
 echo "== schematic"
 python3 "$HERE/gen_kicad.py" "$PRJ" | tail -1
@@ -38,6 +39,7 @@ python3 "$HERE/gen_wiring_svg.py" "$HERE/../../schematic.svg"
 echo "== placement"
 cp "$PRJ/console.kicad_pro" "$BUILD/console.kicad_pro"
 "$KPY" "$HERE/place_pcb.py" "$BUILD/console.net" "$BUILD/console.kicad_pcb" "$PRJ" | grep saved
+"$KPY" "$HERE/refresh_models.py" "$BUILD/console.kicad_pcb" "$PRJ/console.pretty" | grep updated
 cp "$BUILD/console.kicad_pcb" "$BUILD/placed.kicad_pcb"
 
 echo "== routing"

@@ -4678,6 +4678,17 @@
 			(uuid "6dd48348-7a80-4b4b-a03d-6329296aae1d")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/console.3dshapes/microSD_PushPush_TF-01A.stpz"
+			(offset
+				(xyz 0 -5.1 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Package_TO_SOT_SMD:SOT-23-6"
 		(layer "F.Cu")
@@ -7302,7 +7313,7 @@
 			(uuid "3b10aee2-ecab-4a74-b70a-950eaa69bdd7")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_Audio.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.step"
+		(model "${KIPRJMOD}/console.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.wrl"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -11399,18 +11410,6 @@
 			(uuid "b36ddc02-604c-477c-832a-35b2bb7de661")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Module.3dshapes/RaspberryPi_Pico_PinSockets_H8.50mm.step"
-			(hide yes)
-			(offset
-				(xyz 8.89 -24.13 0)
-			)
-			(scale
-				(xyz 1 1 1)
-			)
-			(rotate
-				(xyz 0 0 0)
-			)
-		)
 	)
 	(footprint "Resistor_SMD:R_0603_1608Metric"
 		(layer "F.Cu")

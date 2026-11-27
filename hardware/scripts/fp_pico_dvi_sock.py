@@ -58,8 +58,7 @@ for p in find(src, 'pad'):
             if isinstance(c, list) and c and c[0] == 'uuid': c[1] = uid()
         fp.append(q)
 fp.append([S('embedded_fonts'), S('no')])
-m = first(src, 'model')
-if m: fp.append(copy.deepcopy(m))
+# No 3D model: the renders show the socket through-holes and the parts underneath
 out = sys.argv[1]
 open(os.path.join(out, NAME + '.kicad_mod'), 'w').write(dump(fp) + '\n')
 print('pads', sum(1 for p in find(src, 'pad') if p[1] in KEEP))

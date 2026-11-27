@@ -14,3 +14,4 @@ fp-info-cache
 _autosave-*
 ~*.lck
 hardware/build/
+__pycache__/

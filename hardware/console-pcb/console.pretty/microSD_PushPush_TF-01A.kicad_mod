@@ -239,4 +239,15 @@
 		(uuid "10d29dce-35da-59e6-a23d-e070aa507714")
 	)
 	(embedded_fonts no)
+	(model "${KIPRJMOD}/console.3dshapes/microSD_PushPush_TF-01A.stpz"
+		(offset
+			(xyz 0 -5.1 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
 )

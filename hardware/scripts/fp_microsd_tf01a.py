@@ -6,7 +6,7 @@ card contacts in standard microSD order, 9 is the card-detect switch, the four s
 from +y; the socket's front face is at y = 9.58."""
 import os, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sexp import Sym as S, dump
+from sexp import Sym as S, dump, model
 
 NAME = 'microSD_PushPush_TF-01A'
 NS = uuid.UUID('a4f1c0de-77b2-4e0a-9c35-1b2d3e4f5a61')
@@ -59,6 +59,10 @@ for x in (-4.95, 3.05):     # locating pegs
     fp.append([S('pad'), '', S('np_thru_hole'), S('circle'), [S('at'), x, 5.57], [S('size'), 1.0, 1.0],
                [S('drill'), 1.0], [S('layers'), '*.Cu', '*.Mask'], [S('uuid'), uid()]])
 fp.append([S('embedded_fonts'), S('no')])
+# 3D model from the LCSC/EasyEDA library (C91145), gzipped STEP kept in the project. Its origin is not the
+# footprint's: the contact legs sit at model y = +10.4 (3D y points up), the pads at footprint y = -5.28, so the
+# model moves 5.1 mm toward the card slot; its front face then lands at y = 9.52, on the board edge line.
+fp.append(model('${KIPRJMOD}/console.3dshapes/microSD_PushPush_TF-01A.stpz', (0, -5.1, 0)))
 out = sys.argv[1]
 open(os.path.join(out, NAME + '.kicad_mod'), 'w').write(dump(fp) + '\n')
 print('wrote', NAME)

@@ -98,3 +98,9 @@ def pins(symdef, unit=None):
                             x=float(at[1]), y=float(at[2]), rot=int(float(at[3])) if len(at) > 3 else 0,
                             unit=u, hidden=any(c == Sym('hide') or (isinstance(c, list) and c[:2] == [Sym('hide'), Sym('yes')]) for c in p)))
     return out
+
+def model(path, offset=(0, 0, 0), rotate=(0, 0, 0)):
+    """A footprint's 3D model entry (offset in mm, y up as in KiCad's 3D viewer)."""
+    return [Sym('model'), path, [Sym('offset'), [Sym('xyz'), *offset]], [Sym('scale'), [Sym('xyz'), 1, 1, 1]],
+            [Sym('rotate'), [Sym('xyz'), *rotate]]]
+
