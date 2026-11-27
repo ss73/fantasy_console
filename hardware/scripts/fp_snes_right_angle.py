@@ -7,7 +7,7 @@ round end with pins 5-7 on the right; in the top view below, with the face towar
 and the pins run toward +x. The housing depth (DEPTH) is an estimate: measure a real socket."""
 import os, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sexp import Sym as S, dump
+from sexp import Sym as S, dump, model
 
 NAME = 'SNES_Controller_Socket_RightAngle'
 NS = uuid.UUID('6a1c2e5b-7d0f-4b3a-9e18-2f4c6d8a0b13')
@@ -68,6 +68,7 @@ for i, x in enumerate(PINS):
                [S('size'), 2.5, 2.5], [S('drill'), 1.25], [S('layers'), '*.Cu', '*.Mask'],
                [S('remove_unused_layers'), S('no')], [S('uuid'), uid()]])
 fp.append([S('embedded_fonts'), S('no')])
+fp.append(model('${KIPRJMOD}/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl'))   # model_snes_socket.py
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
 open(os.path.join(out, NAME + '.kicad_mod'), 'w').write(dump(fp) + '\n')

@@ -1613,6 +1613,17 @@
 			(uuid "4af337c9-97ec-4bc5-8b96-7cc0c817c042")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Capacitor_SMD:C_0603_1608Metric"
 		(layer "F.Cu")
@@ -6374,6 +6385,17 @@
 			(uuid "cfeb2abd-cef5-43b1-9601-36f90920ff1f")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Diode_SMD:D_SMA"
 		(layer "F.Cu")

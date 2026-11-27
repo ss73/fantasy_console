@@ -12,8 +12,8 @@
 ## Board placement suggestion
 
 `console-pcb/console.kicad_pcb` is a 90 × 90 mm two-layer board, placed and
-autorouted with Freerouting. `render-top.png` and `render-angle.png` are 3D
-renders of it.
+autorouted with Freerouting. `render-top.png`, `render-angle.png` and
+`render-ports.png` (from the pad ports' side) are 3D renders of it.
 
 Every connection is routed, and the design rules check finds only
 silkscreen warnings.
@@ -68,7 +68,7 @@ from KiCad's standard libraries, except the project's own:
   - `RaspberryPi_Pico_DVI_Sock_Socketed`: the main Pico's socket pins plus the Sock's outline;
   - `RaspberryPi_Pico_2_W_Socketed`: 40 socket pins and the antenna area, taken from KiCad's `Module:RaspberryPi_Pico_W_SMD`;
   - `microSD_PushPush_TF-01A`: a generic push-push socket with card detect (Hroparts TF-01A, LCSC C91145), with pads from the LCSC/EasyEDA footprint.
-- **3D models (`console.3dshapes`):** the TF-01A socket (the LCSC/EasyEDA STEP model, gzipped) and a simple model of the SJ1-3513N line-out jack drawn from its datasheet. The Picos have no model on purpose, so the renders show the parts underneath them; the SNES sockets have none yet.
+- **3D models (`console.3dshapes`):** the TF-01A socket (the LCSC/EasyEDA STEP model, gzipped) and simple models of the SJ1-3513N line-out jack (drawn from its datasheet) and the right-angle SNES sockets (modelled on the usual console port; housing depth estimated). The Picos have no model on purpose, so the renders show the parts underneath them.
 - **Symbol (`console.kicad_sym`):** `RaspberryPi_Pico_2_W_Socketed` is KiCad's Pico W symbol with pin 3 (GND) made passive like its other GND pins. With two Picos on one board, the stock symbol puts two power outputs on GND and fails the electrical rules check.
 
 ## Regenerating
@@ -99,6 +99,8 @@ varies between runs: if the report shows unconnected items or errors, run
 | `route_pcb.py` | Design rules, ground fanout and Freerouting export (`rules`); import, stitching vias and island fixes (`finish`) |
 | `gndgroups.py` | Reports ground copper not joined to the main plane |
 | `model_jack_sj1_3513n.py` | A simple 3D model of the line-out jack from its datasheet (KiCad names one it doesn't ship) |
+| `model_snes_socket.py` | A simple 3D model of the right-angle SNES socket |
+| `vrml.py` | Shared: writes the simple models as VRML that KiCad renders |
 | `refresh_models.py` | Updates the board's 3D models from the footprints, without moving or rerouting anything |
 | `gen_wiring_svg.py` | `../schematic.svg`, the breadboard wiring diagram |
 

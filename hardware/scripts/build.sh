@@ -24,6 +24,7 @@ for s in fp_snes_vertical fp_snes_right_angle fp_pico_dvi_sock fp_pico_2_w fp_mi
 done
 python3 "$HERE/gen_symlib.py" "$PRJ/console.kicad_sym"
 python3 "$HERE/model_jack_sj1_3513n.py" "$PRJ/console.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.wrl"
+python3 "$HERE/model_snes_socket.py" "$PRJ/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
 
 echo "== schematic"
 python3 "$HERE/gen_kicad.py" "$PRJ" | tail -1
@@ -74,4 +75,6 @@ f = open(sys.argv[2], 'w'); json.dump(d, f, indent=2); f.write('\n')
 "$KC" pcb render --side top --width 2000 --height 2000 --quality high -o "$PRJ/render-top.png" "$PRJ/console.kicad_pcb" > /dev/null 2>&1
 "$KC" pcb render --side top --width 2400 --height 1800 --quality high --rotate '-40,0,-20' \
     -o "$PRJ/render-angle.png" "$PRJ/console.kicad_pcb" > /dev/null 2>&1
+"$KC" pcb render --side top --width 2400 --height 1600 --quality high --rotate '-62,0,75' --zoom 1.3 \
+    -o "$PRJ/render-ports.png" "$PRJ/console.kicad_pcb" > /dev/null 2>&1
 echo "done: see $BUILD/drc.rpt"

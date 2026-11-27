@@ -217,4 +217,15 @@
 		(uuid "bae7d501-b6ad-56c6-bb6d-2939475a5e69")
 	)
 	(embedded_fonts no)
+	(model "${KIPRJMOD}/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
 )
