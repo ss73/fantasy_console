@@ -219,7 +219,7 @@ The VDP owns 128 KB of VRAM that the CPU reaches only through auto-incrementing 
 | Sprite limits | 64 sprites or 512 sprite pixels per scanline, whichever comes first |
 | Collision | 4-bit collision mask per sprite; overlap sets a flag and can raise an IRQ |
 | Raster | Readable scanline counter; line-compare IRQ; VSYNC IRQ |
-| Text | 8×8 font in kernal ROM, copied to VRAM at boot for a text layer |
+| Text | The console's own 8×8 arcade-style font in kernal ROM, copied to VRAM at boot for a text layer |
 
 **Display list.** A list in VRAM of (scanline, register, value) entries that the VDP applies at the start of each matching line — a copper-style coprocessor. It gives split screens, palette gradients and per-line scroll with no CPU time.
 

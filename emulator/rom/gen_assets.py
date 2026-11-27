@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
 """Generates rom/font.bin, rom/palette.bin and rom/notes.bin.
 
-font.bin: 128 glyphs x 8 bytes, bit 7 = leftmost pixel, from Daniel Hepper's
-public-domain font8x8_basic.h (IBM VGA-derived).
+font.bin: 128 glyphs x 8 bytes, bit 7 = leftmost pixel, from font.txt (the
+console's own arcade-style font, drawn as ASCII art).
 palette.bin: 256 x RGB565 little-endian: 16 base colours, a 6x6x6 colour
 cube (16-231) and a 24-step grey ramp (232-255)."""
-import re, sys, os
+import os
 
 here = os.path.dirname(os.path.abspath(__file__))
 
-def font(header):
-    src = open(header).read()
-    body = src[src.index('font8x8_basic'):]
-    rows = re.findall(r'\{([^}]*)\}', body)[:128]
-    out = bytearray()
-    for r in rows:
-        vals = [int(v, 16) for v in re.findall(r'0x[0-9A-Fa-f]+', r)]
-        assert len(vals) == 8
-        for v in vals:  # source: bit 0 = leftmost; ours: bit 7 = leftmost
-            out.append(int(f'{v:08b}'[::-1], 2))
-    assert len(out) == 1024
+def font(path):
+    """font.txt: a header line 'XX c' (hex code, character) followed by 8 rows of 8 '#'/'.'."""
+    lines = [l.rstrip('\n') for l in open(path) if l.strip() and not l.startswith('//')]
+    out = bytearray(1024)
+    i = 0
+    while i < len(lines):
+        code = int(lines[i].split()[0], 16)
+        rows = lines[i + 1:i + 9]
+        assert len(rows) == 8 and all(len(r) == 8 and set(r) <= set('#.') for r in rows), lines[i]
+        for y, r in enumerate(rows):
+            out[code * 8 + y] = int(r.replace('#', '1').replace('.', '0'), 2)
+        i += 9
     return out
 
 def rgb565(r, g, b):
@@ -58,7 +59,6 @@ def notes():
     return out
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1:
-        open(os.path.join(here, 'font.bin'), 'wb').write(font(sys.argv[1]))
+    open(os.path.join(here, 'font.bin'), 'wb').write(font(os.path.join(here, 'font.txt')))
     open(os.path.join(here, 'palette.bin'), 'wb').write(palette())
     open(os.path.join(here, 'notes.bin'), 'wb').write(notes())

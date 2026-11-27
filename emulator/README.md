@@ -31,7 +31,7 @@ or in the current folder).
 | Pad 1 | Arrows; Z = B, X = A, A = Y, S = X, Q = L, W = R, Return = Start, Right Shift = Select |
 | Game controllers | Pad slots 1 and 2 (SNES layout: bottom face button = B) |
 | Keyboard | Every key also goes to the console keyboard registers |
-| F1 | System button: tap for the system menu, hold 3 s for the launcher (Start + Select held 1 s on a pad also opens the menu) |
+| F1 | System button: tap for the system menu (in the launcher, tap to return to the running program), hold 3 s for the launcher (Start + Select held 1 s on a pad also opens the menu) |
 | F5 | Reset |
 | F8 | Capture the mouse for the console |
 | F9 | Debugger window |
@@ -119,7 +119,7 @@ present, and the title from a `; title:` (or `-- title:`) line.
 | `src/core/` | CPU, memory map, I/O page, chips and modem (portable) |
 | `src/emu/` | Desktop host: loading, storage, network, launcher, system menu, debugger, Lua |
 | `src/sdl/`, `src/headless/` | `fcemu` and `fcrun` |
-| `rom/` | Kernal and music driver, monitor, BASIC (`rom/basic`), `console.inc`, font, palette |
+| `rom/` | Kernal and music driver, monitor, BASIC (`rom/basic`), `console.inc`, font, palette. The console's own 8×8 arcade font is drawn as ASCII art in `rom/font.txt`; `rom/gen_assets.py` rebuilds `font.bin` from it |
 | `demos/` | Example carts |
 | `tools/` | `cartpack.py`, `mus.py`, `pcm.py` |
 | `tests/` | Klaus Dormann's 65C02 tests, MXU checks, smoke tests |

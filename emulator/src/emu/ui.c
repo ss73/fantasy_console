@@ -21,19 +21,25 @@ void ui_frame(ui_fb fb, int x, int y, int w, int h, uint16_t c)
     ui_fill(fb, x + w - 1, y, 1, h, c);
 }
 
-void ui_text(ui_fb fb, int col, int row, const char *s, uint16_t c)
+void ui_text_at(ui_fb fb, int x, int y, const char *s, uint16_t c)
 {
-    if (row < 0 || row >= SCREEN_H / 8) return;
-    for (; *s && col < SCREEN_W / 8; s++, col++) {
-        if (col < 0) continue;
+    for (; *s; s++, x += 8) {
         unsigned ch = (unsigned char)*s;
         if (ch >= 128) ch = '?';
         if (ch >= 'a' && ch <= 'z') ch -= 32;       /* the console's own look: capitals */
         const unsigned char *g = &font_8x8[ch * 8];
-        for (int y = 0; y < 8; y++)
-            for (int x = 0; x < 8; x++)
-                if (g[y] & (0x80 >> x)) fb[row * 8 + y][col * 8 + x] = c;
+        for (int gy = 0; gy < 8; gy++)
+            for (int gx = 0; gx < 8; gx++) {
+                int px = x + gx, py = y + gy;
+                if (px < 0 || py < 0 || px >= SCREEN_W || py >= SCREEN_H) continue;
+                if (g[gy] & (0x80 >> gx)) fb[py][px] = c;
+            }
     }
+}
+
+void ui_text(ui_fb fb, int col, int row, const char *s, uint16_t c)
+{
+    ui_text_at(fb, col * 8, row * 8, s, c);
 }
 
 void ui_dim(ui_fb fb)

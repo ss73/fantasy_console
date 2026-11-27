@@ -10,11 +10,15 @@
 
 #define LABEL_W     128
 #define LABEL_H     96
-#define LIST_ROW    3           /* first text row of the list */
-#define LIST_ROWS   23          /* rows 3..25 */
+/* Laid out in pixels: the font fills its cells, so lines need a gap between them. */
+#define BAR_H       26          /* title bar and hint bar */
+#define LINE_DY     11          /* pitch of plain text lines */
+#define LIST_Y      (BAR_H + 10)    /* first list entry */
+#define LIST_DY     12          /* list pitch */
+#define LIST_ROWS   14
 #define LIST_COLS   21          /* title width in the list */
 #define PANEL_X     184         /* cover and details on the right */
-#define PANEL_Y     24
+#define PANEL_Y     (BAR_H + 8)
 
 /* ---- scanning ------------------------------------------------------------ */
 static int compare(const void *a, const void *b)
@@ -147,11 +151,11 @@ static void draw_panel(const launcher_entry *e, ui_fb fb)
         for (int y = 0; y < LABEL_H; y++)
             for (int x = 0; x < LABEL_W; x++) fb[PANEL_Y + y][PANEL_X + x] = ui_palette(e->label[y * LABEL_W + x]);
     } else {
-        ui_text(fb, PANEL_X / 8 + 4, (PANEL_Y + LABEL_H / 2) / 8 - 1, "NO COVER", UI_DIM);
+        ui_text_at(fb, PANEL_X + (LABEL_W - 8 * 8) / 2, PANEL_Y + LABEL_H / 2 - 4, "NO COVER", UI_DIM);
     }
 
     /* title, wrapped onto up to three 16-column lines at word breaks */
-    int col = PANEL_X / 8, row = (PANEL_Y + LABEL_H) / 8 + 2;
+    int x = PANEL_X, y = PANEL_Y + LABEL_H + 12;
     const char *t = e->title;
     for (int line = 0; line < 3 && *t; line++) {
         while (*t == ' ') t++;
@@ -162,44 +166,45 @@ static void draw_panel(const launcher_entry *e, ui_fb fb)
         }
         char buf[17];
         snprintf(buf, sizeof buf, "%.*s", take, t);
-        ui_text(fb, col, row + line, buf, UI_TEXT);
+        ui_text_at(fb, x, y + line * LINE_DY, buf, UI_TEXT);
         t += take;
     }
     char info[40];
     if (e->size >= 10 * 1024) snprintf(info, sizeof info, "%s %ldK", e->prg ? "PROGRAM" : "CART", e->size / 1024);
     else snprintf(info, sizeof info, "%s %ldB", e->prg ? "PROGRAM" : "CART", e->size);
-    ui_text(fb, col, row + 4, info, UI_DIM);
-    if (e->network) ui_text(fb, col, row + 5, "USES THE NETWORK", UI_DIM);
+    ui_text_at(fb, x, y + 3 * LINE_DY + 5, info, UI_DIM);
+    if (e->network) ui_text_at(fb, x, y + 4 * LINE_DY + 5, "USES THE NETWORK", UI_DIM);
 }
 
 void launcher_draw(const launcher *l, ui_fb fb)
 {
     ui_fill(fb, 0, 0, SCREEN_W, SCREEN_H, UI_BACK);
-    ui_fill(fb, 0, 0, SCREEN_W, 16, UI_BAR);
-    ui_text(fb, 1, 0, "PICO RETRO CONSOLE", UI_TEXT);
+    ui_fill(fb, 0, 0, SCREEN_W, BAR_H, UI_BAR);
+    ui_text_at(fb, 8, 4, "PICO RETRO CONSOLE", UI_TEXT);
     char line[64];
     snprintf(line, sizeof line, "%d CART%s", l->count, l->count == 1 ? "" : "S");
-    ui_text(fb, 39 - (int)strlen(line), 0, line, UI_DIM);
+    ui_text_at(fb, SCREEN_W - 8 - 8 * (int)strlen(line), 4, line, UI_DIM);
 
     /* folder, trimmed from the left to fit */
     const char *dir = l->dir;
     size_t dl = strlen(dir);
     if (dl > 38) dir += dl - 38;
-    ui_text(fb, 1, 1, dir, UI_DIM);
+    ui_text_at(fb, 8, 4 + LINE_DY, dir, UI_DIM);
 
-    if (!l->count) ui_text(fb, 1, LIST_ROW + 1, "NO .CART OR .PRG FILES HERE.", UI_TEXT);
+    if (!l->count) ui_text_at(fb, 8, LIST_Y + LIST_DY, "NO .CART OR .PRG FILES HERE.", UI_TEXT);
     for (int r = 0; r < LIST_ROWS && l->top + r < l->count; r++) {
         int i = l->top + r;
         bool sel = i == l->sel;
-        if (sel) ui_fill(fb, 0, (LIST_ROW + r) * 8, (LIST_COLS + 1) * 8, 8, UI_SEL);
+        int y = LIST_Y + r * LIST_DY;
+        if (sel) ui_fill(fb, 0, y - 2, (LIST_COLS + 1) * 8, LIST_DY, UI_SEL);
         snprintf(line, sizeof line, "%-*.*s", LIST_COLS - 1, LIST_COLS - 1, l->items[i].title);
-        ui_text(fb, 1, LIST_ROW + r, line, sel ? UI_SELTEXT : UI_TEXT);
+        ui_text_at(fb, 8, y, line, sel ? UI_SELTEXT : UI_TEXT);
     }
-    if (l->top > 0) ui_text(fb, LIST_COLS, LIST_ROW, "^", UI_DIM);
-    if (l->top + LIST_ROWS < l->count) ui_text(fb, LIST_COLS, LIST_ROW + LIST_ROWS - 1, "V", UI_DIM);
+    if (l->top > 0) ui_text_at(fb, LIST_COLS * 8, LIST_Y, "^", UI_DIM);
+    if (l->top + LIST_ROWS < l->count) ui_text_at(fb, LIST_COLS * 8, LIST_Y + (LIST_ROWS - 1) * LIST_DY, "V", UI_DIM);
     if (l->count) draw_panel(&l->items[l->sel], fb);
 
-    ui_fill(fb, 0, SCREEN_H - 16, SCREEN_W, 16, UI_BAR);
-    ui_text(fb, 1, 28, "UP/DOWN CHOOSE   A OR START RUN", UI_TEXT);
-    ui_text(fb, 1, 29, "KEYS: ARROWS, X OR RETURN. F1 RETURNS", UI_DIM);
+    ui_fill(fb, 0, SCREEN_H - BAR_H, SCREEN_W, BAR_H, UI_BAR);
+    ui_text_at(fb, 8, SCREEN_H - BAR_H + 4, "UP/DOWN CHOOSE   A OR START RUN", UI_TEXT);
+    ui_text_at(fb, 8, SCREEN_H - BAR_H + 4 + LINE_DY, "KEYS: ARROWS, X OR RETURN. F1 RETURNS", UI_DIM);
 }

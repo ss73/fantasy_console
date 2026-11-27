@@ -6,8 +6,9 @@
  * Return = Start, Right Shift = Select. Game controllers fill pad slots 1
  * and 2. Every key is also sent to the console keyboard.
  *
- * F1 is the system button: a short press opens or closes the system menu,
- * holding it for 3 seconds quits to the launcher. Start + Select held for a
+ * F1 is the system button: a short press opens or closes the system menu
+ * (in the launcher it returns to the running program), holding it for
+ * 3 seconds quits to the launcher. Start + Select held for a
  * second on a pad also opens the menu. F5 resets, F8 captures the mouse,
  * F9 opens the debugger window, F11 toggles fullscreen, F12 saves a
  * screenshot.
@@ -237,6 +238,10 @@ static void button_up(app *a)
     if (a->button_down_ms && !a->button_used) {
         if (a->mode == MODE_RUN) open_menu(a);
         else if (a->mode == MODE_MENU) a->mode = MODE_RUN;
+        else if (a->mode == MODE_LAUNCHER) {        /* back to whatever was running */
+            a->mode = MODE_RUN;
+            set_title(a);
+        }
     }
     a->button_down_ms = 0;
 }

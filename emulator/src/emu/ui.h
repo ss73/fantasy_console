@@ -19,6 +19,8 @@ void ui_fill(ui_fb fb, int x, int y, int w, int h, uint16_t c);
 void ui_frame(ui_fb fb, int x, int y, int w, int h, uint16_t c);
 /* Text at a character cell (40 x 30), drawn in capitals. */
 void ui_text(ui_fb fb, int col, int row, const char *s, uint16_t c);
+/* Text with its top-left corner at pixel (x, y), drawn in capitals. */
+void ui_text_at(ui_fb fb, int x, int y, const char *s, uint16_t c);
 /* Darkens the buffer to a quarter brightness (behind a menu). */
 void ui_dim(ui_fb fb);
 /* Colour i of the console's default palette. */
