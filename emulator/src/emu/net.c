@@ -1,5 +1,5 @@
 /* Network for the modem: one non-blocking TCP connection (POSIX sockets).
- * On the console this is the ESP32-S3's Wi-Fi; here it is the host's network. */
+ * On the console this is the I/O controller's Wi-Fi; here it is the host's network. */
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <fcntl.h>

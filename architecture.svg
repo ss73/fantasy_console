@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img" aria-labelledby="t d">
   <title id="t">System architecture</title>
-  <desc id="d">A cart selects the CPU personality (65C02 or Lua) on core 0. The personality drives the bus decoder, which reaches the MXU and system registers on core 0 and the blitter, VDP and APU on core 1. The system block talks to the ESP32-S3 and storage; the VDP reads VRAM and drives DVI; the APU feeds the I2S DAC.</desc>
+  <desc id="d">A cart selects the CPU personality (65C02 or Lua) on core 0. The personality drives the bus decoder, which reaches the MXU and system registers on core 0 and the blitter, VDP and APU on core 1. The system block talks to the Pico 2 W I/O controller and storage; the VDP reads VRAM and drives DVI; the APU feeds the I2S DAC.</desc>
   <style>
     :root { --bg:#ffffff; --panel:#f4f4f6; --panel-stroke:#d4d4da; --box:#ffffff; --stroke:#8a8a96; --text:#1d1d24; --muted:#5c5c68; --accent:#d9480f; --accent-bg:#fff1ea; --ext:#eef3fb; --ext-stroke:#7d97c4; --line:#6b6b78; }
     @media (prefers-color-scheme: dark) {
@@ -83,7 +83,7 @@
   <path class="wire" d="M317 406 V478" marker-start="url(#a)" marker-end="url(#a)"/>
   <path class="wire" d="M442 406 V478" marker-start="url(#a)" marker-end="url(#a)"/>
   <rect class="ext" x="260" y="480" width="115" height="56" rx="8"/>
-  <text class="title" x="317" y="503">ESP32-S3</text>
+  <text class="title" x="317" y="503">Pico 2 W</text>
   <text class="sub" x="317" y="521">I/O controller</text>
   <rect class="ext" x="385" y="480" width="115" height="56" rx="8"/>
   <text class="title" x="442" y="503">microSD</text>

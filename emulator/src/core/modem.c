@@ -1,4 +1,4 @@
-/* Modem: a Hayes-style AT modem over one TCP connection, as the ESP32-S3
+/* Modem: a Hayes-style AT modem over one TCP connection, as the I/O controller
  * presents Wi-Fi to carts ($9FB0-$9FBF).
  *
  * In command mode, bytes written to MDM_DATA form an AT command line (echoed

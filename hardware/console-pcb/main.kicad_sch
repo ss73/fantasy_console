@@ -13,7 +13,7 @@
 		(comment 2 "Main board")
 	)
 	(lib_symbols
-		(symbol "Connector:Micro_SD_Card_Det_Hirose_DM3AT"
+		(symbol "Connector:Micro_SD_Card_Det1"
 			(exclude_from_sim no)
 			(in_bom yes)
 			(on_board yes)
@@ -29,7 +29,7 @@
 					)
 				)
 			)
-			(property "Value" "Micro_SD_Card_Det_Hirose_DM3AT"
+			(property "Value" "Micro_SD_Card_Det1"
 				(at 16.51 17.78 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -51,7 +51,7 @@
 					)
 				)
 			)
-			(property "Datasheet" "https://www.hirose.com/product/en/download_file/key_name/DM3/category/Catalog/doc_file_id/49662/?file_category_id=4&item_id=195&is_series=1"
+			(property "Datasheet" "https://datasheet.lcsc.com/lcsc/2110151630_XKB-Connectivity-XKTF-015-N_C381082.pdf"
 				(at 0 2.54 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -62,7 +62,7 @@
 					)
 				)
 			)
-			(property "Description" "Micro SD Card Socket with card detection pins"
+			(property "Description" "Micro SD Card Socket with one card detection pin"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -95,7 +95,7 @@
 					)
 				)
 			)
-			(symbol "Micro_SD_Card_Det_Hirose_DM3AT_0_1"
+			(symbol "Micro_SD_Card_Det1_0_1"
 				(polyline
 					(pts
 						(xy -8.89 -8.89)
@@ -224,7 +224,7 @@
 					)
 				)
 			)
-			(symbol "Micro_SD_Card_Det_Hirose_DM3AT_1_1"
+			(symbol "Micro_SD_Card_Det1_1_1"
 				(pin bidirectional line
 					(at -22.86 10.16 0)
 					(length 3.81)
@@ -372,7 +372,7 @@
 				(pin passive line
 					(at -22.86 -12.7 0)
 					(length 3.81)
-					(name "DET_B"
+					(name "DET"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -380,24 +380,6 @@
 						)
 					)
 					(number "9"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at -22.86 -10.16 0)
-					(length 3.81)
-					(name "DET_A"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "10"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -3082,17 +3064,24 @@
 		)
 		(uuid "fc7efc48-8bf9-5e29-a3d9-248caa2590df")
 	)
-	(no_connect
-		(at 149.86 116.84)
-		(uuid "19040d0f-b313-5438-b661-fe16e7ec59f8")
+	(wire
+		(pts
+			(xy 149.86 116.84)
+			(xy 152.4 116.84)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c75ab3fb-a055-5090-a76f-eb91c36efc55")
 	)
 	(no_connect
 		(at 149.86 119.38)
-		(uuid "28046583-4da0-5c9f-8756-9ce17040a112")
+		(uuid "e2e122e9-2d1e-5e3d-8bfa-84333af4fe7e")
 	)
 	(no_connect
 		(at 104.14 93.98)
-		(uuid "e2e122e9-2d1e-5e3d-8bfa-84333af4fe7e")
+		(uuid "3fe37a55-083f-5e7d-9841-c5c56eb97ec2")
 	)
 	(wire
 		(pts
@@ -3103,7 +3092,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "d89560e1-69ce-594d-9617-b3dd0b7b663d")
+		(uuid "2fb2ffc8-c023-5a3e-a76c-2898aa521726")
 	)
 	(wire
 		(pts
@@ -3114,7 +3103,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "f4b033ae-2124-5299-8519-027b96380798")
+		(uuid "148fbdc0-f53c-5043-98b3-177c33c6a969")
 	)
 	(wire
 		(pts
@@ -3125,7 +3114,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "c647f604-6704-51f7-af23-5542618e755f")
+		(uuid "38a1a74a-63fa-5b8a-9e81-706430407407")
 	)
 	(wire
 		(pts
@@ -3136,11 +3125,11 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "0e83e5c7-3c08-5c04-8832-64fee3617945")
+		(uuid "5e26dbb2-ca29-5bb8-902e-fb0da28af9f1")
 	)
 	(no_connect
 		(at 149.86 124.46)
-		(uuid "5faad1dd-fce0-5682-a99a-0ddb5c59acfe")
+		(uuid "aaeb81f9-df08-5579-9ab5-3b0f176477e1")
 	)
 	(wire
 		(pts
@@ -3151,7 +3140,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "40f36175-ea61-5067-9453-f1f646ee0bf7")
+		(uuid "bdc23757-df97-50dd-84d9-f3c4c4339407")
 	)
 	(symbol
 		(lib_id "power:+3V3")
@@ -3162,7 +3151,7 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "1157b8b9-4512-564f-91f5-c506db1fe14a")
+		(uuid "d1e933ce-b28f-5d6d-907a-5b3122c19b4d")
 		(property "Reference" "#PWR002"
 			(at 132.08 80.01 0)
 			(effects
@@ -3217,7 +3206,7 @@
 			)
 		)
 		(pin "1"
-			(uuid "513e3942-9270-5448-87d2-7cd02520af33")
+			(uuid "4905007d-5532-5d02-9e10-3cef15800d29")
 		)
 		(instances
 			(project "console"
@@ -3230,7 +3219,7 @@
 	)
 	(no_connect
 		(at 104.14 96.52)
-		(uuid "8d5bf78d-33b1-5939-a0fe-29a007d9fa7d")
+		(uuid "89486c39-209c-5bb4-8e6e-b29c707260db")
 	)
 	(wire
 		(pts
@@ -3241,19 +3230,19 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "aeb1761d-438c-577b-b040-177671cc40b9")
+		(uuid "1f90509b-1c62-55cc-994c-860092bfed0a")
 	)
 	(no_connect
 		(at 127 78.74)
-		(uuid "6ee96332-57b9-5cb9-84cb-8a4a75f1e0ae")
-	)
-	(no_connect
-		(at 104.14 86.36)
 		(uuid "4ff9d13b-65d2-5749-beb7-0bb50cf89191")
 	)
 	(no_connect
-		(at 104.14 88.9)
+		(at 104.14 86.36)
 		(uuid "1aca9423-33e8-5558-9096-177fbeb20fd4")
+	)
+	(no_connect
+		(at 104.14 88.9)
+		(uuid "853f26bf-e235-5398-8dc8-f59931ebd6c7")
 	)
 	(symbol
 		(lib_id "Device:NetTie_2")
@@ -3263,7 +3252,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "b052ca49-b395-5b52-9417-4ee5138a24d8")
+		(uuid "497bc616-8666-549a-bc1e-fb7287536b35")
 		(property "Reference" "NT1"
 			(at 175.26 146.05 0)
 			(effects
@@ -3326,10 +3315,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "37da25db-01e2-575e-852e-095f635a5d48")
+			(uuid "b874b3a1-ef0d-5747-9eb7-3edb80b77be4")
 		)
 		(pin "2"
-			(uuid "93bd8362-36b0-538b-8ad5-bd129c738122")
+			(uuid "9b6fd125-c3c8-5edf-b70b-497abfdeea84")
 		)
 		(instances
 			(project "console"
@@ -3349,7 +3338,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "7546bcc5-4898-525d-99d4-a35c7d56b659")
+		(uuid "98e724a9-22d7-5128-8af6-53e21450c20a")
 	)
 	(wire
 		(pts
@@ -3360,7 +3349,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "7c8f3c47-e636-5439-a316-d949fa8af531")
+		(uuid "ecfcaf65-9340-575b-94ec-68829718636b")
 	)
 	(text "AGND joins GND at one point"
 		(exclude_from_sim no)
@@ -3371,9 +3360,9 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "cd356691-e360-5c14-8e88-ab5da6a1b8ed")
+		(uuid "9a62453d-ae53-5f21-9f94-b8bad98602b3")
 	)
-	(text "GP20 card detect; GP21, GP22 free.\nGPIO 25 (status LED) is on the module."
+	(text "GP2 I/O controller RUN, GP3/GP21 its SWCLK/SWDIO (SWD host).\nGP20 card detect; GP22 free. GPIO 25 (status LED) is on the module."
 		(exclude_from_sim no)
 		(at 160.02 165.1 0)
 		(effects
@@ -3382,7 +3371,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "9a62453d-ae53-5f21-9f94-b8bad98602b3")
+		(uuid "e0d7dac8-d454-585c-8d4c-80c4cbf11532")
 	)
 	(symbol
 		(lib_id "Switch:SW_Push")
@@ -3392,7 +3381,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "6d684a76-c9b1-5969-b4eb-a8160de4c71b")
+		(uuid "d521f45b-39e5-5e30-a537-b244a2e24e5c")
 		(property "Reference" "SW1"
 			(at 46.99 182.88 0)
 			(effects
@@ -3447,10 +3436,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "8661d46b-f5f6-5be8-8588-960e92be9a3f")
+			(uuid "5acfa9d0-4423-5d74-a164-59037d7c0bd9")
 		)
 		(pin "2"
-			(uuid "38415283-46ec-551e-a57b-b95869598ca0")
+			(uuid "29251cf0-4c5e-5cfa-8f1e-0760eb8a266b")
 		)
 		(instances
 			(project "console"
@@ -3470,7 +3459,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "b9790015-b27d-52ba-bc35-3c20ee235be7")
+		(uuid "f5d712ba-abf9-5b7f-b47f-cfc07edc7772")
 	)
 	(wire
 		(pts
@@ -3481,7 +3470,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "27e594ee-16a7-5029-b57d-ac715cbbd657")
+		(uuid "f208a6bf-e734-5160-ae11-cb1feda7a64c")
 	)
 	(text "System button (internal pull-up on GP7)"
 		(exclude_from_sim no)
@@ -3492,7 +3481,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "504ed651-8ce1-565b-9cd0-838e6e501c04")
+		(uuid "af2c7ebc-b30d-56ab-b164-3645d07dd295")
 	)
 	(symbol
 		(lib_id "Connector_Generic:Conn_01x03")
@@ -3502,7 +3491,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "b120d8a7-b724-5547-abac-bc13cd809a98")
+		(uuid "95303222-eb25-5ff0-aac6-ddc2713e4eaf")
 		(property "Reference" "J1"
 			(at 50.8 210.82 0)
 			(effects
@@ -3565,13 +3554,13 @@
 			)
 		)
 		(pin "1"
-			(uuid "710055f3-fa99-5b29-becd-8cf1e94e0f3a")
+			(uuid "05e26165-19da-5949-acab-f667661662f0")
 		)
 		(pin "2"
-			(uuid "0a09a321-2521-5830-ac6c-ccd8e1be84ed")
+			(uuid "3c601f00-e58b-595d-8198-e8da42008e1c")
 		)
 		(pin "3"
-			(uuid "f30137b9-d036-570e-8002-bcc5011e2754")
+			(uuid "73d373fb-c091-5542-a1c6-642f48262e90")
 		)
 		(instances
 			(project "console"
@@ -3591,7 +3580,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "f054663e-5d33-5d5d-a6a7-9f7c4fb9e3de")
+		(uuid "e19b9be0-5f4e-564d-b334-59ffa2d0dc49")
 	)
 	(wire
 		(pts
@@ -3602,7 +3591,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "811e6b39-e85b-56be-8bd7-f2c977a08b0e")
+		(uuid "d782afb9-7596-5144-bd3b-456ef3ccbefb")
 	)
 	(wire
 		(pts
@@ -3613,7 +3602,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "981af80e-38c8-553c-8313-3a993fc0ac0c")
+		(uuid "e48d0cb2-96e8-5153-8c9d-a8046937c4b6")
 	)
 	(text "Debug UART header; SWD uses the debug pins through the DVI Sock"
 		(exclude_from_sim no)
@@ -3624,9 +3613,9 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "aef4ef7d-3437-575f-b116-2b3ad9a5d713")
+		(uuid "bdbc2522-5ed9-5072-8c64-3dde3d832604")
 	)
-	(text "microSD, SPI mode (push-push socket with card detect)"
+	(text "microSD, SPI mode (generic push-push socket with card detect, TF-01A type, LCSC C91145)"
 		(exclude_from_sim no)
 		(at 243.84 50.8 0)
 		(effects
@@ -3635,17 +3624,17 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "bdbc2522-5ed9-5072-8c64-3dde3d832604")
+		(uuid "534b8907-62df-5601-9ca5-8da05e8e757c")
 	)
 	(symbol
-		(lib_id "Connector:Micro_SD_Card_Det_Hirose_DM3AT")
+		(lib_id "Connector:Micro_SD_Card_Det1")
 		(at 330.2 104.14 0)
 		(unit 1)
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "7d239740-0431-5987-856c-5b0474798e69")
+		(uuid "4902a392-5977-5b08-bfa0-262a666f3cb8")
 		(property "Reference" "J2"
 			(at 313.69 86.36 0)
 			(effects
@@ -3654,7 +3643,7 @@
 				)
 			)
 		)
-		(property "Value" "microSD"
+		(property "Value" "microSD TF-01A"
 			(at 346.71 86.36 0)
 			(effects
 				(font
@@ -3663,7 +3652,7 @@
 				(justify right)
 			)
 		)
-		(property "Footprint" "Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5"
+		(property "Footprint" "console:microSD_PushPush_TF-01A"
 			(at 382.27 86.36 0)
 			(effects
 				(font
@@ -3672,7 +3661,7 @@
 				(hide yes)
 			)
 		)
-		(property "Datasheet" "https://www.hirose.com/product/en/download_file/key_name/DM3/category/Catalog/doc_file_id/49662/?file_category_id=4&item_id=195&is_series=1"
+		(property "Datasheet" "https://datasheet.lcsc.com/lcsc/2110151630_XKB-Connectivity-XKTF-015-N_C381082.pdf"
 			(at 330.2 101.6 0)
 			(effects
 				(font
@@ -3681,7 +3670,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "Micro SD Card Socket with card detection pins"
+		(property "Description" "Micro SD Card Socket with one card detection pin"
 			(at 330.2 104.14 0)
 			(effects
 				(font
@@ -3709,37 +3698,34 @@
 			)
 		)
 		(pin "1"
-			(uuid "42b24290-efca-598d-b9f4-ec72c386858f")
+			(uuid "5f8f32d2-b98f-5827-80d7-cd85d19c0197")
 		)
 		(pin "2"
-			(uuid "885971e4-c053-5272-a33c-87cf10d1d9b4")
+			(uuid "c7b2408b-65f0-5b61-bf7e-9f6edb5558c8")
 		)
 		(pin "3"
-			(uuid "f3885c94-731e-5877-8142-318d7f465220")
+			(uuid "c593c14b-1412-5a8d-97eb-246ab99606a5")
 		)
 		(pin "4"
-			(uuid "90710c93-24d5-5b06-befb-2450b10485df")
+			(uuid "0c474602-26fe-5668-bd2d-f655f63426a5")
 		)
 		(pin "5"
-			(uuid "83190595-4555-50ce-b091-373ff1ae8d00")
+			(uuid "4184d707-dc78-5a88-82e6-58af011a7720")
 		)
 		(pin "6"
-			(uuid "dd6c61b9-0f3a-5357-ab16-74f1d2274c6d")
+			(uuid "575b98c3-f473-5a67-8fa2-02c0cd343af2")
 		)
 		(pin "7"
-			(uuid "10da0a29-d4dd-5489-b4c4-15492a5f4630")
+			(uuid "b9b34a8f-f6f9-53aa-bfc8-f4fdf5d982ab")
 		)
 		(pin "8"
-			(uuid "8ca5d5c5-89a6-50e2-bac8-b657a5410556")
+			(uuid "cd805ac8-7157-508f-868d-435d7b7ff47d")
 		)
 		(pin "9"
-			(uuid "d72ca0d8-3489-5835-8737-5664a51d5530")
-		)
-		(pin "10"
-			(uuid "a615b9cb-feac-57e2-be46-fd3b0e911fd2")
+			(uuid "153deb29-d62f-5c3c-9ede-f0a6e3eaf5c8")
 		)
 		(pin "SH"
-			(uuid "586dba8d-57f9-5567-9b0f-740eb30290a8")
+			(uuid "aeeef423-b215-525f-9b85-9279281a6244")
 		)
 		(instances
 			(project "console"
@@ -3759,7 +3745,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "30cf0154-6028-5524-b962-bc54d3542dbc")
+		(uuid "9b5f0bc7-29a3-5695-9a8c-92b54c9611e2")
 	)
 	(wire
 		(pts
@@ -3770,7 +3756,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "af3c26d8-b447-5ae1-a5f0-de2225813115")
+		(uuid "f2507051-d66d-5b68-97d0-0eb550059891")
 	)
 	(wire
 		(pts
@@ -3781,7 +3767,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "bc13d393-b596-5166-b2ea-106acf0200ce")
+		(uuid "dac8dbaf-e4de-57bc-816f-2c8a7e6876b5")
 	)
 	(wire
 		(pts
@@ -3792,7 +3778,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e890c312-3d8f-55e2-8362-be38ee5d46e2")
+		(uuid "44de20cb-4f90-522f-bc42-a0d13c0f50d5")
 	)
 	(wire
 		(pts
@@ -3803,7 +3789,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "9185361e-64e0-56fd-b664-0aee65f4b887")
+		(uuid "94f87389-344f-5203-b02c-48ec1f19bce8")
 	)
 	(wire
 		(pts
@@ -3814,7 +3800,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "437f4851-c80f-5c60-85f9-3dd209f3373b")
+		(uuid "af275e73-34cc-5c2c-af2f-af022ee3ed6d")
 	)
 	(wire
 		(pts
@@ -3825,7 +3811,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "30d9f391-ac02-5762-a24d-c34bbddaa729")
+		(uuid "ea0a1123-aac1-56a9-a585-5f7090dc5bb9")
 	)
 	(wire
 		(pts
@@ -3836,7 +3822,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e573b2bc-f85a-568e-bc27-b80659374e65")
+		(uuid "9b4f65de-50fe-54cd-8ef2-581c9d35ba65")
 	)
 	(wire
 		(pts
@@ -3847,18 +3833,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "995f23fc-29ed-5d2f-9c76-40500096c86d")
-	)
-	(wire
-		(pts
-			(xy 307.34 114.3)
-			(xy 304.8 114.3)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "31a63c9f-016b-5bc5-81f7-3c048caae94d")
+		(uuid "4982e449-e9b7-59a8-8a16-b0098b662621")
 	)
 	(wire
 		(pts
@@ -3869,7 +3844,18 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "41323645-330b-5afa-8ad0-5a880cf45cfc")
+		(uuid "80c45c40-dbd5-5992-9ef7-ad8215a6113b")
+	)
+	(text "Card detect: a switch from pin 9 to the shell (GND), its only other contact; firmware reads either polarity."
+		(exclude_from_sim no)
+		(at 243.84 172.72 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "be37e46e-4fb1-5988-ba76-94e6896b069d")
 	)
 	(symbol
 		(lib_id "Device:R")
@@ -5525,7 +5511,7 @@
 			)
 		)
 	)
-	(global_label "ESP_EN"
+	(global_label "IO_RUN"
 		(shape bidirectional)
 		(at 101.6 106.68 180)
 		(fields_autoplaced yes)
@@ -5535,7 +5521,7 @@
 			)
 			(justify right)
 		)
-		(uuid "ede81f72-d5b9-5169-824a-75ab504e0deb")
+		(uuid "5271e94e-cb43-55ba-8612-af98a9c97d12")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 101.6 106.68 0)
 			(effects
@@ -5547,7 +5533,7 @@
 			)
 		)
 	)
-	(global_label "ESP_BOOT"
+	(global_label "IO_SWCLK"
 		(shape bidirectional)
 		(at 101.6 109.22 180)
 		(fields_autoplaced yes)
@@ -5557,7 +5543,7 @@
 			)
 			(justify right)
 		)
-		(uuid "bdcf02af-7069-5f5b-8797-58ac3ec3c809")
+		(uuid "ec3ffa5b-b19b-507a-9de3-a84003b71036")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 101.6 109.22 0)
 			(effects
@@ -5767,6 +5753,28 @@
 			)
 		)
 	)
+	(global_label "IO_SWDIO"
+		(shape bidirectional)
+		(at 152.4 116.84 0)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left)
+		)
+		(uuid "396e27a4-1733-5057-8581-7b71ebdfca00")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 152.4 116.84 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+				(hide yes)
+			)
+		)
+	)
 	(global_label "I2S_DIN"
 		(shape bidirectional)
 		(at 152.4 129.54 0)
@@ -5777,7 +5785,7 @@
 			)
 			(justify left)
 		)
-		(uuid "4b185abe-2233-5b66-9710-f9b2a1f2f197")
+		(uuid "b782cf51-1241-565a-82fd-d311b4bfe68b")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 152.4 129.54 0)
 			(effects
@@ -5799,7 +5807,7 @@
 			)
 			(justify left)
 		)
-		(uuid "0c67064d-d460-597c-8dab-402012a737a7")
+		(uuid "9189df1c-652f-507a-83c5-02e1cbc63384")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 152.4 132.08 0)
 			(effects
@@ -5821,7 +5829,7 @@
 			)
 			(justify left)
 		)
-		(uuid "688e3f5c-199c-59c9-bee0-bb1fc151822f")
+		(uuid "690ca8b8-cca3-5a35-9816-96dd2a57034b")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 152.4 139.7 0)
 			(effects
@@ -5843,7 +5851,7 @@
 			)
 			(justify left)
 		)
-		(uuid "ac1eadf9-1f6e-5d8f-9520-867a559f7317")
+		(uuid "3c4cc8ad-831a-57a4-a3e0-1d875d89690c")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 152.4 134.62 0)
 			(effects
@@ -5865,7 +5873,7 @@
 			)
 			(justify left)
 		)
-		(uuid "162bc48a-eb0a-589e-a15f-5478239dbd57")
+		(uuid "2f9522f9-0207-5ab1-8f67-0a9fe44b88ef")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 121.92 76.2 0)
 			(effects
@@ -5887,7 +5895,7 @@
 			)
 			(justify right)
 		)
-		(uuid "ca2874d3-0631-5c9b-99b4-35f7c65c6357")
+		(uuid "518068bc-6fa3-5255-8854-2309a8c818e3")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 170.18 147.32 0)
 			(effects
@@ -5909,7 +5917,7 @@
 			)
 			(justify left)
 		)
-		(uuid "dfa93bc4-abda-598a-af48-3a0e1da6a68e")
+		(uuid "1183c8ed-3321-5c00-a426-eac8cb907ad5")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 180.34 147.32 0)
 			(effects
@@ -5931,7 +5939,7 @@
 			)
 			(justify right)
 		)
-		(uuid "56de2702-794d-5e90-a8bc-bf2cfb82e2e6")
+		(uuid "f8ef82dd-5cd8-5ec9-b9f5-c5e89d5e515a")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 38.1 185.42 0)
 			(effects
@@ -5953,7 +5961,7 @@
 			)
 			(justify left)
 		)
-		(uuid "28c36053-5513-5cad-bb59-79c8ee55371e")
+		(uuid "91731347-836b-59cc-8b2c-b10278353161")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 53.34 185.42 0)
 			(effects
@@ -5975,7 +5983,7 @@
 			)
 			(justify right)
 		)
-		(uuid "e572a48d-8e7d-5943-aa97-eb51b2ec9f41")
+		(uuid "eefaf259-3369-5bdb-bf9c-bd0eb8ae03b8")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 43.18 213.36 0)
 			(effects
@@ -5997,7 +6005,7 @@
 			)
 			(justify right)
 		)
-		(uuid "f65e50f7-f2ff-52de-9779-74c8b04b3f4c")
+		(uuid "696caee3-126b-5c30-9760-722a5aec79e2")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 43.18 215.9 0)
 			(effects
@@ -6019,7 +6027,7 @@
 			)
 			(justify right)
 		)
-		(uuid "7c9c86ad-205e-5dec-b967-dd0c48d40b78")
+		(uuid "5ee63ade-395f-5747-875b-1163b1c22c6f")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 43.18 218.44 0)
 			(effects
@@ -6041,7 +6049,7 @@
 			)
 			(justify right)
 		)
-		(uuid "8ae9bb0f-17e7-5480-868a-b4756d6af089")
+		(uuid "5323e05f-125a-558d-98b4-b2a0fb4106a6")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 93.98 0)
 			(effects
@@ -6063,7 +6071,7 @@
 			)
 			(justify right)
 		)
-		(uuid "0b1c916b-1c29-5b97-9121-3ef56ba8c201")
+		(uuid "c3994d70-3406-5d19-85f5-91bb53db08b4")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 96.52 0)
 			(effects
@@ -6085,7 +6093,7 @@
 			)
 			(justify right)
 		)
-		(uuid "e926755e-0c5c-5095-8cf1-f36894c98c18")
+		(uuid "5da11850-7a3b-5229-b74f-1b48c40d3d87")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 99.06 0)
 			(effects
@@ -6107,7 +6115,7 @@
 			)
 			(justify right)
 		)
-		(uuid "328a33b4-412b-5c8a-b608-fe8545f6c99d")
+		(uuid "998f930b-5efc-5192-bda1-bcbff1a7ea39")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 101.6 0)
 			(effects
@@ -6129,7 +6137,7 @@
 			)
 			(justify right)
 		)
-		(uuid "d8e489ef-612b-5734-8e3b-cbd83db5e866")
+		(uuid "6ef90415-65ac-5f2c-823a-430e5eb21285")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 104.14 0)
 			(effects
@@ -6151,7 +6159,7 @@
 			)
 			(justify right)
 		)
-		(uuid "58ab4518-d459-5897-98f3-ba4226348de3")
+		(uuid "ce553e7f-6458-5ed2-b59d-8605954cf2f9")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 106.68 0)
 			(effects
@@ -6173,7 +6181,7 @@
 			)
 			(justify right)
 		)
-		(uuid "af94fd90-1c22-51d2-a506-b5f704f006b7")
+		(uuid "08c486b8-ae3f-50e4-8535-fed9ee0ff8d7")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 109.22 0)
 			(effects
@@ -6195,7 +6203,7 @@
 			)
 			(justify right)
 		)
-		(uuid "3184b7df-5b08-55f6-ba5b-7b502475d684")
+		(uuid "c21b14dc-bf7a-57a4-8e85-740b76eb5558")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 111.76 0)
 			(effects
@@ -6207,7 +6215,7 @@
 			)
 		)
 	)
-	(global_label "GND"
+	(global_label "SD_DET"
 		(shape bidirectional)
 		(at 304.8 116.84 180)
 		(fields_autoplaced yes)
@@ -6217,31 +6225,9 @@
 			)
 			(justify right)
 		)
-		(uuid "63eec08b-aa35-5d6d-b1b5-012ee29f3d0c")
+		(uuid "aa549e3d-4966-553d-a41a-db1fa598e699")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 304.8 116.84 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-				(hide yes)
-			)
-		)
-	)
-	(global_label "SD_DET"
-		(shape bidirectional)
-		(at 304.8 114.3 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right)
-		)
-		(uuid "5a0dee0b-ca9d-5ca8-bde6-800753fc5d8a")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 304.8 114.3 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -6261,7 +6247,7 @@
 			)
 			(justify left)
 		)
-		(uuid "106385da-4642-5d6e-aac9-6fa9e048b747")
+		(uuid "f279eca3-f800-5a5c-bd72-e539d8478c11")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 353.06 116.84 0)
 			(effects

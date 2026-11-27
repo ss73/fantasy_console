@@ -28,9 +28,9 @@ Draft, November 2026
 
 ## Overview
 
-The console is a fantasy 8-bit computer on a Raspberry Pi Pico 2: an emulated 65C02 at 8 MHz with banked memory drives a set of memory-mapped virtual chips — a video processor with layers, sprites and a blitter, a 6-voice sound chip, and a math/matrix coprocessor — while an ESP32-S3 I/O controller handles SNES pads, USB and Bluetooth LE input, and Wi-Fi. A cart can instead select a Lua personality that drives exactly the same chips.
+The console is a fantasy 8-bit computer on a Raspberry Pi Pico 2: an emulated 65C02 at 8 MHz with banked memory drives a set of memory-mapped virtual chips — a video processor with layers, sprites and a blitter, a 6-voice sound chip, and a math/matrix coprocessor — while a second board, a Pico 2 W I/O controller, handles SNES pads, USB and Bluetooth input, and Wi-Fi. A cart can instead select a Lua personality that drives exactly the same chips.
 
-The model is the Commodore 64 and Commander X16 school of design: you program registers, not an API. Everything is a proposed default; open choices are listed at the end, and the RP2350 and ESP32-S3 facts that were checked are listed under Sources.
+The model is the Commodore 64 and Commander X16 school of design: you program registers, not an API. Everything is a proposed default; open choices are listed at the end, and the RP2350, Pico 2 W and library facts that were checked are listed under Sources.
 
 **Design goals**
 
@@ -64,12 +64,12 @@ The target is the Pico 2 (RP2350), not the original Pico (RP2040): its HSTX peri
 
 **Power.** The console has its own USB-C power socket; the Pico 2's micro-USB port is used only for development, so reflashing or swapping a debug cable never restarts the console.
 
-- **Input.** A USB-C socket with 5.1 kΩ pull-downs on CC1 and CC2, which makes any USB-C charger supply 5 V without a negotiation chip, followed by a polyfuse, a TVS diode, a 470 µF bulk capacitor for the ESP's Wi-Fi current spikes, and an optional power switch and LED.
-- **Distribution.** The 5 V rail feeds the Pico 2's VSYS through a Schottky diode, the ESP board's 5 V pin, the USB-A socket through its 500 mA polyfuse, and the SNES pads.
-- **Budget.** Worst case about 1.2 A in short peaks: Wi-Fi transmit bursts on the ESP plus up to 500 mA for a device on the USB-A port. The charger must offer at least 1.5 A; 3 A is recommended and is what most phone chargers advertise.
-- **Why not the Pico's own port.** Its micro-USB connector and on-board diode are sized for the Pico alone, not for the ESP and a USB device as well.
-- **Two cables during development.** With USB-C power and the Pico's micro-USB both connected, the two diodes into VSYS keep the supplies apart, as the Pico datasheet recommends for powering through VSYS. The ESP board's own USB ports also feed its 5 V rail; until its schematic confirms a diode there, its USB port is used only with the console's USB-C power unplugged.
-- **Later option.** Reading the CC voltage on an ADC pin would let the console warn about a charger offering only 500 mA. That needs moving I2S from GPIO 26–28 to the free GPIO 20–22, so it is not in v1.
+- **Input.** A USB-C socket with 5.1 kΩ pull-downs on CC1 and CC2, which makes any USB-C charger supply 5 V without a negotiation chip, followed by a polyfuse, a TVS diode, a 470 µF bulk capacitor for the radio's transmit current spikes, and an optional power switch and LED.
+- **Distribution.** The 5 V rail feeds each Pico's VSYS through its own Schottky diode, the USB-A socket through its 500 mA polyfuse, and the SNES pads.
+- **Budget.** Worst case about 1 A in short peaks: Wi-Fi transmit bursts on the I/O controller plus up to 500 mA for a device on the USB-A port. The charger must offer at least 1.5 A; 3 A is recommended and is what most phone chargers advertise.
+- **Why not a Pico's own port.** Its micro-USB connector and on-board diode are sized for that Pico alone, not for the whole console and a USB device as well.
+- **Cables during development.** Either Pico's micro-USB can stay connected with USB-C power on: each Pico has a diode from its VBUS to VSYS and the console's supply reaches VSYS through another, so the supplies stay apart, as the Pico datasheet recommends for powering through VSYS.
+- **Later option.** Reading the CC voltage on an ADC pin would let the console warn about a charger offering only 500 mA. The Pico 2's ADC pins (GPIO 26–28) carry I2S, so this needs I2S moved elsewhere and is not in v1.
 
 ## System architecture
 
@@ -312,7 +312,7 @@ The MXU gives the 65C02 what it lacks — multiply, divide, square root, trig, f
 
 ## Input
 
-Programs read two pad slots the NES way: strobe a latch register, then read a serial register once per button, one bit per read. An SNES-style auto-read mode, off at reset, can instead latch both slots into 16-bit registers at every vblank. Behind the slots, the ESP32-S3 I/O controller gathers input from the SNES ports, USB and Bluetooth LE.
+Programs read two pad slots the NES way: strobe a latch register, then read a serial register once per button, one bit per read. An SNES-style auto-read mode, off at reset, can instead latch both slots into 16-bit registers at every vblank. Behind the slots, the I/O controller gathers input from the SNES ports, USB and Bluetooth.
 
 - **Manual read (default).** Write 1 then 0 to bit 0 of `JOY_CTRL` to latch both slots. Each read of `JOY1_SERIAL` or `JOY2_SERIAL` returns the next button in bit 0 and shifts.
 - **Bit order:** B, Y, Select, Start, Up, Down, Left, Right, A, X, L, R, then four 0s, then 1s for every further read — the sequence a real SNES pad shifts out.
@@ -340,7 +340,7 @@ A full manual read of one pad costs about 200 cycles, about 0.15% of a frame:
 
 **Pad slots.** Programs always see two slots, whatever is connected.
 
-- A pad takes the first free slot when it connects or first presses a button; SNES port 1 and port 2 default to slots 1 and 2. The ESP detects a pad in an SNES port by clocking a 17th bit: genuine pads tie their shift register's serial input low, so that bit reads low, while an empty port reads high through the DATA pull-up (to be confirmed with clone pads).
+- A pad takes the first free slot when it connects or first presses a button; SNES port 1 and port 2 default to slots 1 and 2. The I/O controller detects a pad in an SNES port by clocking a 17th bit: genuine pads tie their shift register's serial input low, so that bit reads low, while an empty port reads high through the DATA pull-up (to be confirmed with clone pads).
 - The system menu's Controllers page swaps or reassigns slots.
 - A pad that disconnects frees its slot and reads as all buttons released, so games never see a stuck button.
 - Every pad is mapped onto the SNES layout: analog sticks act as the D-pad, triggers act as L and R when a pad lacks shoulder buttons.
@@ -350,70 +350,71 @@ A full manual read of one pad costs about 200 cycles, about 0.15% of a frame:
 | Tier | Controllers | Promise |
 | --- | --- | --- |
 | Guaranteed | SNES pads in the two SNES ports | Always work; the reference for timing and layout |
-| Supported | USB and BLE pads on the tested list (e.g. Xbox controllers wired and over BLE, plus common USB pads as they are tested) | Correct mapping, tested on hardware, bugs fixed |
-| Best effort | Any other USB or BLE pad that presents as a standard HID gamepad | Generic mapping; remap in the Controllers page (press each SNES button when asked; saved per controller) |
-| Not supported | Pads that only speak classic Bluetooth (PS4, PS5, Switch Pro) over Bluetooth | Cannot connect to the ESP32-S3; over a USB cable they are best effort |
+| Supported | USB and Bluetooth pads on the tested list (e.g. Xbox controllers wired and wireless, DualShock 4, DualSense, Switch Pro, 8BitDo, plus common USB pads as they are tested) | Correct mapping, tested on hardware, bugs fixed |
+| Best effort | Any other USB or Bluetooth pad that presents as a standard HID gamepad, and the rest of Bluepad32's list (Wii remotes, Joy-Con, Stadia, Steam and others) | Generic mapping; remap in the Controllers page (press each SNES button when asked; saved per controller) |
 
-Wired Xbox controllers use their own small driver, since they are not HID devices.
+Bluetooth pads go through Bluepad32, which supports both classic Bluetooth and BLE pads on the Pico 2 W. Wired Xbox controllers use their own small driver, since they are not HID devices.
 
-**Keyboard and mouse.** For using the console as a TV computer, a keyboard and mouse connect by USB or Bluetooth LE and appear as registers at `$9FA0`–`$9FAF`, identical whichever way they connect.
+**Keyboard and mouse.** For using the console as a TV computer, a keyboard and mouse connect by USB or Bluetooth and appear as registers at `$9FA0`–`$9FAF`, identical whichever way they connect.
 
 - **USB:** one USB-A port on the I/O controller. One device needs no hub: a keyboard, a keyboard with a built-in trackpad, or a wireless set with a single dongle. Separate wired devices, or a USB pad plus a keyboard, need an external hub.
-- **Bluetooth LE:** BLE keyboards and mice, paired from the system menu; pairings are stored on the ESP and reconnect automatically. Classic-Bluetooth-only devices cannot connect.
+- **Bluetooth:** classic and BLE keyboards and mice, paired from the system menu; pairings are stored on the I/O controller and reconnect automatically.
 - **Keyboard events.** A 16-entry FIFO of events, each a USB HID key code plus a released bit; reading an event pops it, overflow sets a flag, the LEDs are writable. The kernal's key routine turns key codes into characters using a layout chosen in the system menu.
 - **Mouse.** Signed 16-bit X and Y movement summed since the last latch, buttons and wheel; writing the latch bit snapshots and resets the totals. The firmware also tracks a clamped screen position and can make sprite 127 follow it as a hardware pointer.
 - **Interrupts.** The I/O IRQ fires on any key event or mouse button change.
 
 ## I/O controller
 
-An ESP32-S3 board owns every connector a person plugs into — two SNES ports, one USB-A host port, Bluetooth LE and Wi-Fi — and talks to the Pico 2 over one 3.3 V UART link, so nothing plugged in ever touches the Pico 2 directly.
+A second board, a Raspberry Pi Pico 2 W, owns every connector a person plugs into — two SNES ports, one USB-A host port, Bluetooth and Wi-Fi — and talks to the Pico 2 over one 3.3 V UART link, so nothing plugged in ever touches the Pico 2 directly.
 
-**Board.** ESP32-S3-DevKitC-1 with the N16R8 module (16 MB flash, 8 MB PSRAM): Wi-Fi, BLE and USB host stacks together need the headroom. Its USB-to-serial port is used to flash it during development (with the console's USB-C power unplugged; see Power); its native USB pins drive the console's USB-A socket.
+**Board.** Raspberry Pi Pico 2 W: the same RP2350 as the main board (520 KB SRAM, 4 MB flash) plus an Infineon CYW43439 radio for 2.4 GHz Wi-Fi and Bluetooth 5.2, classic and LE. Both processors share one SDK, toolchain and debugger. Use a board with the RP2350 A4 stepping or later: on A2, erratum RP2350-E9 lets a floating input sit at about 2.2 V unless it is pulled low through 8.2 kΩ or less, which defeats the USB host's 15 kΩ pull-downs. During development the I/O controller is flashed over its own micro-USB port (BOOTSEL) or SWD.
 
-| ESP32-S3 pin | Function |
-| --- | --- |
-| GPIO 4 | SNES CLOCK (shared) |
-| GPIO 5 | SNES LATCH (shared) |
-| GPIO 6 | SNES DATA, port 1 |
-| GPIO 7 | SNES DATA, port 2 |
-| GPIO 8 | "Data waiting" interrupt to the Pico 2 |
-| GPIO 17 | UART TX → Pico 2 |
-| GPIO 18 | UART RX ← Pico 2 |
-| GPIO 19, 20 | USB D−, D+ to the USB-A socket (fixed by the chip) |
-| GPIO 0 | Boot mode, driven by the Pico 2 for firmware updates |
-| EN | Reset, driven by the Pico 2 |
+| Pico 2 W pin | Function | Peripheral |
+| --- | --- | --- |
+| GPIO 0, 1 | UART TX / RX (debug console) | UART0 |
+| GPIO 4 | Link TX → Pico 2 GPIO 5 | UART1 TX |
+| GPIO 5 | Link RX ← Pico 2 GPIO 4 | UART1 RX |
+| GPIO 6 | "Data waiting" interrupt to Pico 2 GPIO 6 | GPIO |
+| GPIO 10 | SNES CLOCK (shared) | PIO |
+| GPIO 11 | SNES LATCH (shared) | PIO |
+| GPIO 12 | SNES DATA, port 1 | PIO |
+| GPIO 13 | SNES DATA, port 2 | PIO |
+| GPIO 16, 17 | USB D+, D− to the USB-A socket, through 22 Ω series resistors | PIO (Pico-PIO-USB) |
+| RUN | Reset, driven by Pico 2 GPIO 2 (open-drain) | — |
+| SWCLK, SWDIO | Debug pads, driven by Pico 2 GPIO 3 and 21 for flashing and recovery | SWD |
 
-The other boot-mode pins (GPIO 3, 45, 46) and the pins used by the module's flash and PSRAM are left unconnected.
+GPIO 23–25 and 29 are taken by the wireless chip on the board. GPIO 2, 3, 7–9, 14, 15, 18–22 and 26–28 stay free.
 
-**Electrical.** The ESP and everything on its logic side run at 3.3 V, while the SNES pads always run at their original 5 V, so every pad, original or clone, sees the levels it was designed for. All four pad lines (CLOCK, LATCH and the two DATA lines) cross between 3.3 V and 5 V through a translator. A divider alone would not be enough: it can bring DATA down, but cannot raise CLOCK and LATCH, and a 3.3 V high is below the 3.5 V minimum that CD4000-series shift registers (such as the CD4021) require at 5 V.
+**USB host.** The Pico 2 W's own USB pins reach only its micro-USB socket and test pads, so the USB-A port uses [Pico-PIO-USB](https://github.com/sekigon-gonnoc/Pico-PIO-USB), a USB host implemented in PIO, under TinyUSB. It handles low-speed and full-speed devices and hubs, which covers keyboards, mice, pads and wireless dongles; high-speed devices fall back to full speed or don't work. It needs one PIO block (3 state machines), a 1 ms timer, about 15 KB, and D− on the GPIO after D+. Its bit timing is derived from the system clock, so the milestone 3 spike fixes the clock along with the rest of the USB plan.
+
+**Electrical.** The I/O controller and everything on its logic side run at 3.3 V, while the SNES pads always run at their original 5 V, so every pad, original or clone, sees the levels it was designed for. All four pad lines (CLOCK, LATCH and the two DATA lines) cross between 3.3 V and 5 V through a translator. A divider alone would not be enough: it can bring DATA down, but cannot raise CLOCK and LATCH, and a 3.3 V high is below the 3.5 V minimum that CD4000-series shift registers (such as the CD4021) require at 5 V.
 
 The translator is a BSS138 bidirectional level shifter on all four lines, in both the prototype (one 4-channel module) and the PCB (discrete BSS138s). Its rising edges come from pull-up resistors rather than active drive, so the design uses stiffer 4.7 kΩ pull-ups and clocks the pads at about 20 kHz (a full 17-bit read still takes under 1 ms). That keeps edges clean even with 2–3 m pad cables. The PCB adds 100–330 Ω series resistors at the pad connectors.
 
-The USB-A socket gets 5 V through a 500 mA polyfuse; the PCB version adds ESD protection diodes on all connectors.
+The USB-A socket gets 5 V through a 500 mA polyfuse, 22 Ω series resistors on D+ and D− and the host's 15 kΩ pull-downs; the PCB version adds ESD protection diodes on all connectors.
 
-**Firmware.** ESP-IDF: SNES pads read by a timer every millisecond, USB host for HID keyboards, mice and gamepads (see USB hub support below), a NimBLE BLE HID host, the Wi-Fi station and modem, and the controller mapping table.
+**Firmware.** Pico SDK, C, split across the two cores:
 
-**USB hub support.** Checked against the [ESP-IDF v6.0.2 USB host documentation](https://docs.espressif.com/projects/esp-idf/en/v6.0.2/esp32s3/api-reference/peripherals/usb_host.html):
+- **Core 1:** the USB host (TinyUSB with Pico-PIO-USB), which needs the most predictable timing, for HID keyboards, mice and gamepads.
+- **Core 0:** the CYW43439 driver with BTstack and [Bluepad32](https://github.com/ricardoquesada/bluepad32) for Bluetooth pads, keyboards and mice; lwIP for the Wi-Fi station and modem; the link; the controller mapping table.
+- **PIO:** one state machine clocks both SNES ports every millisecond and shifts in both DATA lines at once, so pad reads cost no CPU time.
 
-- **Confirmed:** low-speed and full-speed devices work on the root port, so a single keyboard, mouse or dongle needs no hub. External hubs are supported, single-level (`CONFIG_USB_HOST_HUBS_SUPPORTED`) or multi-level (`CONFIG_USB_HOST_HUB_MULTI_LEVEL`).
-- **Channel limit:** the ESP32-S3 has 8 host channels. Each claimed interrupt endpoint uses one, and one must stay free to enumerate a new device. A hub, a keyboard, a mouse and a pad fit, but a multi-interface dongle plus a pad behind a hub comes close to the limit.
-- **Open risk:** Espressif's [v5.4.1 documentation](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-reference/peripherals/usb_host.html) said the hub driver only handles devices at the same speed as the upstream port, which would rule out low-speed keyboards and mice behind a hub. The v6.0.2 pages no longer say this but don't confirm it was fixed. The milestone 3 spike must test a low-speed keyboard behind a hub.
-- **Not implemented in the hub driver:** overcurrent handling and port debounce. The 500 mA polyfuse covers overcurrent in hardware.
+**USB risks for the milestone 3 spike.** PIO-USB is used in shipping products, but less widely than a hardware host: it must be tested with a hub, a low-speed keyboard and mouse behind it, a single-dongle wireless set and a USB pad, all at once and alongside Wi-Fi and Bluetooth traffic. Fitting all three stacks in 520 KB of RAM is the other thing the spike confirms.
 
 **Link protocol.** UART at 3 Mbaud (about 300 KB/s), framed packets with type, length and CRC.
 
 | Packet | Direction | Contents |
 | --- | --- | --- |
-| `PADS` | ESP → Pico | Both slots, 16 bits each; on change and at least every 1 ms |
-| `KEY` | ESP → Pico | HID key code + released flag |
-| `MOUSE` | ESP → Pico | Movement, buttons, wheel |
+| `PADS` | I/O → Pico 2 | Both slots, 16 bits each; on change and at least every 1 ms |
+| `KEY` | I/O → Pico 2 | HID key code + released flag |
+| `MOUSE` | I/O → Pico 2 | Movement, buttons, wheel |
 | `MODEM` | Both | Modem data and status |
 | `FILE` | Both | Cart push and firmware transfer, in chunks |
-| `CTRL` | Both | Keyboard LEDs, menu requests, pairing and Wi-Fi setup; ESP heartbeat every 500 ms |
+| `CTRL` | Both | Keyboard LEDs, menu requests, pairing and Wi-Fi setup; I/O controller heartbeat every 500 ms |
 
 On the Pico 2, a DMA ring buffer receives the link and core 0 drains it between CPU bursts, so link traffic never touches core 1's real-time work.
 
-**Latency.** SNES pads under 2 ms to the registers; USB devices add their 1–10 ms polling interval, BLE devices 7.5–15 ms.
+**Latency.** SNES pads under 2 ms to the registers; USB devices add their 1–10 ms polling interval, Bluetooth devices about 7.5–15 ms.
 
 ## Networking
 
@@ -422,50 +423,50 @@ Wi-Fi lives entirely on the I/O controller. Carts see it as a serial port with a
 **Modem for carts** (`$9FB0`–`$9FBF`)
 
 - A cart writes bytes to `MDM_DATA` and reads received bytes from it, checking `MDM_STATUS` for data available, room to send and carrier.
-- In command mode the ESP interprets AT commands: `AT`, `ATI` (info), `ATDT host:port` (open a TCP connection), `ATH` (hang up), and `+++` with a pause to return to command mode.
+- In command mode the I/O controller interprets AT commands: `AT`, `ATI` (info), `ATDT host:port` (open a TCP connection), `ATH` (hang up), and `+++` with a pause to return to command mode.
 - v1 supports outgoing TCP connections only; no listening sockets.
 - 512-byte receive and transmit buffers sit in the Pico 2's chip state; the I/O IRQ can fire when data arrives.
-- A cart must set the network flag in its `HEAD` chunk; the launcher shows it, and the system menu can deny network access per cart. Wi-Fi credentials stay on the ESP and are never visible to carts.
+- A cart must set the network flag in its `HEAD` chunk; the launcher shows it, and the system menu can deny network access per cart. Wi-Fi credentials stay on the I/O controller and are never visible to carts.
 
 **Firmware uses**
 
 - **Cart push.** A small host tool sends a built cart from the PC to the console over Wi-Fi; it lands in `/carts` and can start immediately. This is the main development loop.
 - **Downloads.** The launcher can fetch carts from a configured catalogue URL.
-- **Time.** The ESP syncs the clock over NTP for save timestamps.
-- **Updates.** New firmware for the ESP and the Pico 2 (see System menu and firmware updates).
+- **Time.** The I/O controller syncs the clock over NTP for save timestamps.
+- **Updates.** New firmware for both Picos (see System menu and firmware updates).
 
-**Coexistence.** Wi-Fi and BLE share the ESP's 2.4 GHz radio. During a large transfer, BLE input can lag or stutter; SNES pads and USB devices are unaffected. Carts are unaffected too, because network data arrives through registers like any other input.
+**Coexistence.** Wi-Fi and Bluetooth share the CYW43439's 2.4 GHz radio. During a large transfer, Bluetooth input can lag or stutter; SNES pads and USB devices are unaffected. Carts are unaffected too, because network data arrives through registers like any other input.
 
 ## System menu and firmware updates
 
 The system menu belongs to the Pico 2 firmware, not to the running cart: opening it freezes the CPU personality and its chips, draws over the screen, and resumes the cart exactly where it stopped. A crashed or misbehaving cart can therefore never block it.
 
-**Opening it.** A physical system button on the case, wired to the Pico 2 (GPIO 7) so it works even while the ESP is unresponsive or being updated; or Start + Select held for 1 s on any pad.
+**Opening it.** A physical system button on the case, wired to the Pico 2 (GPIO 7) so it works even while the I/O controller is unresponsive or being updated; or Start + Select held for 1 s on any pad.
 
 | System button press | Action |
 | --- | --- |
 | Short | Open or close the system menu |
 | Hold 3 s | Quit the cart and return to the launcher |
-| Hold 10 s | Hard reset of the whole console, Pico 2 and ESP |
+| Hold 10 s | Hard reset of the whole console, both Picos |
 | Held while powering on | Recovery mode: restore the I/O controller firmware (see below) |
 
-**Pages.** Controllers (slot assignment, BLE pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (BASIC or launcher) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
+**Pages.** Controllers (slot assignment, Bluetooth pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (BASIC or launcher) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
 
-**Updating the ESP from the Pico 2.** The ESP32-S3's serial bootloader is in mask ROM and cannot be erased, which gives an update path that can't permanently brick the ESP.
+**Updating the I/O controller from the Pico 2.** The Pico 2 is wired to the I/O controller's RUN pin and to its SWD debug pads, so it can always reflash it, whatever its flash holds: SWD is part of the RP2350 hardware, and only OTP settings the console never uses can lock it. That gives an update path that can't permanently brick the I/O controller.
 
-1. The new ESP firmware is placed on the SD card or downloaded over Wi-Fi.
+1. The new I/O controller firmware is placed on the SD card or downloaded over Wi-Fi.
 2. The user chooses "Update I/O controller" on the System page and confirms; this explicit step is the unlock, so it never happens by accident.
-3. The Pico 2 holds the ESP's GPIO 0 low and pulses EN to start the ROM bootloader, writes the image over the link UART (using Espressif's esp-serial-flasher library, whose current readme lists the Pico 2 / RP2350 as a supported host), verifies it, and restarts the ESP.
+3. The Pico 2 resets the I/O controller through RUN, halts it over SWD, loads a small flash-programming routine into its RAM and writes the image through it (the way Raspberry Pi's Debugprobe and OpenOCD program an RP2350), verifies it, and restarts it.
 
-In normal use the ESP updates itself over Wi-Fi, using ESP-IDF's two app slots with automatic rollback, so a bad update reverts on its own; the Pico-driven path is the recovery route when that fails. Espressif's esptool boot-mode documentation confirms the wiring: GPIO 0 low at reset selects the serial bootloader as long as GPIO 46 is low or floating, and GPIO 46 is ignored in normal boot, so it stays unconnected.
+In normal use the I/O controller updates itself over Wi-Fi with the same RP2350 boot ROM A/B partitions and "try before you buy" as the Pico 2 (see below), so a bad update reverts on its own; the SWD path is the recovery route when that fails.
 
-**Recovery without any input device.** All pads, keyboards and mice reach the console through the ESP, so if its firmware is broken (for example, a Pico-driven flash interrupted by a power cut) nothing can navigate a menu. Recovery therefore needs only the system button:
+**Recovery without any input device.** All pads, keyboards and mice reach the console through the I/O controller, so if its firmware is broken nothing can navigate a menu. Recovery therefore needs only the system button:
 
-1. **Detection.** The ESP sends a heartbeat on the link every 500 ms. If the Pico 2 hears none for 5 s after boot, it shows a full-screen message: "I/O controller not responding. Hold the system button for 3 s to restore."
-2. **Power-on entry.** Holding the system button while powering on enters recovery mode directly, whatever state the ESP is in.
-3. **One fixed action.** Recovery always does the same thing: start the ESP's ROM bootloader, flash `/firmware/esp-recovery.bin` from the SD card, verify it and restart the ESP, with a progress bar on screen. Nothing needs selecting.
+1. **Detection.** The I/O controller sends a heartbeat on the link every 500 ms. If the Pico 2 hears none for 5 s after boot, it shows a full-screen message: "I/O controller not responding. Hold the system button for 3 s to restore."
+2. **Power-on entry.** Holding the system button while powering on enters recovery mode directly, whatever state the I/O controller is in.
+3. **One fixed action.** Recovery always does the same thing: flash `/firmware/io-recovery.bin` from the SD card over SWD, verify it and restart the I/O controller, with a progress bar on screen. Nothing needs selecting.
 
-The recovery image (about 1.5 MB with Wi-Fi, BLE and USB host) does not fit in the Pico 2's 4 MB flash, so recovery needs the SD card. The console ships with one, and the firmware refreshes the recovery image after every ESP update that has been confirmed working.
+The recovery image (on the order of 1 MB with the radio firmware, Wi-Fi, Bluetooth and USB host) does not fit beside the Pico 2's own firmware and cart volume in its 4 MB flash, so recovery needs the SD card. The console ships with one, and the firmware refreshes the recovery image after every I/O controller update that has been confirmed working.
 
 **Updating the Pico 2.** Through BOOTSEL and UF2 or the Debugprobe during development. Over Wi-Fi, using the RP2350 boot ROM's A/B partitions and "try before you buy" (datasheet sections 5.1.7 and 5.1.17): the new image is written to the inactive partition and the console reboots into it under a watchdog. The image must confirm itself within 16.7 s, or the boot ROM falls back to the previous one. This needs the two 512 KB firmware partitions in the flash layout.
 
@@ -550,23 +551,25 @@ end
 
 ## Pin map and bill of materials
 
-The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 20–22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
+The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
 
 | GPIO | Function | Peripheral |
 | --- | --- | --- |
 | 0, 1 | UART TX / RX (debug console) | UART0 |
-| 2 | ESP EN (reset), open-drain | GPIO |
-| 3 | ESP GPIO 0 (boot mode), open-drain | GPIO |
-| 4 | Link TX → ESP GPIO 18 | UART1 TX |
-| 5 | Link RX ← ESP GPIO 17 | UART1 RX |
-| 6 | "Data waiting" interrupt from ESP GPIO 8 | GPIO |
+| 2 | I/O controller RUN (reset), open-drain | GPIO |
+| 3 | I/O controller SWCLK | GPIO (SWD host) |
+| 4 | Link TX → I/O controller GPIO 5 | UART1 TX |
+| 5 | Link RX ← I/O controller GPIO 4 | UART1 RX |
+| 6 | "Data waiting" interrupt from I/O controller GPIO 6 | GPIO |
 | 7 | System button to ground, internal pull-up | GPIO |
 | 8 | microSD MISO | SPI1 RX |
 | 9 | microSD CS | SPI1 CSn |
 | 10 | microSD SCK | SPI1 SCK |
 | 11 | microSD MOSI | SPI1 TX |
 | 12–19 | DVI: 4 TMDS differential pairs (3 data + clock) | HSTX |
-| 20–22 | Free (expansion) | — |
+| 20 | microSD card detect (PCB; free on the breadboard) | GPIO |
+| 21 | I/O controller SWDIO | GPIO (SWD host) |
+| 22 | Free (expansion) | — |
 | 25 | Status LED (on-board) | GPIO |
 | 26 | I2S DATA | PIO |
 | 27 | I2S BCLK | PIO |
@@ -586,12 +589,13 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 | 1 | DVI/HDMI breakout for Pico (e.g. Pico DVI Sock) | Wired to GPIO 12–19 |
 | 1 | PCM5102A I2S DAC module with 3.5 mm jack | Audio out |
 | 1 | microSD SPI breakout, 3.3 V |  |
-| 1 | ESP32-S3-DevKitC-1, N16R8 module | I/O controller: pads, USB host, BLE, Wi-Fi |
+| 1 | Raspberry Pi Pico 2 W (RP2350 A4 or later) | I/O controller: pads, USB host, Bluetooth, Wi-Fi |
 | 2 | SNES-style controller + socket | Powered at 5 V |
-| 1 | 4-channel BSS138 level shifter module | CLOCK, LATCH and both DATA lines between the ESP (3.3 V) and the pads (5 V); discrete BSS138s with 4.7 kΩ pull-ups on the PCB |
-| 1 | USB-A socket + 500 mA polyfuse | Keyboard, mouse, USB pads or a hub |
+| 1 | 4-channel BSS138 level shifter module | CLOCK, LATCH and both DATA lines between the I/O controller (3.3 V) and the pads (5 V); discrete BSS138s with 4.7 kΩ pull-ups on the PCB |
+| 1 | USB-A socket + 500 mA polyfuse, 2 × 22 Ω, 2 × 15 kΩ | Keyboard, mouse, USB pads or a hub, on PIO-USB: series resistors on D+/D−, pull-downs to ground |
 | 1 | Momentary push button | System button, to Pico 2 GPIO 7 |
-| 1 | Schottky diode | On the Pico 2's VSYS input |
+| 2 | Schottky diode | On each Pico's VSYS input |
+| 1 | 3-pin header | Soldered into the Pico 2 W's debug pads, wired to Pico 2 GPIO 3 / 21 and ground for SWD |
 | 1 | Debugprobe (or a second Pico running it) | SWD flashing and debugging |
 | 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 470 µF capacitor (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
 | — | Breadboard, jumper wires |  |
@@ -600,21 +604,19 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 
 **Not yet verified.** The PCB design in [`hardware/`](hardware/) has not been tested on hardware and may need updating once breadboard testing is complete.
 
-The PCB replaces the breakout modules with discrete parts on one board. The Pico 2 and the ESP32-S3 stay plug-in boards: the ESP module carries the RF certification and a tuned antenna, a bare RP2350 would add its own flash, crystal and power design for no saving at hobby volumes, and both boards are fitted after the carrier is assembled.
+The PCB replaces the breakout modules with discrete parts on one board. The Pico 2 and the Pico 2 W stay plug-in boards: the Pico 2 W carries the radio's certification and a tuned antenna, a bare RP2350 would add its own flash, crystal and power design for no saving at hobby volumes, and both boards are fitted after the carrier is assembled.
 
 | Block | Breadboard | PCB |
 | --- | --- | --- |
 | Pico 2 | Board on headers | The same module with a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) soldered to its GP12–19 end, plugged into two 1×15 sockets (pins 1–15 and 26–40), so it is fitted after the board is assembled; SWD through the Sock's debug pins |
-| ESP32-S3 | DevKitC-1 board | The same DevKitC-1, plugged into two 1×22 sockets beside the Pico 2, its antenna at the board edge over a copper keep-out; it keeps its own 3.3 V regulator, EN delay, GPIO 0 pull-up and USB-to-serial port for flashing, and its 3V3 pin feeds the low side of the level shifters |
+| I/O controller | Pico 2 W on headers | The same Pico 2 W, plugged into two 1×20 sockets beside the Pico 2 and a 1×3 socket for its debug pads (SWD to the Pico 2), its antenna at the board edge over a copper keep-out; its own Schottky diode into VSYS, its 3V3 pin feeds the low side of the level shifters |
 | Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
 | DAC | PCM5102A module | PCM5102A chip with its charge-pump and LDO capacitors, decoupling, an RC output filter and a 3.5 mm jack; FMT, FLT, DEMP and SCK tied low, XSMT high |
-| microSD | SPI breakout | Push-push socket on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to a free GPIO (20–22) |
+| microSD | SPI breakout | Generic push-push socket with card detect (TF-01A type, LCSC C91145) on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to GPIO 20 |
 | Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 50 mA PTC fuse for the Sock's optional HDMI 5 V header |
 | Protection | Polyfuses and one TVS diode | Also ESD diode arrays on USB-A and both SNES ports, and a TVS on the USB-C input |
 
-**Shared USB pins.** The DevKit's own USB port uses the same GPIO 19 and 20 as the console's USB-A socket, so only one of them can be in use at a time.
-
-**Power.** The DAC gets a small low-noise 3.3 V LDO of its own from the 5 V rail, because the Pico 2's 3.3 V comes from a switching regulator and the ESP's carries Wi-Fi current spikes. The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.
+**Power.** The DAC gets a small low-noise 3.3 V LDO of its own from the 5 V rail, because both Picos' 3.3 V rails come from switching regulators and the Pico 2 W's also carries the radio's current spikes. The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.
 
 ## Toolchain and roadmap
 
@@ -625,13 +627,13 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 - **Emulator and debugger.** Breakpoints and single-step, memory and RAM-bank viewer, VRAM/tile/sprite/palette viewer, live chip register views, per-frame cycle profiler (CPU, blitter, MXU).
 - **On-device monitor.** ROM bank 1: inspect and edit memory, disassemble, jump — over the UART or on screen.
 - **Cart packer and push.** `cartpack` builds a `.cart` from assembled ROM banks or Lua, plus PNG graphics and music files; `cartpush` sends it to the console over Wi-Fi.
-- **I/O controller firmware.** ESP-IDF on the ESP32-S3, flashed over its USB-to-serial port during development and from the Pico 2 afterwards.
+- **I/O controller firmware.** Pico SDK on the Pico 2 W, with TinyUSB, Pico-PIO-USB, BTstack, Bluepad32 and lwIP; flashed over its own micro-USB port or SWD during development, and from the Pico 2 over SWD afterwards.
 
 **Milestones**
 
 1. **Video bring-up.** DVI test pattern, then a one-layer VDP scanline compositor.
 2. **65C02 core.** Pass Klaus Dormann's 6502/65C02 functional tests; benchmark to fix the clock (150 vs 252 MHz host, 8 vs 4 MHz guest), comparing the interpreter in SRAM against flash and measuring the cost of a ROM bank cache miss.
-3. **USB host spike (in parallel).** ESP32-S3 with a hub, a keyboard, a mouse, a single-dongle wireless set and one USB pad. It must include a low-speed keyboard and mouse behind the hub and a count of host channels with everything attached. This retires the biggest I/O risk early.
+3. **USB host spike (in parallel).** Pico 2 W with PIO-USB, a hub, a keyboard, a mouse, a single-dongle wireless set and one USB pad, including a low-speed keyboard and mouse behind the hub, with Wi-Fi and Bluetooth running at the same time. It fixes the system clock and confirms the RAM budget. This retires the biggest I/O risk early.
 4. **VDP complete.** Two layers, sprites, palette, raster IRQ, display list.
 5. **I/O controller v0 and kernal v0.** Link protocol, SNES pads, reset, IRQ dispatch, text out; first assembly demo.
 6. **Blitter** with its cycle cost model.
@@ -640,8 +642,8 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 9. **Storage.** Cart loader, flash cart slot, assets, launcher, saves; then the BASIC port (I/O hooks, MXU floating point, console commands) and the boot rule.
 10. **System menu.** Button, freeze and resume, controller slots.
 11. **USB keyboard, mouse and pads** through the I/O controller.
-12. **Wi-Fi.** Modem registers, `cartpush`, NTP, ESP updates from the Pico 2.
-13. **Bluetooth LE.** Pairing page, BLE keyboards, mice and pads.
+12. **Wi-Fi.** Modem registers, `cartpush`, NTP, I/O controller updates from the Pico 2 over SWD.
+13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32.
 14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
 15. **Lua personality** on the same chips.
 16. **Hardware v2.** Custom PCB and enclosure (see PCB version).
@@ -761,7 +763,7 @@ Each lists the current default.
 - [ ] **Blitter scope:** keep `TRI` flat-fill only, or add textured or Gouraud triangles later? Default: flat only for v1.
 - [ ] **Four players:** add pad slots 3 and 4 in the reserved I/O space? Default: two slots in v1.
 - [ ] **Network access default:** allow carts that declare network use automatically, or ask the first time? Default: ask the first time.
-- [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off and could also hold the ESP recovery image, so recovery would no longer need the SD card.
+- [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off and could also hold the I/O controller's recovery image, so recovery would no longer need the SD card.
 - [ ] **Form factor:** TV console (DVI) or handheld (SPI LCD)? Default: TV console.
 - [ ] **Name and licence:** console and chip names, cart extension, open-source licence.
 
@@ -770,9 +772,10 @@ Each lists the current default.
 Checked Nov 23, 2026.
 
 - [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf): GPIO fault tolerance (tables 1673, 1674, 1680), XIP cache, UART1 on GPIO 4/5, A/B partitions and try before you buy (sections 5.1.7, 5.1.17).
-- [ESP-IDF v6.0.2 USB host, ESP32-S3](https://docs.espressif.com/projects/esp-idf/en/v6.0.2/esp32s3/api-reference/peripherals/usb_host.html) and [v5.4.1](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-reference/peripherals/usb_host.html): hub support, channel limit, hub speed limitation.
-- [esptool boot mode selection, ESP32-S3](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html): GPIO 0 and GPIO 46 strapping.
-- [esp-serial-flasher readme](https://components.espressif.com/components/espressif/esp-serial-flasher/versions/2.1.0/readme): Pico and Pico 2 host support.
+- RP2350 datasheet, checked Nov 27, 2026: erratum RP2350-E9 (pad leakage on A2, overcome only by a pull-down of 8.2 kΩ or less); UART boot uses the QSPI pins, so it is unusable on a Pico board (section 5.8).
+- [Pico-PIO-USB readme](https://github.com/sekigon-gonnoc/Pico-PIO-USB): low- and full-speed host, hubs, one PIO block, 22 Ω series resistors.
+- [Bluepad32 readme](https://github.com/ricardoquesada/bluepad32): Pico W and Pico 2 W support all listed controllers (DualSense, DualShock 4, Switch Pro, Wii, Xbox Wireless and more); the ESP32-S3 only a subset.
+- KiCad 10 footprint `Module:RaspberryPi_Pico_W_SMD`: Pico 2 W debug pad positions and antenna keep-out.
 - [Adafruit: Super Nintendo USB controller](https://learn.adafruit.com/super-nintendo-usb-controller?view=all): SNES pads at 3.3 V.
 - [Microsoft BASIC for 6502, v1.1](https://github.com/microsoft/BASIC-M6502): MIT-licensed source ([announcement coverage](https://www.theregister.com/2025/09/04/microsoft_open_sources_6502_basic/)).
 

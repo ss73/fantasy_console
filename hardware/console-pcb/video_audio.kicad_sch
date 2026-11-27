@@ -1936,8 +1936,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "0db1e95a-67bb-5140-bed0-a269e89ddb5d")
-		(property "Reference" "#FLG03"
+		(uuid "b451a651-13e4-5b19-9946-48cc5797fa7e")
+		(property "Reference" "#FLG04"
 			(at 96.52 38.735 0)
 			(effects
 				(font
@@ -1991,12 +1991,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "c05c5cdd-3af4-5a5e-8b8e-8a19a365a388")
+			(uuid "e0cfc55c-72ce-5311-a014-78af1437a8e1")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/2382c548-0152-5282-9b76-9833a9180852"
-					(reference "#FLG03")
+					(reference "#FLG04")
 					(unit 1)
 				)
 			)

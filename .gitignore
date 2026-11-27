@@ -13,3 +13,4 @@ fcemu-*.png
 fp-info-cache
 _autosave-*
 ~*.lck
+hardware/build/
