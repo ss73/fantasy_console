@@ -381,7 +381,6 @@ A second board, a Raspberry Pi Pico 2 W, owns every connector a person plugs int
 | GPIO 13 | SNES DATA, port 2 | PIO |
 | GPIO 16, 17 | USB D+, D− to the USB-A socket, through 22 Ω series resistors | PIO (Pico-PIO-USB) |
 | RUN | Reset, driven by Pico 2 GPIO 2 (open-drain) | — |
-| SWCLK, SWDIO | Debug pads, driven by Pico 2 GPIO 3 and 21 for flashing and recovery | SWD |
 
 GPIO 23–25 and 29 are taken by the wireless chip on the board. GPIO 2, 3, 7–9, 14, 15, 18–22 and 26–28 stay free.
 
@@ -447,28 +446,22 @@ The system menu belongs to the Pico 2 firmware, not to the running cart: opening
 | --- | --- |
 | Short | Open or close the system menu |
 | Hold 3 s | Quit the cart and return to the launcher |
-| Hold 10 s | Hard reset of the whole console, both Picos |
-| Held while powering on | Recovery mode: restore the I/O controller firmware (see below) |
+| Hold 10 s | Hard reset of the whole console, both Picos (the Pico 2 drives the I/O controller's RUN pin) |
 
 **Pages.** Controllers (slot assignment, Bluetooth pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (BASIC or launcher) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
 
-**Updating the I/O controller from the Pico 2.** The Pico 2 is wired to the I/O controller's RUN pin and to its SWD debug pads, so it can always reflash it, whatever its flash holds: SWD is part of the RP2350 hardware, and only OTP settings the console never uses can lock it. That gives an update path that can't permanently brick the I/O controller.
+**Firmware updates.** Both Picos install updates the same way, with the RP2350 boot ROM's A/B partitions and "try before you buy" (datasheet sections 5.1.7 and 5.1.17): the new image is written to the inactive partition and the board reboots into it under a watchdog. The image must confirm itself within 16.7 s, or the boot ROM falls back to the previous one, so an interrupted or bad update reverts on its own. On the Pico 2 this needs the two 512 KB firmware partitions in the flash layout.
 
-1. The new I/O controller firmware is placed on the SD card or downloaded over Wi-Fi.
-2. The user chooses "Update I/O controller" on the System page and confirms; this explicit step is the unlock, so it never happens by accident.
-3. The Pico 2 resets the I/O controller through RUN, halts it over SWD, loads a small flash-programming routine into its RAM and writes the image through it (the way Raspberry Pi's Debugprobe and OpenOCD program an RP2350), verifies it, and restarts it.
+An image can come from Wi-Fi or from the microSD card (`/firmware`), for either board; the link's `FILE` packets carry it to whichever board does not have the source (at 3 Mbaud, about 4 s per MB):
 
-In normal use the I/O controller updates itself over Wi-Fi with the same RP2350 boot ROM A/B partitions and "try before you buy" as the Pico 2 (see below), so a bad update reverts on its own; the SWD path is the recovery route when that fails.
+| Firmware | From Wi-Fi | From the microSD card |
+| --- | --- | --- |
+| Pico 2 (main board) | The I/O controller downloads it and passes it over the link | The Pico 2 reads and installs it |
+| Pico 2 W (I/O controller) | The I/O controller downloads and installs it | The Pico 2 reads it and passes it over the link |
 
-**Recovery without any input device.** All pads, keyboards and mice reach the console through the I/O controller, so if its firmware is broken nothing can navigate a menu. Recovery therefore needs only the system button:
+The System page lists what is available for each board from both sources and installs the chosen updates one after the other. The SD route needs no Wi-Fi setup. Updating the I/O controller this way needs its current firmware to be running. During development each board is flashed through its own micro-USB port (BOOTSEL) or SWD.
 
-1. **Detection.** The I/O controller sends a heartbeat on the link every 500 ms. If the Pico 2 hears none for 5 s after boot, it shows a full-screen message: "I/O controller not responding. Hold the system button for 3 s to restore."
-2. **Power-on entry.** Holding the system button while powering on enters recovery mode directly, whatever state the I/O controller is in.
-3. **One fixed action.** Recovery always does the same thing: flash `/firmware/io-recovery.bin` from the SD card over SWD, verify it and restart the I/O controller, with a progress bar on screen. Nothing needs selecting.
-
-The recovery image (on the order of 1 MB with the radio firmware, Wi-Fi, Bluetooth and USB host) does not fit beside the Pico 2's own firmware and cart volume in its 4 MB flash, so recovery needs the SD card. The console ships with one, and the firmware refreshes the recovery image after every I/O controller update that has been confirmed working.
-
-**Updating the Pico 2.** Through BOOTSEL and UF2 or the Debugprobe during development. Over Wi-Fi, using the RP2350 boot ROM's A/B partitions and "try before you buy" (datasheet sections 5.1.7 and 5.1.17): the new image is written to the inactive partition and the console reboots into it under a watchdog. The image must confirm itself within 16.7 s, or the boot ROM falls back to the previous one. This needs the two 512 KB firmware partitions in the flash layout.
+**If an update ever leaves a board unbootable.** Both Picos are socketed: take the board out and flash it over its own micro-USB port with BOOTSEL. The console adds no recovery hardware for this. The I/O controller sends a heartbeat on the link every 500 ms; if the Pico 2 hears none for 5 s after boot, it says so on screen.
 
 ## Storage and cartridge format
 
@@ -551,13 +544,13 @@ end
 
 ## Pin map and bill of materials
 
-The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
+The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 3, 21 and 22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
 
 | GPIO | Function | Peripheral |
 | --- | --- | --- |
 | 0, 1 | UART TX / RX (debug console) | UART0 |
 | 2 | I/O controller RUN (reset), open-drain | GPIO |
-| 3 | I/O controller SWCLK | GPIO (SWD host) |
+| 3 | Free (expansion) | — |
 | 4 | Link TX → I/O controller GPIO 5 | UART1 TX |
 | 5 | Link RX ← I/O controller GPIO 4 | UART1 RX |
 | 6 | "Data waiting" interrupt from I/O controller GPIO 6 | GPIO |
@@ -568,8 +561,7 @@ The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, micro
 | 11 | microSD MOSI | SPI1 TX |
 | 12–19 | DVI: 4 TMDS differential pairs (3 data + clock) | HSTX |
 | 20 | microSD card detect (PCB; free on the breadboard) | GPIO |
-| 21 | I/O controller SWDIO | GPIO (SWD host) |
-| 22 | Free (expansion) | — |
+| 21, 22 | Free (expansion) | — |
 | 25 | Status LED (on-board) | GPIO |
 | 26 | I2S DATA | PIO |
 | 27 | I2S BCLK | PIO |
@@ -595,7 +587,6 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 | 1 | USB-A socket + 500 mA polyfuse, 2 × 22 Ω, 2 × 15 kΩ | Keyboard, mouse, USB pads or a hub, on PIO-USB: series resistors on D+/D−, pull-downs to ground |
 | 1 | Momentary push button | System button, to Pico 2 GPIO 7 |
 | 2 | Schottky diode | On each Pico's VSYS input |
-| 1 | 3-pin header | Soldered into the Pico 2 W's debug pads, wired to Pico 2 GPIO 3 / 21 and ground for SWD |
 | 1 | Debugprobe (or a second Pico running it) | SWD flashing and debugging |
 | 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 470 µF capacitor (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
 | — | Breadboard, jumper wires |  |
@@ -609,7 +600,7 @@ The PCB replaces the breakout modules with discrete parts on one board. The Pico
 | Block | Breadboard | PCB |
 | --- | --- | --- |
 | Pico 2 | Board on headers | The same module with a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) soldered to its GP12–19 end, plugged into two 1×15 sockets (pins 1–15 and 26–40), so it is fitted after the board is assembled; SWD through the Sock's debug pins |
-| I/O controller | Pico 2 W on headers | The same Pico 2 W, plugged into two 1×20 sockets beside the Pico 2 and a 1×3 socket for its debug pads (SWD to the Pico 2), its antenna at the board edge over a copper keep-out; its own Schottky diode into VSYS, its 3V3 pin feeds the low side of the level shifters |
+| I/O controller | Pico 2 W on headers | The same Pico 2 W, plugged into two 1×20 sockets beside the Pico 2, its antenna at the board edge over a copper keep-out; its own Schottky diode into VSYS, its 3V3 pin feeds the low side of the level shifters |
 | Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
 | DAC | PCM5102A module | PCM5102A chip with its charge-pump and LDO capacitors, decoupling, an RC output filter and a 3.5 mm jack; FMT, FLT, DEMP and SCK tied low, XSMT high |
 | microSD | SPI breakout | Generic push-push socket with card detect (TF-01A type, LCSC C91145) on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to GPIO 20 |
@@ -627,7 +618,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 - **Emulator and debugger.** Breakpoints and single-step, memory and RAM-bank viewer, VRAM/tile/sprite/palette viewer, live chip register views, per-frame cycle profiler (CPU, blitter, MXU).
 - **On-device monitor.** ROM bank 1: inspect and edit memory, disassemble, jump — over the UART or on screen.
 - **Cart packer and push.** `cartpack` builds a `.cart` from assembled ROM banks or Lua, plus PNG graphics and music files; `cartpush` sends it to the console over Wi-Fi.
-- **I/O controller firmware.** Pico SDK on the Pico 2 W, with TinyUSB, Pico-PIO-USB, BTstack, Bluepad32 and lwIP; flashed over its own micro-USB port or SWD during development, and from the Pico 2 over SWD afterwards.
+- **I/O controller firmware.** Pico SDK on the Pico 2 W, with TinyUSB, Pico-PIO-USB, BTstack, Bluepad32 and lwIP; flashed over its own micro-USB port or SWD during development, and over Wi-Fi afterwards.
 
 **Milestones**
 
@@ -642,7 +633,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 9. **Storage.** Cart loader, flash cart slot, assets, launcher, saves; then the BASIC port (I/O hooks, MXU floating point, console commands) and the boot rule.
 10. **System menu.** Button, freeze and resume, controller slots.
 11. **USB keyboard, mouse and pads** through the I/O controller.
-12. **Wi-Fi.** Modem registers, `cartpush`, NTP, I/O controller updates from the Pico 2 over SWD.
+12. **Wi-Fi.** Modem registers, `cartpush`, NTP, firmware updates over Wi-Fi for both Picos.
 13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32.
 14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
 15. **Lua personality** on the same chips.
@@ -763,7 +754,7 @@ Each lists the current default.
 - [ ] **Blitter scope:** keep `TRI` flat-fill only, or add textured or Gouraud triangles later? Default: flat only for v1.
 - [ ] **Four players:** add pad slots 3 and 4 in the reserved I/O space? Default: two slots in v1.
 - [ ] **Network access default:** allow carts that declare network use automatically, or ask the first time? Default: ask the first time.
-- [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off and could also hold the I/O controller's recovery image, so recovery would no longer need the SD card.
+- [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off.
 - [ ] **Form factor:** TV console (DVI) or handheld (SPI LCD)? Default: TV console.
 - [ ] **Name and licence:** console and chip names, cart extension, open-source licence.
 
@@ -772,10 +763,10 @@ Each lists the current default.
 Checked Nov 23, 2026.
 
 - [RP2350 datasheet](https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf): GPIO fault tolerance (tables 1673, 1674, 1680), XIP cache, UART1 on GPIO 4/5, A/B partitions and try before you buy (sections 5.1.7, 5.1.17).
-- RP2350 datasheet, checked Nov 27, 2026: erratum RP2350-E9 (pad leakage on A2, overcome only by a pull-down of 8.2 kΩ or less); UART boot uses the QSPI pins, so it is unusable on a Pico board (section 5.8).
+- RP2350 datasheet, checked Nov 27, 2026: erratum RP2350-E9 (pad leakage on A2, overcome only by a pull-down of 8.2 kΩ or less).
 - [Pico-PIO-USB readme](https://github.com/sekigon-gonnoc/Pico-PIO-USB): low- and full-speed host, hubs, one PIO block, 22 Ω series resistors.
 - [Bluepad32 readme](https://github.com/ricardoquesada/bluepad32): Pico W and Pico 2 W support all listed controllers (DualSense, DualShock 4, Switch Pro, Wii, Xbox Wireless and more); the ESP32-S3 only a subset.
-- KiCad 10 footprint `Module:RaspberryPi_Pico_W_SMD`: Pico 2 W debug pad positions and antenna keep-out.
+- KiCad 10 footprint `Module:RaspberryPi_Pico_W_SMD`: Pico 2 W antenna keep-out.
 - [Adafruit: Super Nintendo USB controller](https://learn.adafruit.com/super-nintendo-usb-controller?view=all): SNES pads at 3.3 V.
 - [Microsoft BASIC for 6502, v1.1](https://github.com/microsoft/BASIC-M6502): MIT-licensed source ([announcement coverage](https://www.theregister.com/2025/09/04/microsoft_open_sources_6502_basic/)).
 

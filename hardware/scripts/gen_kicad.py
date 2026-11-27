@@ -173,11 +173,11 @@ def new_sheet(*a):
 M = new_sheet('main', 'Main board', 'main.kicad_sch', 'Pico 2, microSD, system button, debug', 2)
 M.text(20.32, 20.32, 'Raspberry Pi Pico 2 with a Pico DVI Sock soldered to its GP12-19 end, plugged into two 1x15 sockets', 2)
 M.text(20.32, 27.94, 'GP12-19 (DVI) and SWD stay on the Pico and Sock; the carrier connects pins 1-15 and 26-40 only. Pico Plus 2 fits for PSRAM.', 1.27)
-pico = {'1': 'DBG_TX', '2': 'DBG_RX', '3': 'GND', '4': 'IO_RUN', '5': 'IO_SWCLK', '6': 'LINK_TX', '7': 'LINK_RX',
+pico = {'1': 'DBG_TX', '2': 'DBG_RX', '3': 'GND', '4': 'IO_RUN', '5': 'NC', '6': 'LINK_TX', '7': 'LINK_RX',
         '9': 'LINK_IRQ', '10': 'SYS_BTN', '11': 'SD_MISO', '12': 'SD_CS', '14': 'SD_SCK', '15': 'SD_MOSI',
         '16': 'NC', '17': 'NC', '19': 'NC', '20': 'NC',
         '21': 'NC', '22': 'NC', '24': 'NC', '25': 'NC',
-        '26': 'SD_DET', '27': 'IO_SWDIO', '29': 'NC', '30': 'NC', '31': 'I2S_DIN', '32': 'I2S_BCK', '33': 'AGND',
+        '26': 'SD_DET', '27': 'NC', '29': 'NC', '30': 'NC', '31': 'I2S_DIN', '32': 'I2S_BCK', '33': 'AGND',
         '34': 'I2S_LRCK', '35': 'NC', '36': '+3V3', '37': 'NC', '39': 'VSYS', '40': 'NC',
         'D1': 'NC', 'D3': 'NC'}
 M.part('MCU_Module:RaspberryPi_Pico_Debug', nextref('U'), 'RaspberryPi_Pico_2 + DVI Sock', 'console:RaspberryPi_Pico_DVI_Sock_Socketed',
@@ -185,8 +185,8 @@ M.part('MCU_Module:RaspberryPi_Pico_Debug', nextref('U'), 'RaspberryPi_Pico_2 + 
 M.part('Device:NetTie_2', nextref('NT'), 'NetTie_2', 'NetTie:NetTie-2_SMD_Pad0.5mm', 175.26, 147.32,
        {'1': 'AGND', '2': 'GND'})
 M.text(165.1, 142.24, 'AGND joins GND at one point', 1.27)
-M.text(160.02, 165.1, 'GP2 I/O controller RUN, GP3/GP21 its SWCLK/SWDIO (SWD host).\n'
-       'GP20 card detect; GP22 free. GPIO 25 (status LED) is on the module.', 1.27)
+M.text(160.02, 165.1, 'GP2 drives the I/O controller\'s RUN pin (open-drain).\n'
+       'GP20 card detect; GP3, GP21, GP22 free. GPIO 25 (status LED) is on the module.', 1.27)
 M.part('Switch:SW_Push', nextref('SW'), 'System button', 'Button_Switch_THT:SW_PUSH_6mm', 45.72, 185.42,
        {'1': 'SYS_BTN', '2': 'GND'})
 M.text(30.48, 175.26, 'System button (internal pull-up on GP7)', 1.27)
@@ -263,12 +263,12 @@ A.part('Connector_Audio:AudioJack3', nextref('J'), 'Line out',
 # ================================================================ I/O controller
 I = new_sheet('io', 'IO controller', 'io_controller.kicad_sch', 'Pico 2 W in sockets, USB host resistors, debug UART', 5)
 I.text(20.32, 20.32, 'Raspberry Pi Pico 2 W (RP2350 A4 or later): SNES pads, USB host, Bluetooth, Wi-Fi; UART link to the Pico 2', 2)
-I.text(20.32, 27.94, 'Plugged into two 1x20 sockets, plus a 1x3 socket for a header soldered into its debug pads (D1 SWCLK, D2 GND, D3 SWDIO).\n'
-       'The Pico 2 drives its RUN and SWD pins, so it can always reflash it. Its 3V3 output supplies the level shifters\' low side.', 1.27)
+I.text(20.32, 27.94, 'Plugged into two 1x20 sockets; flashed over its own micro-USB port, updated over Wi-Fi.\n'
+       'The Pico 2 can reset it through RUN. Its 3V3 output supplies the level shifters\' low side.', 1.27)
 iop = {'1': 'IO_DBG_TX', '2': 'IO_DBG_RX', '3': 'GND', '6': 'LINK_RX', '7': 'LINK_TX', '9': 'LINK_IRQ',
        '14': 'PAD_CLK_3V', '15': 'PAD_LATCH_3V', '16': 'PAD1_DATA_3V', '17': 'PAD2_DATA_3V',
        '21': 'USB_DP_IO', '22': 'USB_DM_IO', '30': 'IO_RUN', '33': 'NC', '36': '+3V3_IO',
-       '39': 'IO_VSYS', 'D1': 'IO_SWCLK', 'D3': 'IO_SWDIO'}     # the other GND pins are stacked on pin 3
+       '39': 'IO_VSYS'}     # the other GND pins are stacked on pin 3
 # AGND (33) stays open: the I/O controller uses no ADC, and the Pico joins AGND to GND on its own board
 for p in ['4', '5', '10', '11', '12', '19', '20', '24', '25', '26', '27', '29', '31', '32', '34', '35', '37', '40']:
     iop[p] = 'NC'

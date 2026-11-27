@@ -192,7 +192,7 @@ section(700, 50, 'Main board')
 L = 'lbl'
 pico_left = [
     (1, 'GP0', (L, 'DBG_TX')), (2, 'GP1', (L, 'DBG_RX')), (3, 'GND', ('gnd',)),
-    (4, 'GP2', (L, 'IO_RUN')), (5, 'GP3', (L, 'IO_SWCLK')), (6, 'GP4', (L, 'LINK_TX')),
+    (4, 'GP2', (L, 'IO_RUN')), (5, 'GP3', ('nc',)), (6, 'GP4', (L, 'LINK_TX')),
     (7, 'GP5', (L, 'LINK_RX')), (8, 'GND', ('gnd',)), (9, 'GP6', (L, 'LINK_IRQ')),
     (10, 'GP7', (L, 'SYS_BTN')), (11, 'GP8', (L, 'SD_MISO')), (12, 'GP9', (L, 'SD_CS')),
     (13, 'GND', ('gnd',)), (14, 'GP10', (L, 'SD_SCK')), (15, 'GP11', (L, 'SD_MOSI')),
@@ -203,12 +203,12 @@ pico_right = [
     (37, '3V3_EN', ('nc',)), (36, '3V3_OUT', ('pwr', '+3V3')), (35, 'ADC_VREF', ('nc',)),
     (34, 'GP28', (L, 'I2S_LRCK')), (33, 'AGND', ('gnd',)), (32, 'GP27', (L, 'I2S_BCK')),
     (31, 'GP26', (L, 'I2S_DIN')), (30, 'RUN', ('nc',)), (29, 'GP22', ('nc',)),
-    (28, 'GND', ('gnd',)), (27, 'GP21', (L, 'IO_SWDIO')), (26, 'GP20', ('nc',)),
+    (28, 'GND', ('gnd',)), (27, 'GP21', ('nc',)), (26, 'GP20', ('nc',)),
     (25, 'GP19', (L, 'TMDS_D1−')), (24, 'GP18', (L, 'TMDS_D1+')), (23, 'GND', ('gnd',)),
     (22, 'GP17', (L, 'TMDS_D2−')), (21, 'GP16', (L, 'TMDS_D2+'))]
 symbol(820, 90, 200, 'U1', 'Raspberry Pi Pico 2', pico_left, pico_right, pitch=20, top=20, h=440,
        bottom=[('D1', 'SWCLK', (L, 'SWCLK'), 50), ('D2', 'GND', ('gnd',), 100), ('D3', 'SWDIO', (L, 'SWDIO'), 150)])
-note(700, 660, ['GP20 and GP22 free (GP20 is card detect on the PCB).', 'GP25 (status LED) is on the board.',
+note(700, 660, ['GP3 and GP20–22 free (GP20 is card detect on the PCB).', 'GP25 (status LED) is on the board.',
                 'Pico Plus 2 drops in for optional PSRAM.'])
 
 # ------------------------------------------------- video, audio, storage
@@ -235,12 +235,12 @@ symbol(260, 780, 170, 'U5', 'Raspberry Pi Pico 2 W (A4)', left=[
     (9, 'GP6', (L, 'LINK_IRQ')), (1, 'GP0', (L, 'IO_DBG_TX')), (2, 'GP1', (L, 'IO_DBG_RX'))], right=[
     (14, 'GP10', ('wire',)), (15, 'GP11', ('wire',)), (16, 'GP12', ('wire',)), (17, 'GP13', ('wire',)),
     ('', None, None), ('', None, None), ('', None, None),
-    (21, 'GP16', (L, 'USB_DP_IO')), (22, 'GP17', (L, 'USB_DM_IO'))],
-    bottom=[('D1', 'SWCLK', (L, 'IO_SWCLK'), 40), ('D2', 'GND', ('gnd',), 85), ('D3', 'SWDIO', (L, 'IO_SWDIO'), 130)])
-note(40, 1075, ['GP4 TX → Pico 2 GP5; GP5 RX ← Pico 2 GP4 (3 Mbaud).',
-                'RUN and the SWD debug pads go to the Pico 2 (GP2, GP3, GP21),',
-                'which can always reflash it. USB host: Pico-PIO-USB on GP16/17.',
-                'Its 3V3 output feeds the level shifter\'s low side.'])
+    (21, 'GP16', (L, 'USB_DP_IO')), (22, 'GP17', (L, 'USB_DM_IO'))])
+note(40, 1040, ['GP4 TX → Pico 2 GP5; GP5 RX ← Pico 2 GP4 (3 Mbaud).',
+                'RUN is pulled low by Pico 2 GP2 (open-drain) to reset it.',
+                'USB host: Pico-PIO-USB on GP16/17.',
+                'Its 3V3 output feeds the level shifter\'s low side.',
+                'Flashed over its own micro-USB; updated over Wi-Fi.'])
 
 symbol(620, 780, 110, 'U6', 'BSS138 level shifter', left=[
     ('', 'LV1', ('wire',)), ('', 'LV2', ('wire',)), ('', 'LV3', ('wire',)), ('', 'LV4', ('wire',)),

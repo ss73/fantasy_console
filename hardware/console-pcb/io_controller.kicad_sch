@@ -393,7 +393,7 @@
 					)
 				)
 			)
-			(property "Description" "Raspberry Pi Pico 2 W in sockets, SWD debug pads on a 1x3 socket"
+			(property "Description" "Raspberry Pi Pico 2 W in two 1x20 sockets"
 				(at 0 -52.07 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -404,7 +404,7 @@
 					)
 				)
 			)
-			(property "ki_keywords" "RP2350A M33 RISC-V Hazard3 usb swd wifi bluetooth"
+			(property "ki_keywords" "RP2350A M33 RISC-V Hazard3 usb wifi bluetooth"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -415,7 +415,7 @@
 					)
 				)
 			)
-			(property "ki_fp_filters" "RaspberryPi?Pico?W?SMD*"
+			(property "ki_fp_filters" "RaspberryPi?Pico?Common* RaspberryPi?Pico?W?SMD*"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1389,61 +1389,6 @@
 					)
 					(alternate "VBUS_IN" power_in line)
 				)
-				(pin input line
-					(at -22.86 30.48 0)
-					(length 3.81)
-					(name "SWCLK"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "D1"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 0 -35.56 90)
-					(length 3.81)
-					(hide yes)
-					(name "GND"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "D2"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin bidirectional line
-					(at -22.86 27.94 0)
-					(length 3.81)
-					(name "SWDIO"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "D3"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
 			)
 			(embedded_fonts no)
 		)
@@ -1721,7 +1666,7 @@
 		)
 		(uuid "1dc7fbf9-58e0-5252-a7cc-db8fdbcbf8e2")
 	)
-	(text "Plugged into two 1x20 sockets, plus a 1x3 socket for a header soldered into its debug pads (D1 SWCLK, D2 GND, D3 SWDIO).\nThe Pico 2 drives its RUN and SWD pins, so it can always reflash it. Its 3V3 output supplies the level shifters' low side."
+	(text "Plugged into two 1x20 sockets; flashed over its own micro-USB port, updated over Wi-Fi.\nThe Pico 2 can reset it through RUN. Its 3V3 output supplies the level shifters' low side."
 		(exclude_from_sim no)
 		(at 20.32 27.94 0)
 		(effects
@@ -1777,7 +1722,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "Raspberry Pi Pico 2 W in sockets, SWD debug pads on a 1x3 socket"
+		(property "Description" "Raspberry Pi Pico 2 W in two 1x20 sockets"
 			(at 152.4 168.91 0)
 			(effects
 				(font
@@ -1786,7 +1731,7 @@
 				(hide yes)
 			)
 		)
-		(property "ki_keywords" "RP2350A M33 RISC-V Hazard3 usb swd wifi bluetooth"
+		(property "ki_keywords" "RP2350A M33 RISC-V Hazard3 usb wifi bluetooth"
 			(at 152.4 116.84 0)
 			(effects
 				(font
@@ -1795,7 +1740,7 @@
 				(hide yes)
 			)
 		)
-		(property "ki_fp_filters" "RaspberryPi?Pico?W?SMD*"
+		(property "ki_fp_filters" "RaspberryPi?Pico?Common* RaspberryPi?Pico?W?SMD*"
 			(at 152.4 116.84 0)
 			(effects
 				(font
@@ -1923,15 +1868,6 @@
 		)
 		(pin "40"
 			(uuid "4b858086-9672-54a3-bddc-bac505cb2f76")
-		)
-		(pin "D1"
-			(uuid "2ae56d35-b31d-57b4-b998-4c0e820e6285")
-		)
-		(pin "D2"
-			(uuid "02ca9ed8-3f09-5d6e-a25f-4e9dcde5a81b")
-		)
-		(pin "D3"
-			(uuid "757c4331-23cd-5287-b055-bc6c265a7f58")
 		)
 		(instances
 			(project "console"
@@ -2333,28 +2269,6 @@
 		(at 152.4 78.74)
 		(uuid "f4f74d19-e718-568e-bf39-f644fbd525a6")
 	)
-	(wire
-		(pts
-			(xy 129.54 86.36)
-			(xy 127 86.36)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "4d74b037-0a06-5e84-b5dc-66a0653d1088")
-	)
-	(wire
-		(pts
-			(xy 129.54 88.9)
-			(xy 127 88.9)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "cacc89df-d9c9-5c6e-8b2a-361543fa661e")
-	)
 	(text "GP4 = link TX to Pico 2 GP5, GP5 = link RX from Pico 2 GP4 (3 Mbaud); GP6 data-waiting interrupt.\nGP10-13 SNES CLOCK, LATCH, DATA 1, DATA 2 (PIO). GP16/GP17 USB D+/D- (Pico-PIO-USB).\nGP23-25 and GP29 belong to the wireless chip. Antenna end at the board edge, no copper under it."
 		(exclude_from_sim no)
 		(at 185.42 50.8 0)
@@ -2364,7 +2278,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "baba577e-77cd-55c1-b3a2-bf79272d692a")
+		(uuid "e6310618-a6d3-53bb-bbbb-b96705044a31")
 	)
 	(text "USB host (Pico-PIO-USB): 22 ohm in series, 15k host pull-downs"
 		(exclude_from_sim no)
@@ -2375,7 +2289,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "ded03a6a-3d5b-59a8-a2f8-6d3eb7913873")
+		(uuid "833eb472-b479-51bb-b3e8-aeba16d8997c")
 	)
 	(symbol
 		(lib_id "Device:R")
@@ -2385,7 +2299,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "d3b2029d-de29-55cc-8432-64ae10c8fab2")
+		(uuid "c1f14988-a652-5b8b-acbd-6386a0971cb6")
 		(property "Reference" "R11"
 			(at 233.68 130.048 90)
 			(effects
@@ -2448,10 +2362,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "5f106a18-0a7f-5c21-b059-7314d3c0f0a8")
+			(uuid "c93ed5d8-0300-57c3-a58f-3e2c66dc308e")
 		)
 		(pin "2"
-			(uuid "873fe3eb-537f-5a68-8ff1-c1055897a981")
+			(uuid "56ae38eb-451c-5e42-92af-689f0398857c")
 		)
 		(instances
 			(project "console"
@@ -2471,7 +2385,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "5c8e6872-f04a-5b0e-869c-de0822e428ca")
+		(uuid "e61586b8-5889-5467-9f70-74b910d08ee9")
 	)
 	(wire
 		(pts
@@ -2482,7 +2396,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "648b0dd2-175c-5667-a74c-9b1aa5d71245")
+		(uuid "8a7a2b04-8c54-55e3-8a34-f2ce50e92877")
 	)
 	(symbol
 		(lib_id "Device:R")
@@ -2492,7 +2406,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "1d04bc8e-9796-5c53-9cb1-f578854b72c2")
+		(uuid "66166ec8-ce38-5f1b-89d3-96c9efc7a9e9")
 		(property "Reference" "R12"
 			(at 233.68 145.288 90)
 			(effects
@@ -2555,10 +2469,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "9c2e4801-2b9f-5c05-87ea-ea4d5e17704f")
+			(uuid "756b98dd-6df1-57a6-b810-011e08107727")
 		)
 		(pin "2"
-			(uuid "4ef5724e-6ca7-5c95-8cc0-d064f816317d")
+			(uuid "03e0c484-d779-52a5-b517-a6f2051e8550")
 		)
 		(instances
 			(project "console"
@@ -2578,7 +2492,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "a96b296a-e7cd-5f77-a151-9e670ed6dea9")
+		(uuid "6e98ee3a-8ccb-56ef-b7b2-9cff95ddca5b")
 	)
 	(wire
 		(pts
@@ -2589,7 +2503,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "a79a30d7-b70d-5a2e-aa4b-6a5ec017e8fd")
+		(uuid "771e0749-c2a2-55d8-a8ed-e8def8d84b40")
 	)
 	(symbol
 		(lib_id "Device:R")
@@ -2599,7 +2513,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "39eefbd0-3823-526d-a63e-3c9a8e9ec72c")
+		(uuid "0e8e06bf-e207-5dc6-945a-232eebb71478")
 		(property "Reference" "R13"
 			(at 266.192 165.1 90)
 			(effects
@@ -2662,10 +2576,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "55f48c2a-8dd3-5dfa-b7a0-71a26b321134")
+			(uuid "c5d72568-ebe4-5bba-9728-8daa7a9db712")
 		)
 		(pin "2"
-			(uuid "6ad24a16-07ca-5106-8ca4-23ab978e624a")
+			(uuid "4a8d8061-7ed4-5547-a908-3677f5876ed7")
 		)
 		(instances
 			(project "console"
@@ -2685,7 +2599,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e5c1c398-c386-5ecd-aa0b-19a9e7b4baa7")
+		(uuid "552cfc63-6cab-5626-9d57-4aa979839134")
 	)
 	(wire
 		(pts
@@ -2696,7 +2610,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "ec6c19fb-1669-5bd5-a3a6-926fa88159aa")
+		(uuid "09e1a6b8-56b2-51d2-b832-fa55411d2333")
 	)
 	(symbol
 		(lib_id "power:GND")
@@ -2707,7 +2621,7 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "aa28c6fa-8214-588e-ab77-b93ad7587bff")
+		(uuid "1393e48f-2455-527a-9877-23310787d9d8")
 		(property "Reference" "#PWR047"
 			(at 264.16 177.8 0)
 			(effects
@@ -2762,7 +2676,7 @@
 			)
 		)
 		(pin "1"
-			(uuid "52a8e26b-ea9a-5244-85b4-b356514e6696")
+			(uuid "67945884-8ee4-5480-8998-78aa551ad964")
 		)
 		(instances
 			(project "console"
@@ -2781,7 +2695,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "8a1099ff-f312-51ed-8272-32f2bfc8ef4d")
+		(uuid "cb4dc8d3-9337-5a76-904f-9ebca09fc667")
 		(property "Reference" "R14"
 			(at 278.892 165.1 90)
 			(effects
@@ -2844,10 +2758,10 @@
 			)
 		)
 		(pin "1"
-			(uuid "809f8010-1c6c-569f-a82e-016a75b7d4d5")
+			(uuid "aaff20c5-0b36-5a4c-8ad2-7f680c378e9f")
 		)
 		(pin "2"
-			(uuid "6b9cc6ea-2f9c-5dc8-b957-a1e4220d8b73")
+			(uuid "22ce23ce-681b-50bc-9598-7431c72c6df1")
 		)
 		(instances
 			(project "console"
@@ -2867,7 +2781,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "df3a6da7-6687-51df-83d1-3af91f919154")
+		(uuid "7613cee9-fac3-560a-9611-ea16146e469c")
 	)
 	(wire
 		(pts
@@ -2878,7 +2792,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "fcdf208d-9c67-57c7-9e2d-d3981724ef07")
+		(uuid "4c0ac6d4-0150-534b-bbb0-a2f39a7d7279")
 	)
 	(symbol
 		(lib_id "power:GND")
@@ -2889,7 +2803,7 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "b142f220-a74c-5e4f-8b23-edd4687db2fd")
+		(uuid "b47501b2-2120-5e8b-8f0e-2d48c4c1953d")
 		(property "Reference" "#PWR048"
 			(at 276.86 177.8 0)
 			(effects
@@ -2944,7 +2858,7 @@
 			)
 		)
 		(pin "1"
-			(uuid "5ee30013-ee92-5ec7-98bf-e80dcccacb8e")
+			(uuid "75e27c85-5646-58fc-9cd4-57fc0e1b3668")
 		)
 		(instances
 			(project "console"
@@ -2963,7 +2877,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "e6bf681a-9e47-5253-94ff-ef7a966c21cc")
+		(uuid "2857c441-b3a5-5578-b791-d3e32b6211d5")
 		(property "Reference" "J6"
 			(at 63.5 185.42 0)
 			(effects
@@ -3026,13 +2940,13 @@
 			)
 		)
 		(pin "1"
-			(uuid "5df2f359-71c8-5711-87cc-825ceb828d25")
+			(uuid "0600ec57-a94e-5552-b2cc-3737f75361d9")
 		)
 		(pin "2"
-			(uuid "30a9f125-ff42-50f2-a09e-52f3d64c5792")
+			(uuid "48b134ec-a7bd-5c9b-9f5b-7a90906ef8b2")
 		)
 		(pin "3"
-			(uuid "cf0bed4f-074b-5f82-b02e-ada46f953220")
+			(uuid "43c4d6ef-b294-514a-ac30-81182e28033a")
 		)
 		(instances
 			(project "console"
@@ -3052,7 +2966,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "683d4e84-a933-5301-be84-577d13b55391")
+		(uuid "80730daa-6ba8-57af-b96d-7708d99e5a06")
 	)
 	(wire
 		(pts
@@ -3063,7 +2977,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e8562ca7-3dc6-5013-ab96-4a9e4024af49")
+		(uuid "0d36ab56-af63-50b5-a02f-6a77b7a9e378")
 	)
 	(wire
 		(pts
@@ -3074,7 +2988,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "0f406376-c460-590d-b80f-0ff25e6dff35")
+		(uuid "683d4e84-a933-5301-be84-577d13b55391")
 	)
 	(text "I/O controller debug UART (UART0)"
 		(exclude_from_sim no)
@@ -3085,7 +2999,7 @@
 			)
 			(justify left bottom)
 		)
-		(uuid "aed2b8a3-4925-5e5f-89a3-6d2d2240a0af")
+		(uuid "e0d1963b-b2d4-5145-8c38-381ed1d71fb4")
 	)
 	(global_label "IO_DBG_TX"
 		(shape bidirectional)
@@ -3373,50 +3287,6 @@
 			)
 		)
 	)
-	(global_label "IO_SWCLK"
-		(shape bidirectional)
-		(at 127 86.36 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right)
-		)
-		(uuid "9b578a10-9394-51ff-9106-3b3a3bf20610")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 127 86.36 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-				(hide yes)
-			)
-		)
-	)
-	(global_label "IO_SWDIO"
-		(shape bidirectional)
-		(at 127 88.9 180)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right)
-		)
-		(uuid "1a3a0a88-3513-5bd6-8023-480f5b14b068")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 127 88.9 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify right)
-				(hide yes)
-			)
-		)
-	)
 	(global_label "USB_DP_IO"
 		(shape bidirectional)
 		(at 227.33 132.08 180)
@@ -3427,7 +3297,7 @@
 			)
 			(justify right)
 		)
-		(uuid "346a0e15-9587-5631-ac89-a143231377b3")
+		(uuid "e4efaff2-b528-5ef1-bb1c-e04d651a89ef")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 227.33 132.08 0)
 			(effects
@@ -3449,7 +3319,7 @@
 			)
 			(justify left)
 		)
-		(uuid "07260061-22b2-5c5c-94c5-1f2cbaa5c647")
+		(uuid "4e73c025-6dd9-5e75-bc89-483c52949668")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 240.03 132.08 0)
 			(effects
@@ -3471,7 +3341,7 @@
 			)
 			(justify right)
 		)
-		(uuid "ed7dd300-0773-587b-ab31-258032619226")
+		(uuid "c3425f3b-51b4-5d81-90fd-7ea7fa8c68b4")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 227.33 147.32 0)
 			(effects
@@ -3493,7 +3363,7 @@
 			)
 			(justify left)
 		)
-		(uuid "e4094137-0e84-59e1-8246-47797a2795d5")
+		(uuid "b0071e7e-b6f1-5da0-9c0a-906790bd795e")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 240.03 147.32 0)
 			(effects
@@ -3515,7 +3385,7 @@
 			)
 			(justify left)
 		)
-		(uuid "f27c3d2f-e7a7-5763-b087-1ca1f5146a68")
+		(uuid "ea714849-0d4f-5962-8372-a4300e1dd478")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 264.16 158.75 0)
 			(effects
@@ -3537,7 +3407,7 @@
 			)
 			(justify left)
 		)
-		(uuid "5e05dfab-b366-5846-a038-0fb66c73b2cd")
+		(uuid "7ad33c5e-1b50-541c-9998-3fcaca084a60")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 276.86 158.75 0)
 			(effects
@@ -3559,7 +3429,7 @@
 			)
 			(justify right)
 		)
-		(uuid "f99c9f9d-dabb-5a57-bf3c-da3608644406")
+		(uuid "3955b322-3ece-50cb-b481-58a1ae45d242")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 55.88 187.96 0)
 			(effects
@@ -3581,7 +3451,7 @@
 			)
 			(justify right)
 		)
-		(uuid "e09d3f0a-3977-5e6a-abf7-da9963fabbf9")
+		(uuid "3cb99406-f57f-5585-b7f0-054357325a66")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 55.88 190.5 0)
 			(effects
@@ -3603,7 +3473,7 @@
 			)
 			(justify right)
 		)
-		(uuid "2b241fd9-da9b-5c98-8b0c-74195e30152e")
+		(uuid "634505a8-3918-59df-9ae8-4f26c56021f4")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 55.88 193.04 0)
 			(effects

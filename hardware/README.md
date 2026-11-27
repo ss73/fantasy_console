@@ -24,12 +24,9 @@ stitching vias tie the top and bottom ground planes together.
 - **Left edge:** both SNES ports (right-angle sockets, their faces on the
   board edge), port 1 toward the front.
 - **Rear right corner:** the Pico 2 W I/O controller in two 1×20 sockets, its
-  antenna end on the rear edge over a copper keep-out. A 1×3 socket between
-  its rows takes a header soldered into its debug pads, so the main Pico can
-  flash it over SWD.
+  antenna end on the rear edge over a copper keep-out.
 - **Pico 2 with the DVI Sock:** right beside it, plugged into two 1×15
-  sockets (pins 1–15 and 26–40), so the UART link, RUN and SWD lines are
-  short. The Sock's HDMI socket faces the rear edge, and the board has nothing
+  sockets (pins 1–15 and 26–40), so the UART link and RUN line are short. The Sock's HDMI socket faces the rear edge, and the board has nothing
   underneath the Sock. Both Picos' micro-USB ports (development only) face
   into the board. The main Pico's SWD goes through the Sock's debug pins, and
   J4 offers fused +5 V for the Sock's optional HDMI 5 V header.
@@ -41,9 +38,8 @@ stitching vias tie the top and bottom ground planes together.
   rows, next to its I2S pins; the level shifters and the USB series resistors
   sit between the I/O Pico's rows. These are all low surface-mount parts.
   Standard 8.5 mm female headers leave plenty of room, but avoid low-profile
-  sockets; the I/O Pico's 1×3 SWD header must reach the same height. The
-  footprints keep only their socket rows, the SWD socket, the antenna area
-  and the Sock as courtyard, so other low parts can go under them too.
+  sockets. The footprints keep only their socket rows, the antenna area and
+  the Sock as courtyard, so other low parts can go under them too.
 - **Support parts:** next to the chips they serve.
 
 There are four M3 mounting holes and ground planes on both layers. The design
@@ -59,7 +55,7 @@ holds five sheets:
 | Main board | Pico 2 + DVI Sock (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
 | Power | USB-C power input (CC pull-downs, PTC fuse, TVS, bulk capacitor), a Schottky diode into each Pico's VSYS, low-noise LDO for the DAC |
 | Video and audio | Fused +5 V header for the DVI Sock; PCM5102A with its capacitors, RC output filter and line-out jack |
-| IO controller | Pico 2 W (socketed, SWD pads to the main Pico), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
+| IO controller | Pico 2 W (socketed, RUN driven by the main Pico), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
 | Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse and ESD |
 
 Every connection is made with net labels, so a net's name says where it goes
@@ -70,7 +66,7 @@ from KiCad's standard libraries, except the project's own:
 - **Footprints (`console.pretty`):**
   - the SNES sockets;
   - `RaspberryPi_Pico_DVI_Sock_Socketed`: the main Pico's socket pins plus the Sock's outline;
-  - `RaspberryPi_Pico_2_W_Socketed`: 40 socket pins, the three debug pads and the antenna area, taken from KiCad's `Module:RaspberryPi_Pico_W_SMD`;
+  - `RaspberryPi_Pico_2_W_Socketed`: 40 socket pins and the antenna area, taken from KiCad's `Module:RaspberryPi_Pico_W_SMD`;
   - `microSD_PushPush_TF-01A`: a generic push-push socket with card detect (Hroparts TF-01A, LCSC C91145), with pads from the LCSC/EasyEDA footprint.
 - **Symbol (`console.kicad_sym`):** `RaspberryPi_Pico_2_W_Socketed` is KiCad's Pico W symbol with pin 3 (GND) made passive like its other GND pins. With two Picos on one board, the stock symbol puts two power outputs on GND and fails the electrical rules check.
 
@@ -110,9 +106,7 @@ Still open:
   - Seen from the front, pins 1–4 sit at the flat end on the left.
   - The 15 mm from the pin row to the socket face is an estimate. Measure a real socket and adjust it before ordering boards.
   - The library also keeps the upright socket as `console:SNES_Controller_Socket_Vertical`.
-- Check against real parts before ordering:
-  - the Pico 2 W's debug pad positions;
-  - the TF-01A footprint and its card-detect polarity (firmware reads either).
+- Check the TF-01A footprint and its card-detect polarity (firmware reads either) against a real socket before ordering.
 - Order Pico 2 W boards with the RP2350 A4 stepping. On A2, erratum E9 defeats the USB host's 15 kΩ pull-downs.
 - Part choices (regulators, ESD arrays, fuses, connectors) are proposals to check for price and availability.
 - The child sheets are saved in the KiCad 9 file format; KiCad 10 upgrades them the first time they are saved.
