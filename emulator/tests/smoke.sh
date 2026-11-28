@@ -55,6 +55,9 @@ run() {   # name, then fcrun arguments
     echo "lua-audio $(shasum -a 256 "$OUT/lua.wav" | cut -d' ' -f1)"
     python3 tools/cartpack.py -o "$OUT/lua_error.cart" --title "Broken" --lua tests/lua_error.lua
     run lua-error "$OUT/lua_error.cart" --frames 10
+    # Lamplighter: its title, then the first room (Start held): tile layer, display list, palette
+    run lamp-title $BUILD/lamplighter.cart --frames 90
+    run lamp-play $BUILD/lamplighter.cart --frames 150 --pad1 8
 } > "$OUT/results.txt"
 
 if [ "$1" = "--update" ]; then

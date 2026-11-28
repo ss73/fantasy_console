@@ -48,6 +48,7 @@ or in the current folder).
 | Modem Terminal | AT commands and a TCP connection through the modem (try `ATDT host:port`) |
 | Monitor Break | `BRK` into the monitor with registers shown; `K_MONITOR` |
 | Lua Starfield | The Lua personality: helpers, sprites, sound |
+| Lamplighter | A complete game in Lua: a puzzle platformer in 30 rooms, where light makes glowglass solid and melts shadowstone, with crates, plates, gates, lamps and vines to wall-jump off. Layer 1 as a 16×16 tile layer set up with `poke`, a display-list sky gradient, palette lighting, sprites in two palette banks, music and effects; the rooms are an asset (`demos/lamplighter.levels`) read from VRAM |
 
 ## System menu, monitor and debugger
 
@@ -106,7 +107,11 @@ chunk. Play them with `K_MUSIC_PLAY`, `K_SFX_PLAY` and `K_PCM_PLAY`.
 `update()` and `draw()`; use `peek`/`poke` on the I/O page, or the helpers
 `cls`, `rect`, `line`, `tri`, `text`, `pal`, `spr`, `sprdef`, `btn`, `btnp`,
 `sound`, `quiet`, `vpeek`, `vpoke`, `vcopy`, `vload` and `frame`. See
-`demos/stars.lua` and the Lua section of `SPEC.md`.
+`demos/stars.lua` and the Lua section of `SPEC.md`. `demos/lamplighter.lua`
+goes further and drives the VDP directly for a tile layer and a display list.
+`tools/lampsolve.lua` proves each of its rooms can be finished, and can check
+that a wrong move makes a room impossible (it needs a standalone Lua 5.4; see
+its header).
 
 In `demos/`, a `NAME.s` or `NAME.lua` file becomes `build/NAME.cart`, with
 `NAME.label.png`, `NAME.mus`, `NAME.samples` and `NAME.assets` picked up when
@@ -121,7 +126,7 @@ present, and the title from a `; title:` (or `-- title:`) line.
 | `src/sdl/`, `src/headless/` | `fcemu` and `fcrun` |
 | `rom/` | Kernal and music driver, monitor, BASIC (`rom/basic`), `console.inc`, font, palette. The console's own 8×8 arcade font is drawn as ASCII art in `rom/font.txt`; `rom/gen_assets.py` rebuilds `font.bin` from it |
 | `demos/` | Example carts |
-| `tools/` | `cartpack.py`, `mus.py`, `pcm.py` |
+| `tools/` | `cartpack.py`, `mus.py`, `pcm.py`, `lampsolve.lua` |
 | `tests/` | Klaus Dormann's 65C02 tests, MXU checks, smoke tests |
 
 ## Not done yet
