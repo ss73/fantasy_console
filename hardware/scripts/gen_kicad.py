@@ -18,11 +18,13 @@ G = 2.54
 POWER = {'GND', '+5V', '+3V3', '+3V3_IO', '+3V3A'}
 POWER_LIB = {'GND': 'power:GND'}  # others use power:+5V / power:+3V3 with their value as net name
 DATE = '2026-11-27'
+DNP = set()          # references placed as 'do not populate'
 
 FP = {
     'R': 'Resistor_SMD:R_0603_1608Metric', 'C': 'Capacitor_SMD:C_0603_1608Metric',
     'C0805': 'Capacitor_SMD:C_0805_2012Metric', 'CP8': 'Capacitor_SMD:CP_Elec_8x10',
-    'CP10': 'Capacitor_SMD:CP_Elec_10x10.5', 'CP6': 'Capacitor_SMD:CP_Elec_6.3x7.7', 'F1206': 'Fuse:Fuse_1206_3216Metric',
+    'CP10': 'Capacitor_SMD:CP_Elec_10x10.5', 'CP6': 'Capacitor_SMD:CP_Elec_6.3x7.7', 'C1206': 'Capacitor_SMD:C_1206_3216Metric',
+    'CPT6': 'Capacitor_THT:CP_Radial_D6.3mm_P2.50mm', 'F1206': 'Fuse:Fuse_1206_3216Metric',
     'F1812': 'Fuse:Fuse_1812_4532Metric', 'SMA': 'Diode_SMD:D_SMA',
 }
 def check_fp(fp):
@@ -73,7 +75,7 @@ class Sheet:
         sid = self._id('sym', ref)
         inst = [S('symbol'), [S('lib_id'), lib_id], [S('at'), r2(x), r2(y), a], [S('unit'), 1],
                 [S('exclude_from_sim'), S('no')], [S('in_bom'), S('no') if ref.startswith('#') else S('yes')],
-                [S('on_board'), S('no') if ref.startswith('#') else S('yes')], [S('dnp'), S('no')],
+                [S('on_board'), S('no') if ref.startswith('#') else S('yes')], [S('dnp'), S('yes') if ref in DNP else S('no')],
                 [S('uuid'), sid]]
         if ref.startswith('#'): inst.insert(4, [S('fields_autoplaced'), S('yes')])
         vals = {'Reference': ref, 'Value': value}
@@ -148,14 +150,16 @@ class Sheet:
         else: self.labels.append((net, x, y + G, 0, 1, self._id('flag', net)))
 
     # two-terminal helpers: vertical (pin 1 up) or horizontal (pin 1 left)
-    def two(self, lib_id, prefix, value, fp, x, y, n1, n2, horiz=False):
+    def two(self, lib_id, prefix, value, fp, x, y, n1, n2, horiz=False, dnp=False):
         ref = nextref(prefix)
+        if dnp: DNP.add(ref)
         a = 90 if horiz else 0
         self.part(lib_id, ref, value, fp, x, y, {'1': n1, '2': n2}, a)
         return ref
     def R(self, x, y, v, n1, n2, horiz=False): return self.two('Device:R', 'R', v, FP['R'], x, y, n1, n2, horiz)
     def C(self, x, y, v, n1, n2, fp='C', horiz=False): return self.two('Device:C', 'C', v, FP[fp], x, y, n1, n2, horiz)
-    def CP(self, x, y, v, n1, n2, fp='CP8'): return self.two('Device:C_Polarized', 'C', v, FP[fp], x, y, n1, n2)
+    def CP(self, x, y, v, n1, n2, fp='CP8', dnp=False):
+        return self.two('Device:C_Polarized', 'C', v, FP[fp], x, y, n1, n2, dnp=dnp)
     def F(self, x, y, v, n1, n2, fp='F1206', horiz=True): return self.two('Device:Polyfuse', 'F', v, FP[fp], x, y, n1, n2, horiz)
 
 POWER_COUNT = [0, 0]
@@ -187,7 +191,7 @@ M.part('Device:NetTie_2', nextref('NT'), 'NetTie_2', 'NetTie:NetTie-2_SMD_Pad0.5
 M.text(165.1, 142.24, 'AGND joins GND at one point', 1.27)
 M.text(160.02, 165.1, 'GP2 drives the I/O controller\'s RUN pin (open-drain).\n'
        'GP20 card detect; GP3, GP21, GP22 free. GPIO 25 (status LED) is on the module.', 1.27)
-M.part('Switch:SW_Push', nextref('SW'), 'System button', 'Button_Switch_THT:SW_PUSH_6mm', 45.72, 185.42,
+M.part('Switch:SW_Push', nextref('SW'), 'System button', 'console:SW_TS-1187A', 45.72, 185.42,
        {'1': 'SYS_BTN', '2': 'GND'})
 M.text(30.48, 175.26, 'System button (internal pull-up on GP7)', 1.27)
 M.part('Connector_Generic:Conn_01x03', nextref('J'), 'Debug UART',
@@ -209,13 +213,14 @@ M.C(342.9, 152.4, '100n', '+3V3', 'GND')
 P = new_sheet('power', 'Power', 'power.kicad_sch', 'Power input and regulators', 3)
 P.text(20.32, 20.32, 'USB-C power input (5 V only: CC pull-downs, no PD), both Picos\' VSYS diodes and the DAC\'s LDO', 2)
 P.part('Connector:USB_C_Receptacle_PowerOnly_6P', nextref('J'), 'USB_C_Power',
-       'Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal', 50.8, 76.2,
+       'console:USB_C_Receptacle_TYPE-C-6P', 50.8, 76.2,
        {'A9': 'VBUS_IN', 'A5': 'CC1', 'B5': 'CC2', 'A12': 'GND', 'SH': 'GND'})
 P.R(88.9, 104.14, '5.1k', 'CC1', 'GND')
 P.R(101.6, 104.14, '5.1k', 'CC2', 'GND')
 P.F(91.44, 50.8, '1.5A hold', 'VBUS_IN', '+5V', fp='F1812')
 ref = nextref('D'); P.part('Device:D_TVS', ref, 'SMAJ5.0CA', FP['SMA'], 127.0, 76.2, {'1': '+5V', '2': 'GND'}, a=270)
-P.CP(142.24, 76.2, '470u', '+5V', 'GND', fp='CP10')
+P.C(142.24, 76.2, '22u', '+5V', 'GND', fp='C1206')
+P.text(132.08, 93.98, 'Input bulk: 3 x 22u ceramic (C3 and two more beside it); the TVS clamps hot-plug overshoot', 1.27)
 ref = nextref('D'); P.part('Device:D_Schottky', ref, 'SS34', FP['SMA'], 167.64, 50.8, {'1': 'VSYS', '2': '+5V'}, a=180)
 P.text(147.32, 63.5, 'To the Pico 2 VSYS; keeps its micro-USB (development) apart', 1.27)
 P.flag('+5V', 116.84, 40.64)
@@ -233,7 +238,7 @@ P.C(251.46, 167.64, '1u', '+3V3A', 'GND')
 A = new_sheet('av', 'Video and audio', 'video_audio.kicad_sch', 'PCM5102A audio; +5 V for the DVI Sock', 4)
 A.text(20.32, 20.32, 'Video: the Pico DVI Sock on the Pico carries the HDMI socket and its 270 ohm resistors (GP12-19)', 2)
 A.text(20.32, 27.94, 'The carrier only offers current-limited +5 V for the Sock\'s optional +5V header (HDMI pin 18, some displays need it).', 1.27)
-A.F(76.2, 50.8, '50mA hold', '+5V', 'HDMI_5V', fp='F1206')
+A.F(76.2, 50.8, '500mA hold', '+5V', 'HDMI_5V', fp='F1206')
 A.part('Connector_Generic:Conn_01x02', nextref('J'), 'HDMI +5V', 'Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical',
        119.38, 50.8, {'1': 'HDMI_5V', '2': 'GND'})
 A.flag('HDMI_5V', 96.52, 40.64)
@@ -257,8 +262,9 @@ A.C(223.52, 190.5, '2.2n', 'AUDIO_L', 'GND')
 A.C(236.22, 210.82, '2.2n', 'AUDIO_R', 'GND')
 A.text(195.58, 170.18, 'Output RC filter', 1.27)
 A.part('Connector_Audio:AudioJack3', nextref('J'), 'Line out',
-       'Connector_Audio:Jack_3.5mm_CUI_SJ1-3513N_Horizontal', 279.4, 193.04,
+       'console:Jack_3.5mm_PJ-313D_Horizontal', 279.4, 193.04,
        {'T': 'AUDIO_L', 'R': 'AUDIO_R', 'S': 'GND'}, a=180)
+A.text(254.0, 218.44, 'PJ-313D SMD jack (LCSC C668608)', 1.27)
 
 # ================================================================ I/O controller
 I = new_sheet('io', 'IO controller', 'io_controller.kicad_sch', 'Pico 2 W in sockets, USB host resistors, debug UART', 5)
@@ -311,11 +317,26 @@ D.text(30.48, 124.46, 'SNES sockets (5 V): 1 +5V, 2 CLOCK, 3 LATCH, 4 DATA, 7 GN
 D.text(220.98, 124.46, 'USB-A host port (keyboard, mouse, USB pads or a hub)', 1.5)
 D.F(246.38, 147.32, '500mA hold', '+5V', 'USB_VBUS')
 D.flag('USB_VBUS', 287.02, 137.16)
-D.CP(271.78, 172.72, '100u', 'USB_VBUS', 'GND', fp='CP6')
-D.part('Power_Protection:USBLC6-2SC6', nextref('U'), 'USBLC6-2SC6', None, 254.0, 205.74,
+D.C(271.78, 172.72, '22u', 'USB_VBUS', 'GND', fp='C1206')
+D.text(259.08, 160.02, 'USB-A VBUS: 3 x 22u (C15 and two more below)', 1.27)
+D.part('Power_Protection:SRV05-4', nextref('U'), 'SRV05-4', None, 254.0, 205.74,
        {'1': 'USB_DP', '6': 'USB_DP', '3': 'USB_DM', '4': 'USB_DM', '5': '+5V', '2': 'GND'})
+D.text(231.14, 223.52, 'Same ESD array as the pad ports; two channels on each USB line', 1.27)
 D.part('Connector:USB_A', nextref('J'), 'USB_A', 'Connector_USB:USB_A_Molex_67643_Horizontal', 325.12, 177.8,
        {'1': 'USB_VBUS', '2': 'USB_DM', '3': 'USB_DP', '4': 'GND', 'Shield': 'GND'}, a=0)
+
+# Extra bulk capacitors, created last so every earlier reference stays as it was (the board layout uses them):
+# the USB-C input and the USB-A VBUS each have three 22 uF 1206 ceramics instead of one electrolytic.
+for k in range(2):
+    P.C(154.94 + k * 12.7, 76.2, '22u', '+5V', 'GND', fp='C1206')
+for k in range(2):
+    D.C(284.48 + k * 12.7, 172.72, '22u', 'USB_VBUS', 'GND', fp='C1206')
+# Optional through-hole electrolytics (not assembled): fit one by hand if plugging in a live charger rings the
+# ceramic-only input, or if a device misbehaves when plugged into USB-A. Its internal resistance damps the ringing.
+P.CP(180.34, 76.2, '100-470u opt', '+5V', 'GND', fp='CPT6', dnp=True)
+P.text(172.72, 93.98, 'Optional, not assembled: 6.3 mm radial electrolytic, 10 V or more', 1.27)
+D.CP(309.88, 172.72, '100-470u opt', 'USB_VBUS', 'GND', fp='CPT6', dnp=True)
+D.text(302.26, 190.5, 'Optional, not assembled: 6.3 mm radial electrolytic, 10 V or more', 1.27)
 
 # ======================================================================= output
 def label_items(sheet, global_nets):

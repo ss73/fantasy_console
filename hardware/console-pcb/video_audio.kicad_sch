@@ -1729,7 +1729,7 @@
 				)
 			)
 		)
-		(property "Value" "50mA hold"
+		(property "Value" "500mA hold"
 			(at 76.2 48.26 90)
 			(effects
 				(font
@@ -4988,7 +4988,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Connector_Audio:Jack_3.5mm_CUI_SJ1-3513N_Horizontal"
+		(property "Footprint" "console:Jack_3.5mm_PJ-313D_Horizontal"
 			(at 279.4 193.04 0)
 			(effects
 				(font
@@ -5083,6 +5083,17 @@
 			(type default)
 		)
 		(uuid "85443bb4-5a48-5d36-a269-34abf3496c12")
+	)
+	(text "PJ-313D SMD jack (LCSC C668608)"
+		(exclude_from_sim no)
+		(at 254 218.44 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "cacb6a73-b5ee-5811-9a3b-ad754f79e709")
 	)
 	(global_label "+5V"
 		(shape bidirectional)

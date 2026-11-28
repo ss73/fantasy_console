@@ -3,6 +3,7 @@
 #
 #   scripts/build.sh            footprints, symbol library, schematic (+ ERC), wiring diagram
 #   scripts/build.sh board      also places, autoroutes and checks the PCB, then renders it
+#   scripts/build.sh fab        only writes the order package for the current board to hardware/fab/
 #
 # Needs KiCad 10 (KICAD_APP, default ~/Applications/KiCad/KiCad.app) and, for "board", Java 17+ and
 # Freerouting 1.9 (FREEROUTING, path to freerouting-1.9.0.jar). Work files go to hardware/build/.
@@ -18,12 +19,18 @@ KPY="$KICAD_APP/Contents/Frameworks/Python.framework/Versions/Current/bin/python
 export KICAD_SHARE="${KICAD_SHARE:-$KICAD_APP/Contents/SharedSupport}"
 mkdir -p "$BUILD"
 
+if [ "${1:-}" = "fab" ]; then
+    echo "== order package"
+    python3 "$HERE/fab.py" "$KC" "$PRJ" "$HERE/../fab"
+    exit 0
+fi
+
 echo "== footprints and symbols"
 for s in fp_snes_vertical fp_snes_right_angle fp_pico_dvi_sock fp_pico_2_w fp_microsd_tf01a; do
     python3 "$HERE/$s.py" "$PRJ/console.pretty"
 done
 python3 "$HERE/gen_symlib.py" "$PRJ/console.kicad_sym"
-python3 "$HERE/model_jack_sj1_3513n.py" "$PRJ/console.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.wrl"
+python3 "$HERE/fp_smd_parts.py" "$PRJ/console.pretty"
 python3 "$HERE/model_snes_socket.py" "$PRJ/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
 
 echo "== schematic"

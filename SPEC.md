@@ -64,7 +64,7 @@ The target is the Pico 2 (RP2350), not the original Pico (RP2040): its HSTX peri
 
 **Power.** The console has its own USB-C power socket; the Pico 2's micro-USB port is used only for development, so reflashing or swapping a debug cable never restarts the console.
 
-- **Input.** A USB-C socket with 5.1 kΩ pull-downs on CC1 and CC2, which makes any USB-C charger supply 5 V without a negotiation chip, followed by a polyfuse, a TVS diode, a 470 µF bulk capacitor for the radio's transmit current spikes, and an optional power switch and LED.
+- **Input.** A USB-C socket with 5.1 kΩ pull-downs on CC1 and CC2, which makes any USB-C charger supply 5 V without a negotiation chip, followed by a polyfuse, a TVS diode, three 22 µF ceramic bulk capacitors for the radio's transmit current spikes (the TVS also clamps the overshoot a ceramic-only input can ring up to when a charger is plugged in), and an optional power switch and LED.
 - **Distribution.** The 5 V rail feeds each Pico's VSYS through its own Schottky diode, the USB-A socket through its 500 mA polyfuse, and the SNES pads.
 - **Budget.** Worst case about 1 A in short peaks: Wi-Fi transmit bursts on the I/O controller plus up to 500 mA for a device on the USB-A port. The charger must offer at least 1.5 A; 3 A is recommended and is what most phone chargers advertise.
 - **Why not a Pico's own port.** Its micro-USB connector and on-board diode are sized for that Pico alone, not for the whole console and a USB device as well.
@@ -597,7 +597,7 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 | 1 | Momentary push button | System button, to Pico 2 GPIO 7 |
 | 2 | Schottky diode | On each Pico's VSYS input |
 | 1 | Debugprobe (or a second Pico running it) | SWD flashing and debugging |
-| 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 470 µF capacitor (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
+| 1 | USB-C power socket with 5.1 kΩ CC pull-downs, polyfuse, TVS diode, 3 × 22 µF ceramic capacitors (optional switch and LED) | Any USB-C charger offering at least 1.5 A (3 A recommended); powers both boards, the pads and the USB-A port |
 | — | Breadboard, jumper wires |  |
 
 ### PCB version
@@ -613,7 +613,7 @@ The PCB replaces the breakout modules with discrete parts on one board. The Pico
 | Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
 | DAC | PCM5102A module | PCM5102A chip with its charge-pump and LDO capacitors, decoupling, an RC output filter and a 3.5 mm jack; FMT, FLT, DEMP and SCK tied low, XSMT high |
 | microSD | SPI breakout | Generic push-push socket with card detect (TF-01A type, LCSC C91145) on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to GPIO 20 |
-| Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 50 mA PTC fuse for the Sock's optional HDMI 5 V header |
+| Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 500 mA PTC fuse for the Sock's optional HDMI 5 V header |
 | Protection | Polyfuses and one TVS diode | Also ESD diode arrays on USB-A and both SNES ports, and a TVS on the USB-C input |
 
 **Power.** The DAC gets a small low-noise 3.3 V LDO of its own from the 5 V rail, because both Picos' 3.3 V rails come from switching regulators and the Pico 2 W's also carries the radio's current spikes. The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.

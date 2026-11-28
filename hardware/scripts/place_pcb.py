@@ -86,11 +86,12 @@ at_edge('J7', (0, 1), 15.0, 'left', 54); at_edge('J8', (0, 1), 15.0, 'left', 9.5
 put('U6', 20, 38, 180); row(['R26', 'R27', 'R28'], 19, 24, 0, vertical=True)
 put('U5', 21, 61, 180); row(['R23', 'R24', 'R25'], 19.5, 53, 0, vertical=True)
 # rear edge, left of the Pico: USB-C power and its parts, +5 V for the Sock
-at_edge('J3', (0, 1), 2.8, 'rear', 33)
+at_edge('J3', (0, 1), 4.63, 'rear', 33)
 put('R7', 33, 9.5); put('R8', 36, 9.5)
 put('F1', 22.5, 15, 270); put('D1', 27, 15, 90); put('D2', 31.5, 15, 90)
 put('J4', 37.5, 14, 0); put('F2', 37.5, 21, 90)
-put('C3', 28, 29)
+row(['C3', 'C16', 'C17'], 25, 29, 90)                # input bulk: three 22 uF 1206
+put('C20', 28.5, 36.5, 0)                           # optional electrolytic for the input (not assembled)
 put('NT1', PX - 21.5, 44.7)
 # under the main Pico: DAC and its filter, beside the I2S pins
 put('U3', PX - 9, 42, 0)
@@ -108,17 +109,18 @@ put('D3', QL + 6, 56, 0)
 put('J6', W - 2, 56, 270)
 row(['R13', 'R14'], 66, 66, 90, gap=1.2); put('U7', 71.5, 70); put('F3', 78, 70, 0)
 # front edge, left to right: line out, microSD, debug header, system button, USB-A
-at_edge('J5', (-1, 0), 1.8, 'front', 24)
+at_edge('J5', (0, -1), 5.16, 'front', 24)         # line out (PJ-313D): body face on the edge
 at_edge('J2', (0, 1), 9.58, 'front', 40.5)
 row(['R6', 'R4', 'R3', 'R2', 'R1', 'R5', 'C1', 'C2'], 33, 66.2, 90)
 put('J1', PX - 6.5, 69, 90)
-put('SW1', 53.5, 84)
+put('SW1', 56.75, 85)
 at_edge('J9', (0, 1), 12.7, 'front', 68)
-put('C15', 85, 78)
+row(['C15', 'C18', 'C19'], 81.5, 77, 90)            # USB-A VBUS bulk: three 22 uF 1206
+put('C21', 85, 67, 0)                               # optional electrolytic for USB-A VBUS (not assembled)
 
 # small passives: reference on the fab layer only (silkscreen stays readable)
 for ref, f in fps.items():
-    if ref[0] in 'RC' and ref not in ('C3', 'C15') or ref.startswith('NT'):
+    if ref[0] in 'RC' and ref not in ('C3', 'C15', 'C16', 'C17', 'C18', 'C19', 'C20', 'C21') or ref.startswith('NT'):
         f.Reference().SetVisible(False)
 
 # ---- outline, mounting holes, ground planes
@@ -128,7 +130,7 @@ def edge(x1, y1, x2, y2):
     s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(0.1)); board.Add(s)
 for a, b, c, d in [(0, 0, W, 0), (W, 0, W, H), (W, H, 0, H), (0, H, 0, 0)]:
     edge(a, b, c, d)
-for i, (x, y) in enumerate([(21, 4), (36, 60), (W - 3.8, 67), (W - 3.8, H - 3.8)]):
+for i, (x, y) in enumerate([(21, 4), (36, 60), ((PX + QL) / 2, 32), (W - 3.8, H - 3.8)]):
     h = pcbnew.FootprintLoad(f'{FPDIR}/MountingHole.pretty', 'MountingHole_3.2mm_M3')
     h.SetReference(f'H{i+1}'); h.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y))); board.Add(h)
 

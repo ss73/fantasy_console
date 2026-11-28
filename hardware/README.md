@@ -42,7 +42,7 @@ stitching vias tie the top and bottom ground planes together.
   the Sock as courtyard, so other low parts can go under them too.
 - **Support parts:** next to the chips they serve.
 
-There are four M3 mounting holes and ground planes on both layers. The design
+There are four M3 mounting holes (one between the two Picos) and ground planes on both layers. The design
 rules use 0.25 mm signal tracks and 0.8 mm power tracks.
 
 ## The PCB schematic
@@ -53,10 +53,10 @@ holds five sheets:
 | Sheet | Contents |
 | --- | --- |
 | Main board | Pico 2 + DVI Sock (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
-| Power | USB-C power input (CC pull-downs, PTC fuse, TVS, bulk capacitor), a Schottky diode into each Pico's VSYS, low-noise LDO for the DAC |
+| Power | USB-C power input (CC pull-downs, PTC fuse, TVS, 3 × 22 µF ceramic bulk capacitors, room for an optional electrolytic), a Schottky diode into each Pico's VSYS, low-noise LDO for the DAC |
 | Video and audio | Fused +5 V header for the DVI Sock; PCM5102A with its capacitors, RC output filter and line-out jack |
 | IO controller | Pico 2 W (socketed, RUN driven by the main Pico), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
-| Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse and ESD |
+| Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse, 3 × 22 µF (room for an optional electrolytic) and ESD |
 
 Every connection is made with net labels, so a net's name says where it goes
 (for example `LINK_TX` joins the main Pico's GP4 and the I/O Pico's GP5). The
@@ -67,8 +67,13 @@ from KiCad's standard libraries, except the project's own:
   - the SNES sockets;
   - `RaspberryPi_Pico_DVI_Sock_Socketed`: the main Pico's socket pins plus the Sock's outline;
   - `RaspberryPi_Pico_2_W_Socketed`: 40 socket pins and the antenna area, taken from KiCad's `Module:RaspberryPi_Pico_W_SMD`;
-  - `microSD_PushPush_TF-01A`: a generic push-push socket with card detect (Hroparts TF-01A, LCSC C91145), with pads from the LCSC/EasyEDA footprint.
-- **3D models (`console.3dshapes`):** the TF-01A socket (the LCSC/EasyEDA STEP model, gzipped) and simple models of the SJ1-3513N line-out jack (drawn from its datasheet) and the right-angle SNES sockets (modelled on the usual console port; housing depth estimated). The Picos have no model on purpose, so the renders show the parts underneath them.
+  - `microSD_PushPush_TF-01A`: a generic push-push socket with card detect (Hroparts TF-01A, LCSC C91145), with pads from the LCSC/EasyEDA footprint;
+  - `Jack_3.5mm_PJ-313D_Horizontal`: the SMD line-out jack (PJ-313D, LCSC C668608), pin names matching KiCad's `AudioJack3` symbol;
+  - `USB_C_Receptacle_TYPE-C-6P`: the SMD power-only USB-C socket (TYPE-C 6P, LCSC C456012), with plated shell tabs;
+  - `SW_TS-1187A`: the 5.1 mm SMD system button (XKB TS-1187A-B-A-B, LCSC C318884).
+
+  The last three come from `fp_smd_parts.py`, with pads from the LCSC/EasyEDA footprints checked against the datasheets.
+- **3D models (`console.3dshapes`):** the TF-01A socket, the jack, the USB-C socket, the button and the 1812 input fuse (KiCad names a model for that footprint but doesn't ship it) (the LCSC/EasyEDA STEP models, gzipped, with their offsets corrected in the footprints) and a simple model of the right-angle SNES socket (modelled on the usual console port; housing depth estimated). The Picos have no model on purpose, so the renders show the parts underneath them.
 - **Symbol (`console.kicad_sym`):** `RaspberryPi_Pico_2_W_Socketed` is KiCad's Pico W symbol with pin 3 (GND) made passive like its other GND pins. With two Picos on one board, the stock symbol puts two power outputs on GND and fails the electrical rules check.
 
 ## Regenerating
@@ -98,11 +103,45 @@ varies between runs: if the report shows unconnected items or errors, run
 | `place_pcb.py` | Board outline, part placement, mounting holes, ground planes and the antenna keep-out (KiCad's Python) |
 | `route_pcb.py` | Design rules, ground fanout and Freerouting export (`rules`); import, stitching vias and island fixes (`finish`) |
 | `gndgroups.py` | Reports ground copper not joined to the main plane |
-| `model_jack_sj1_3513n.py` | A simple 3D model of the line-out jack from its datasheet (KiCad names one it doesn't ship) |
 | `model_snes_socket.py` | A simple 3D model of the right-angle SNES socket |
 | `vrml.py` | Shared: writes the simple models as VRML that KiCad renders |
 | `refresh_models.py` | Updates the board's 3D models from the footprints, without moving or rerouting anything |
 | `gen_wiring_svg.py` | `../schematic.svg`, the breadboard wiring diagram |
+| `fab.py` | The order package in `fab/` (run as `build.sh fab`) |
+
+## Ordering boards
+
+`fab/` holds an order package for JLCPCB (other fabs take the same files),
+regenerated from the current board with `hardware/scripts/build.sh fab`:
+
+| File | Use |
+| --- | --- |
+| `console-gerbers.zip` | Gerbers and drill file: upload it for the bare board (2 layers, 1.6 mm, standard 0.25 mm tracks, 0.2 mm clearance, 0.3 mm vias) |
+| `console-bom.csv` | Assembly BOM with LCSC part numbers |
+| `console-cpl.csv` | Assembly placement file |
+
+The assembler places every surface-mount part (including the line-out jack,
+the USB-C socket and the system button) plus the through-hole USB-A socket.
+Eight BOM lines are JLC extended parts, each with a small setup fee: the two
+PTC fuses, LP5907, PCM5102A, the microSD socket, the jack and both USB sockets.
+The rest are basic or preferred parts, with no fee. These are soldered by hand:
+the two SNES sockets, the Picos' female headers (2 × 1×15 for the Pico 2 with
+the DVI Sock, 2 × 1×20 for the Pico 2 W) and the three pin headers (J1, J4,
+J6).
+
+C20 (input) and C21 (USB-A) are optional 6.3 mm radial electrolytics, 2.5 mm
+lead spacing, 100–470 µF at 10 V or more. They are marked do-not-populate and
+left out of the order. Both 5 V rails rely on ceramics alone. Fit C20 if
+plugging in a live charger rings the input above about 6 V (the LP5907's limit)
+on a scope. Fit C21 if a USB device resets when plugged in. The LCSC numbers are in `jlc_parts.csv`, chosen on 2026-11-28 from JLC's
+catalogue, preferring basic parts and genuine TI and ST chips; stock changes,
+so check it when ordering. Check the rotations and the through-hole parts'
+positions in JLC's placement preview before confirming: `fab.py` applies the
+usual KiCad-to-JLC rotation corrections, but they are worth a look.
+
+Not on this board: the Pico 2, the Pico 2 W (RP2350 A4 or later) and the
+[Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock), a separate small
+board you can have made from its own published files.
 
 Still open:
 

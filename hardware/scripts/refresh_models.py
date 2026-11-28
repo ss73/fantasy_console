@@ -8,8 +8,9 @@ import pcbnew
 
 # KiCad's own footprints whose 3D model KiCad doesn't ship: footprint name -> (model path, offset mm)
 OVERRIDES = {
-    'Jack_3.5mm_CUI_SJ1-3513N_Horizontal':
-        ('${KIPRJMOD}/console.3dshapes/Jack_3.5mm_CUI_SJ1-3513N_Horizontal.wrl', (0, 0, 0)),
+    # KiCad names this model but doesn't ship it; this is the LCSC/EasyEDA model of the fitted part (C142805),
+    # centred like the footprint
+    'Fuse_1812_4532Metric': ('${KIPRJMOD}/console.3dshapes/Fuse_1812_4532Metric.stpz', (0, 0, 0)),
 }
 
 board_path, pretty = sys.argv[1:3]
