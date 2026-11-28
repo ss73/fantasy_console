@@ -1,0 +1,60 @@
+# stackfall.mus - music and sound effects for Stackfall (tools/mus.py format).
+# An original 16-bar loop in E dorian: Em D C D / Em D C B, then a higher
+# answer. Three voices; voice 3 is left free for the sound effects.
+
+instrument lead  wave=pulse width=4 attack=0 decay=6 sustain=8 release=4 volume=34
+instrument bass  wave=triangle attack=0 decay=5 sustain=9 release=2 volume=46
+instrument arp   wave=saw attack=0 decay=3 sustain=0 release=2 volume=16
+instrument tick  wave=pulse width=2 attack=0 decay=1 sustain=0 release=1 volume=24
+instrument blip  wave=pulse width=6 attack=0 decay=2 sustain=0 release=2 volume=36
+instrument thud  wave=noise attack=0 decay=3 sustain=0 release=2 volume=44
+instrument chime wave=triangle attack=0 decay=4 sustain=0 release=4 volume=54
+instrument sad   wave=saw attack=0 decay=6 sustain=4 release=6 volume=40
+
+song theme speed=4
+  1: @lead o5 l8 $
+  1:   e4 g a b4 a g        f+4 a g f+4 d4       e4 g e c4 e g        a4. g f+2
+  1:   e4 b a g4 f+ e       d4 f+ a >d4< c+ d    c4 e g b4 a g        f+4. e d+2
+  1:   >e4< b >e< g4 e g    f+4 d f+ a4 g f+     e4 c e g4 a b        a2 b2
+  1:   >c4< b a g4 a b      >d4< a f+ d4 e f+    g4 f+ e d+4 f+ a     b2. r4
+  2: @bass o2 l8 $
+  2:   e e >e< e e e >e< e   d d >d< d d d >d< d   c c >c< c c c >c< c   d d >d< d d d >d< d
+  2:   e e >e< e e e >e< e   d d >d< d d d >d< d   c c >c< c c c >c< c   <b b >b< b b b >b< b>
+  2:   e e >e< e e e >e< e   d d >d< d d d >d< d   c c >c< c c c >c< c   d d >d< d d d >d< d
+  2:   <a a >a< a a a >a< a> d d >d< d d d >d< d   c c >c< c c c >c< c   <b b >b< b b b >b< b>
+  3: @arp o4 l16 $
+  3:   e g b g e g b g e g b g e g b g      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   c e g e c e g e c e g e c e g e      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   e g b g e g b g e g b g e g b g      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   c e g e c e g e c e g e c e g e      d+ f+ b f+ d+ f+ b f+ d+ f+ b f+ d+ f+ b f+
+  3:   e g b g e g b g e g b g e g b g      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   c e g e c e g e c e g e c e g e      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   c e a e c e a e c e a e c e a e      d f+ a f+ d f+ a f+ d f+ a f+ d f+ a f+
+  3:   c e g e c e g e c e g e c e g e      d+ f+ b f+ d+ f+ b f+ d+ f+ b f+ d+ f+ b f+
+
+sfx move speed=1
+  1: @tick o6 l32 c
+
+sfx rotate speed=1
+  1: @blip o6 l32 e g
+
+sfx hold speed=1
+  1: @blip o5 l32 a >d f
+
+sfx lock speed=1
+  1: @thud o3 l32 c
+
+sfx drop speed=1
+  1: @thud o4 l32 g c <g
+
+sfx clear speed=2
+  1: @chime o5 l32 c e g >c
+
+sfx four speed=2
+  1: @chime o5 l32 c e g >c e g >c8
+
+sfx level speed=3
+  1: @chime o5 l16 g >c e g
+
+sfx over speed=6
+  1: @sad o4 l8 g f e d c2

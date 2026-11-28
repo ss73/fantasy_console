@@ -57,6 +57,9 @@ run() {   # name, then fcrun arguments
     run lua-error "$OUT/lua_error.cart" --frames 10
     # Lamplighter: its title, then the first room (Start held): tile layer, display list, palette
     run lamp-title $BUILD/lamplighter.cart --frames 90
+    # Stackfall: its title, then a game with Start and Down held until it is over
+    run fall-title $BUILD/stackfall.cart --frames 60
+    run fall-over $BUILD/stackfall.cart --frames 700 --pad1 28
     run lamp-play $BUILD/lamplighter.cart --frames 150 --pad1 8
 } > "$OUT/results.txt"
 

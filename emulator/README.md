@@ -47,6 +47,7 @@ or in the current folder).
 | Kernal Tune | The music driver: 4 synth channels and PCM drums from the cart's `MUS`/`PCM` chunks |
 | Modem Terminal | AT commands and a TCP connection through the modem (try `ATDT host:port`) |
 | Monitor Break | `BRK` into the monitor with registers shown; `K_MONITOR` |
+| Stackfall | A complete falling-block game in 6502 assembly: an 8 bpp bitmap well drawn with pixel-mode blitter copies from a block sheet (only changed cells), a display-list sky that changes with the level, the kernal text layer for the panels, the music driver for an original tune and effects, decimal-mode scoring |
 | Lua Starfield | The Lua personality: helpers, sprites, sound |
 | Lamplighter | A complete game in Lua: a puzzle platformer in 30 rooms, where light makes glowglass solid and melts shadowstone, with crates, plates, gates, lamps and vines to wall-jump off. Layer 1 as a 16×16 tile layer set up with `poke`, a display-list sky gradient, palette lighting, sprites in two palette banks, music and effects; the rooms are an asset (`demos/lamplighter.levels`) read from VRAM |
 
