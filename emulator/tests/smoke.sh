@@ -66,6 +66,10 @@ run() {   # name, then fcrun arguments
     run town-title $BUILD/borough.cart --frames 120
     run town-play $BUILD/borough.cart --frames 900 \
         --pads "8*2,0*10,100*1,180*40,0*5,800*1,0*2,10*1,0*2,140*36,0*3,2*1"
+    # Ramparts: the title, then a game: an archer, a cannon and the first waves
+    run keep-title $BUILD/ramparts.cart --frames 120
+    run keep-play $BUILD/ramparts.cart --frames 1500 \
+        --pads "8*1,0*10,10*1,0*3,100*1,0*3,80*1,0*3,800*1,0*3,100*1,0*3,2*1,0*600,200*1,0*3,2*1"
 } > "$OUT/results.txt"
 
 if [ "$1" = "--update" ]; then
