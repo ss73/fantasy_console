@@ -9,6 +9,8 @@
  *     --type TEXT     type TEXT on the keyboard (from frame 10, '\n' = Enter,
  *                     '~' = wait one second)
  *     --pad1 HEX      hold these pad 1 buttons (serial order, bit 0 = B)
+ *     --pads LIST     play pad 1 from a list of HEX*FRAMES steps, comma separated
+ *                     (e.g. 8*2,0*30,100*1); after the list, --pad1 holds
  *     --kernal FILE   use this kernal ROM instead of the built-in one
  *     --quiet         do not echo DEBUG_OUT
  *     --no-basic      leave ROM bank 2 empty (the kernal shows its banner)
@@ -94,6 +96,7 @@ int main(int argc, char **argv)
     int frames = 120;
     const char *png = NULL, *wav = NULL, *type = NULL, *kernal = NULL, *program = NULL;
     uint16_t pad1 = 0;
+    const char *pads = NULL;
     bool quiet = false, realtime = false;
     const char *dump = NULL;
     int pick = -1, menu_at = -1, dbg_page = 0, nbreaks = 0;
@@ -108,6 +111,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(a, "--type") && i + 1 < argc) type = unescape(argv[++i]);
         else if (!strcmp(a, "--pad1") && i + 1 < argc) pad1 = (uint16_t)strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(a, "--pads") && i + 1 < argc) pads = argv[++i];
         else if (!strcmp(a, "--kernal") && i + 1 < argc) kernal = argv[++i];
         else if (!strcmp(a, "--quiet")) quiet = true;
         else if (!strcmp(a, "--no-basic")) no_basic = true;
@@ -163,8 +167,17 @@ int main(int argc, char **argv)
     uint32_t audio_n = 0, audio_cap = 0;
     size_t typed = 0;
     int shift_down = 0, pause = 0, phase = 0;
+    int pads_left = 0;
+    uint16_t pads_now = 0;
     for (int f = 0; f < frames; f++) {
-        machine_set_pad(m, 0, pad1);
+        if (pads && pads_left == 0 && *pads) {  /* next step of --pads */
+            char *end;
+            pads_now = (uint16_t)strtoul(pads, &end, 16);
+            pads_left = *end == '*' ? (int)strtol(end + 1, &end, 10) : 1;
+            pads = *end == ',' ? end + 1 : end;
+        }
+        if (pads_left > 0) { machine_set_pad(m, 0, pads_now); pads_left--; }
+        else machine_set_pad(m, 0, pad1);
         if (pause) {
             pause--;
         } else if (type && f >= 10 && type[typed] == '~') {

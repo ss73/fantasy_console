@@ -50,6 +50,7 @@ or in the current folder).
 | Stackfall | A complete falling-block game in 6502 assembly: an 8 bpp bitmap well drawn with pixel-mode blitter copies from a block sheet (only changed cells), a display-list sky that changes with the level, the kernal text layer for the panels, the music driver for an original tune and effects, decimal-mode scoring |
 | Lua Starfield | The Lua personality: helpers, sprites, sound |
 | Lamplighter | A complete game in Lua: a puzzle platformer in 30 rooms, where light makes glowglass solid and melts shadowstone, with crates, plates, gates, lamps and vines to wall-jump off. Layer 1 as a 16×16 tile layer set up with `poke`, a display-list sky gradient, palette lighting, sprites in two palette banks, music and effects; the rooms are an asset (`demos/lamplighter.levels`) read from VRAM |
+| Borough | A small town builder in Lua on a 40×40 isometric map, drawn with Kenney's CC0 isometric tiles: grow to 4,000 people by 1930 while fires break out and the budget stays tight. Layer 1 as an 8 bpp bitmap set up with `poke`, every tile and building a pixel-mode KEY blit from a 256-colour sheet in VRAM (made by `tools/townsheet.py`), cars blitted in depth order with only their patch redrawn, text through the VDP data port, 8 bpp sprites for the cursor, smoke and flames, a tune and effects |
 
 ## System menu, monitor and debugger
 
@@ -67,13 +68,15 @@ or in the current folder).
 
 ## Headless runner
 
-`fcrun` runs a fixed number of frames and can type, hold buttons, and save the
-result, which is how the smoke tests work:
+`fcrun` runs a fixed number of frames and can type, hold buttons (or play a
+list of them with `--pads HEX*FRAMES,...`), and save the result, which is how
+the smoke tests work:
 
 ```sh
 ./build/fcrun build/cube.cart --frames 60 --png cube.png
 ./build/fcrun --type "PRINT 2+2\n" --frames 120 --png basic.png
 ./build/fcrun build/bobs.cart --pad1 100 --wav zap.wav --dump 0010:20
+./build/fcrun build/borough.cart --pads "8*2,0*10,100*1,180*40" --frames 200 --png town.png
 ./build/fcrun build --pick 2 --frames 40 --png picked.png      # launcher, then entry 2
 ./build/fcrun build/bobs.cart --menu 50 --frames 60 --png menu.png
 ./build/fcrun build/bobs.cart --break C0B9 --frames 40 --debugger 1 cpu.png
@@ -112,7 +115,10 @@ chunk. Play them with `K_MUSIC_PLAY`, `K_SFX_PLAY` and `K_PCM_PLAY`.
 goes further and drives the VDP directly for a tile layer and a display list.
 `tools/lampsolve.lua` proves each of its rooms can be finished, and can check
 that a wrong move makes a room impossible (it needs a standalone Lua 5.4; see
-its header).
+its header). `demos/borough.lua` uses all 256 colours: `tools/townsheet.py`
+(it needs Pillow) scales Kenney's isometric roads, buildings and city tiles
+down, maps them onto one palette and writes `demos/borough.gfx`,
+`demos/borough.pal` and the atlas block in the source.
 
 In `demos/`, a `NAME.s` or `NAME.lua` file becomes `build/NAME.cart`, with
 `NAME.label.png`, `NAME.mus`, `NAME.samples` and `NAME.assets` picked up when
@@ -127,7 +133,7 @@ present, and the title from a `; title:` (or `-- title:`) line.
 | `src/sdl/`, `src/headless/` | `fcemu` and `fcrun` |
 | `rom/` | Kernal and music driver, monitor, BASIC (`rom/basic`), `console.inc`, font, palette. The console's own 8×8 arcade font is drawn as ASCII art in `rom/font.txt`; `rom/gen_assets.py` rebuilds `font.bin` from it |
 | `demos/` | Example carts |
-| `tools/` | `cartpack.py`, `mus.py`, `pcm.py`, `lampsolve.lua` |
+| `tools/` | `cartpack.py`, `mus.py`, `pcm.py`, `lampsolve.lua`, `townsheet.py` |
 | `tests/` | Klaus Dormann's 65C02 tests, MXU checks, smoke tests |
 
 ## Not done yet

@@ -1,0 +1,3 @@
+# the graphics: tools/townsheet.py makes both from the Kenney packs
+pal=borough.pal
+gfx=borough.gfx

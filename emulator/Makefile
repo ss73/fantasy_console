@@ -158,7 +158,7 @@ $(BUILD)/%.cart: $(BUILD)/%.bin tools/cartpack.py demos/%.s $$(wildcard demos/$$
 		$(if $(wildcard demos/$*.samples),--pcm $(BUILD)/$*.pcm.bin)
 
 # Lua carts: demos/NAME.lua (title from a "-- title:" line)
-$(BUILD)/%.cart: demos/%.lua tools/cartpack.py $$(wildcard demos/$$*.label.png) $$(wildcard demos/$$*.levels) | $(BUILD)
+$(BUILD)/%.cart: demos/%.lua tools/cartpack.py $$(wildcard demos/$$*.label.png) $$(wildcard demos/$$*.levels demos/$$*.gfx demos/$$*.pal) | $(BUILD)
 	$(PYTHON) tools/cartpack.py -o $@ --title "$(or $(shell sed -n 's/^-- title: //p' $<),$*)" --lua $< \
 		$(if $(wildcard demos/$*.assets),--assets-file demos/$*.assets) \
 		$(if $(wildcard demos/$*.label.png),--label demos/$*.label.png)

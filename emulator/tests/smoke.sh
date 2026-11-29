@@ -61,6 +61,11 @@ run() {   # name, then fcrun arguments
     run fall-title $BUILD/stackfall.cart --frames 60
     run fall-over $BUILD/stackfall.cart --frames 700 --pad1 28
     run lamp-play $BUILD/lamplighter.cart --frames 150 --pad1 8
+    # Borough: the title's grown demo town, then a game: a road over the
+    # river, a row of homes and a year at the fast speed (pads played as a list)
+    run town-title $BUILD/borough.cart --frames 120
+    run town-play $BUILD/borough.cart --frames 900 \
+        --pads "8*2,0*10,100*1,180*40,0*5,800*1,0*2,10*1,0*2,140*36,0*3,2*1"
 } > "$OUT/results.txt"
 
 if [ "$1" = "--update" ]; then
