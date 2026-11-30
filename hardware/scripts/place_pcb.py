@@ -77,37 +77,34 @@ def at_edge(ref, mouth, edge_off, side, along, across=0.0):
 # 90 x 90 mm: pad ports on the left edge, both Picos along the rear right, other ports at the front.
 # Low SMD parts sit under the plugged-in Picos, between their socket rows.
 QX = W - 1.0 - 1.61                             # I/O Pico (Pico 2 W) pin 1, rotated 180: antenna end on the rear edge
-put('U4', QX, 49.63, 180)
+put('U2', QX, 49.63, 180)
 QL = QX - 17.78                                 # its pins 21-40 column
 PX = 60.0                                       # main Pico 2 pins 1-15 (rotated 180: HDMI face on the rear edge)
 put('U1', PX, 62.5, 180)
 # left edge: SNES ports, port 1 toward the front
 at_edge('J7', (0, 1), 15.0, 'left', 54); at_edge('J8', (0, 1), 15.0, 'left', 9.5)
-put('U6', 20, 38, 180); row(['R26', 'R27', 'R28'], 19, 24, 0, vertical=True)
-put('U5', 21, 61, 180); row(['R23', 'R24', 'R25'], 19.5, 53, 0, vertical=True)
+put('U4', 20, 38, 180); row(['R30', 'R31', 'R32'], 19, 24, 0, vertical=True)
+put('U3', 21, 61, 180); row(['R27', 'R28', 'R29'], 19.5, 53, 0, vertical=True)
 # rear edge, left of the Pico: USB-C power and its parts, +5 V for the Sock
 at_edge('J3', (0, 1), 4.63, 'rear', 33)
 put('R7', 33, 9.5); put('R8', 36, 9.5)
 put('F1', 22.5, 15, 270); put('D1', 27, 15, 90); put('D2', 31.5, 15, 90)
 put('J4', 37.5, 14, 0); put('F2', 37.5, 21, 90)
-row(['C3', 'C16', 'C17'], 25, 29, 90)                # input bulk: three 22 uF 1206
-put('C20', 28.5, 36.5, 0)                           # optional electrolytic for the input (not assembled)
+row(['C3', 'C11', 'C12'], 25, 29, 90)                # input bulk: three 22 uF 1206
+put('C15', 28.5, 36.5, 0)                           # optional electrolytic for the input (not assembled)
 put('NT1', PX - 21.5, 44.7)
-# under the main Pico: DAC and its filter, beside the I2S pins
-put('U3', PX - 9, 42, 0)
-row(['R9', 'R10'], PX - 14, 29.5, 0, vertical=True); row(['C13', 'C14'], PX - 11, 29.5, 0, vertical=True)
-row(['C6', 'C7', 'C8'], PX - 3, 36, 0, vertical=True)
-row(['C9', 'C10', 'C11', 'C12'], PX - 14.5, 50, 90)
-put('U2', 37, 50); row(['C4', 'C5'], 32, 46, 0, vertical=True)
+# under the main Pico: the audio filters, beside GP26/GP27 (pins 31/32), in signal order
+row(['R9', 'C4', 'R10', 'C5', 'C6', 'R11'], PX - 15, 37, 90)     # left
+row(['R12', 'C7', 'R13', 'C8', 'C9', 'R14'], PX - 15, 42, 90)    # right
 # under the I/O Pico: USB series resistors by GP16/GP17, level shifters by GP10-GP13
-row(['R11', 'R12'], QL + 3.5, 11.5, 90, gap=1.2)
-row(['R15', 'R17', 'R19', 'R21'], QL + 3.5, 24.5, 90, gap=1.6)
+row(['R15', 'R16'], QL + 3.5, 11.5, 90, gap=1.2)
+row(['R19', 'R21', 'R23', 'R25'], QL + 3.5, 24.5, 90, gap=1.6)
 put('Q1', QL + 5, 29.5); put('Q2', QL + 11, 29.5); put('Q3', QL + 5, 35); put('Q4', QL + 11, 35)
-row(['R16', 'R18', 'R20', 'R22'], QL + 3.5, 40.5, 90, gap=1.6)
+row(['R20', 'R22', 'R24', 'R26'], QL + 3.5, 40.5, 90, gap=1.6)
 # in front of the I/O Pico: its VSYS diode, debug UART, USB protection and pull-downs
 put('D3', QL + 6, 56, 0)
 put('J6', W - 2, 56, 270)
-row(['R13', 'R14'], 66, 66, 90, gap=1.2); put('U7', 71.5, 70); put('F3', 78, 70, 0)
+row(['R17', 'R18'], 66, 66, 90, gap=1.2); put('U5', 71.5, 70); put('F3', 78, 70, 0)
 # front edge, left to right: line out, microSD, debug header, system button, USB-A
 at_edge('J5', (0, -1), 5.16, 'front', 24)         # line out (PJ-313D): body face on the edge
 at_edge('J2', (0, 1), 9.58, 'front', 40.5)
@@ -115,12 +112,12 @@ row(['R6', 'R4', 'R3', 'R2', 'R1', 'R5', 'C1', 'C2'], 33, 66.2, 90)
 put('J1', PX - 6.5, 69, 90)
 put('SW1', 56.75, 85)
 at_edge('J9', (0, 1), 12.7, 'front', 68)
-row(['C15', 'C18', 'C19'], 81.5, 77, 90)            # USB-A VBUS bulk: three 22 uF 1206
-put('C21', 85, 67, 0)                               # optional electrolytic for USB-A VBUS (not assembled)
+row(['C10', 'C13', 'C14'], 81.5, 77, 90)            # USB-A VBUS bulk: three 22 uF 1206
+put('C16', 85, 67, 0)                               # optional electrolytic for USB-A VBUS (not assembled)
 
 # small passives: reference on the fab layer only (silkscreen stays readable)
 for ref, f in fps.items():
-    if ref[0] in 'RC' and ref not in ('C3', 'C15', 'C16', 'C17', 'C18', 'C19', 'C20', 'C21') or ref.startswith('NT'):
+    if ref[0] in 'RC' and ref not in ('C3', 'C10', 'C11', 'C12', 'C13', 'C14', 'C15', 'C16') or ref.startswith('NT'):
         f.Reference().SetVisible(False)
 
 # ---- outline, mounting holes, ground planes

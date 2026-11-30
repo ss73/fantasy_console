@@ -123,6 +123,24 @@ def tvs_v(x, y1, y2, ref, val):  # cathode at top
     e(f'<polyline points="{x-11},{m-12} {x-8},{m-8} {x+8},{m-8} {x+11},{m-4}" fill="none" stroke="{C_LINE}" stroke-width="1.5"/>')
     text(x + 14, m - 2, ref, 10.5, 'start', C_NUM); text(x + 14, m + 11, val, 10.5, 'start', C_NAME)
 
+def resistor_h(x1, x2, y, ref, val):  # horizontal, texts above
+    m = (x1 + x2) / 2
+    wire((x1, y), (m - 18, y)); wire((m + 18, y), (x2, y))
+    e(f'<rect x="{m-18}" y="{y-6}" width="36" height="12" fill="none" stroke="{C_LINE}" stroke-width="1.5"/>')
+    text(m, y - 24, ref, 10.5, 'middle', C_NUM); text(m, y - 11, val, 10.5, 'middle', C_NAME)
+
+def cap_v(x, y1, y2, ref, val):
+    m = (y1 + y2) / 2
+    wire((x, y1), (x, m - 4)); wire((x, m + 4), (x, y2))
+    line(x - 10, m - 4, x + 10, m - 4, C_LINE, 1.8); line(x - 10, m + 4, x + 10, m + 4, C_LINE, 1.8)
+    text(x + 13, m - 2, ref, 10.5, 'start', C_NUM); text(x + 13, m + 11, val, 10.5, 'start', C_NAME)
+
+def cap_h(x1, x2, y, ref, val):
+    m = (x1 + x2) / 2
+    wire((x1, y), (m - 4, y)); wire((m + 4, y), (x2, y))
+    line(m - 4, y - 10, m - 4, y + 10, C_LINE, 1.8); line(m + 4, y - 10, m + 4, y + 10, C_LINE, 1.8)
+    text(m, y - 24, ref, 10.5, 'middle', C_NUM); text(m, y - 13, val, 10.5, 'middle', C_NAME)
+
 def cap_pol_v(x, y1, y2, ref, val):
     m = (y1 + y2) / 2
     wire((x, y1), (x, m - 4)); wire((x, m + 4), (x, y2))
@@ -201,14 +219,15 @@ pico_left = [
 pico_right = [
     (40, 'VBUS', ('nc',)), (39, 'VSYS', (L, 'VSYS')), (38, 'GND', ('gnd',)),
     (37, '3V3_EN', ('nc',)), (36, '3V3_OUT', ('pwr', '+3V3')), (35, 'ADC_VREF', ('nc',)),
-    (34, 'GP28', (L, 'I2S_LRCK')), (33, 'AGND', ('gnd',)), (32, 'GP27', (L, 'I2S_BCK')),
-    (31, 'GP26', (L, 'I2S_DIN')), (30, 'RUN', ('nc',)), (29, 'GP22', ('nc',)),
+    (34, 'GP28', ('nc',)), (33, 'AGND', ('gnd',)), (32, 'GP27', (L, 'AUDIO_PWM_R')),
+    (31, 'GP26', (L, 'AUDIO_PWM_L')), (30, 'RUN', ('nc',)), (29, 'GP22', ('nc',)),
     (28, 'GND', ('gnd',)), (27, 'GP21', ('nc',)), (26, 'GP20', ('nc',)),
     (25, 'GP19', (L, 'TMDS_D1−')), (24, 'GP18', (L, 'TMDS_D1+')), (23, 'GND', ('gnd',)),
     (22, 'GP17', (L, 'TMDS_D2−')), (21, 'GP16', (L, 'TMDS_D2+'))]
 symbol(820, 90, 200, 'U1', 'Raspberry Pi Pico 2', pico_left, pico_right, pitch=20, top=20, h=440,
        bottom=[('D1', 'SWCLK', (L, 'SWCLK'), 50), ('D2', 'GND', ('gnd',), 100), ('D3', 'SWDIO', (L, 'SWDIO'), 150)])
-note(700, 660, ['GP3 and GP20–22 free (GP20 is card detect on the PCB).', 'GP25 (status LED) is on the board.',
+note(700, 660, ['GP3, GP20–22 and GP28 free (GP20 is card detect on the PCB).', 'GP25 (status LED) is on the board; GP23 is driven high',
+                'for the regulator\'s low-ripple mode.',
                 'Pico Plus 2 drops in for optional PSRAM.'])
 
 # ------------------------------------------------- video, audio, storage
@@ -217,15 +236,26 @@ symbol(1430, 90, 150, 'J2', 'Pico DVI Sock (HDMI)', left=[
     ('', 'D0+', (L, 'TMDS_D0+')), ('', 'D0−', (L, 'TMDS_D0−')), ('', 'CK+', (L, 'TMDS_CK+')),
     ('', 'CK−', (L, 'TMDS_CK−')), ('', 'D2+', (L, 'TMDS_D2+')), ('', 'D2−', (L, 'TMDS_D2−')),
     ('', 'D1+', (L, 'TMDS_D1+')), ('', 'D1−', (L, 'TMDS_D1−')), ('', 'GND', ('gnd',))])
-symbol(1430, 330, 150, 'U3', 'PCM5102A DAC module', left=[
-    ('', 'VIN', ('pwr', '+5V')), ('', 'GND', ('gnd',)), ('', 'SCK', ('gnd',)),
-    ('', 'BCK', (L, 'I2S_BCK')), ('', 'DIN', (L, 'I2S_DIN')), ('', 'LCK', (L, 'I2S_LRCK'))],
-    sub='Line out: the module\'s 3.5 mm jack')
-symbol(1430, 545, 150, 'U4', 'microSD breakout (3.3 V)', left=[
+# PWM audio: two RC stages, a DC-blocking capacitor and a bleed resistor per channel, to the line-out jack
+symbol(1630, 355, 60, 'J9', 'Line out', left=[
+    ('T', 'L', ('wire',)), ('R', 'R', ('wire',)), ('S', 'GND', ('wire',))])
+wire((1600, 415), (1592, 415)); gnd(1592, 415)
+for k, (src, y) in enumerate([('AUDIO_PWM_L', 375), ('AUDIO_PWM_R', 465)]):
+    r = 7 + k * 3; c = 2 + k * 3
+    label(1300, y, src, 'L'); wire((1300, y), (1306, y))
+    resistor_h(1306, 1366, y, f'R{r}', '220 Ω')
+    dot(1380, y); wire((1366, y), (1380, y)); cap_v(1380, y, y + 46, f'C{c}', '47 nF'); gnd(1380, y + 46)
+    resistor_h(1380, 1446, y, f'R{r + 1}', '2.2 kΩ')
+    dot(1460, y); wire((1446, y), (1460, y)); cap_v(1460, y, y + 46, f'C{c + 1}', '4.7 nF'); gnd(1460, y + 46)
+    cap_h(1460, 1520, y, f'C{c + 2}', '10 µF')
+    dot(1534, y); wire((1520, y), (1534, y)); resistor(1534, y, y + 46, f'R{r + 2}', '10 kΩ'); gnd(1534, y + 46)
+wire((1534, 375), (1600, 375))
+wire((1534, 465), (1580, 465), (1580, 395), (1600, 395))
+symbol(1430, 575, 120, 'U4', 'microSD breakout (3.3 V)', left=[
     ('', '3V3', ('pwr', '+3V3')), ('', 'GND', ('gnd',)), ('', 'CS', (L, 'SD_CS')),
     ('', 'MOSI', (L, 'SD_MOSI')), ('', 'SCK', (L, 'SD_SCK')), ('', 'MISO', (L, 'SD_MISO'))])
 note(1240, 300, ['DVI Sock pinout (pico-examples);', 'order set in firmware. A bare', 'HDMI socket needs ~270 Ω in series.'])
-note(1240, 500, ['SCK low: DAC uses its', 'internal PLL.'])
+note(1240, 548, ['PWM from GP26/GP27,', 'about 15 kHz low-pass,', '1 V rms line out.', 'HDMI audio: no parts.'])
 
 # ------------------------------------------------------------ I/O controller
 section(40, 720, 'I/O controller')

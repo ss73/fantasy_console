@@ -295,8 +295,8 @@
 <line x1="1020" y1="230" x2="1050" y2="230" stroke="#840000" stroke-width="1.4"/>
 <text x="1015" y="234" font-size="10.5" text-anchor="end" fill="#006464" font-weight="normal">GP28</text>
 <text x="1035" y="227" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">34</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1050,230 1074,230"/>
-<text x="1077" y="227" font-size="11" text-anchor="start" fill="#000" font-weight="normal">I2S_LRCK</text>
+<line x1="1045" y1="225" x2="1055" y2="235" stroke="#0000c2" stroke-width="1.4"/>
+<line x1="1045" y1="235" x2="1055" y2="225" stroke="#0000c2" stroke-width="1.4"/>
 <line x1="1020" y1="250" x2="1050" y2="250" stroke="#840000" stroke-width="1.4"/>
 <text x="1015" y="254" font-size="10.5" text-anchor="end" fill="#006464" font-weight="normal">AGND</text>
 <text x="1035" y="247" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">33</text>
@@ -306,12 +306,12 @@
 <text x="1015" y="274" font-size="10.5" text-anchor="end" fill="#006464" font-weight="normal">GP27</text>
 <text x="1035" y="267" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">32</text>
 <polyline fill="none" stroke="#008400" stroke-width="1.6" points="1050,270 1074,270"/>
-<text x="1077" y="267" font-size="11" text-anchor="start" fill="#000" font-weight="normal">I2S_BCK</text>
+<text x="1077" y="267" font-size="11" text-anchor="start" fill="#000" font-weight="normal">AUDIO_PWM_R</text>
 <line x1="1020" y1="290" x2="1050" y2="290" stroke="#840000" stroke-width="1.4"/>
 <text x="1015" y="294" font-size="10.5" text-anchor="end" fill="#006464" font-weight="normal">GP26</text>
 <text x="1035" y="287" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">31</text>
 <polyline fill="none" stroke="#008400" stroke-width="1.6" points="1050,290 1074,290"/>
-<text x="1077" y="287" font-size="11" text-anchor="start" fill="#000" font-weight="normal">I2S_DIN</text>
+<text x="1077" y="287" font-size="11" text-anchor="start" fill="#000" font-weight="normal">AUDIO_PWM_L</text>
 <line x1="1020" y1="310" x2="1050" y2="310" stroke="#840000" stroke-width="1.4"/>
 <text x="1015" y="314" font-size="10.5" text-anchor="end" fill="#006464" font-weight="normal">RUN</text>
 <text x="1035" y="307" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">30</text>
@@ -377,9 +377,10 @@
 <text x="967" y="548" font-size="9" text-anchor="end" fill="#a90000" font-weight="normal">D3</text>
 <polyline fill="none" stroke="#008400" stroke-width="1.6" points="970,560 970,574"/>
 <text x="973" y="586" font-size="11" text-anchor="middle" fill="#000" font-weight="normal">SWDIO</text>
-<text x="700" y="660" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">GP3 and GP20–22 free (GP20 is card detect on the PCB).</text>
-<text x="700" y="674" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">GP25 (status LED) is on the board.</text>
-<text x="700" y="688" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">Pico Plus 2 drops in for optional PSRAM.</text>
+<text x="700" y="660" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">GP3, GP20–22 and GP28 free (GP20 is card detect on the PCB).</text>
+<text x="700" y="674" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">GP25 (status LED) is on the board; GP23 is driven high</text>
+<text x="700" y="688" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">for the regulator&#x27;s low-ripple mode.</text>
+<text x="700" y="702" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">Pico Plus 2 drops in for optional PSRAM.</text>
 <text x="1240" y="50" font-size="13" text-anchor="start" fill="#3a3a5a" font-weight="bold">Video, audio, storage</text>
 <rect x="1430" y="90" width="150" height="200" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
 <text x="1430" y="68" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">J2</text>
@@ -420,66 +421,151 @@
 <text x="1435" y="274" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">GND</text>
 <polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,270 1376,270"/>
 <text x="1373" y="274" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">GND</text>
-<rect x="1430" y="330" width="150" height="140" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
-<text x="1430" y="308" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">U3</text>
-<text x="1430" y="322" font-size="11" text-anchor="start" fill="#006464" font-weight="normal">PCM5102A DAC module</text>
-<text x="1505.0" y="486" font-size="10" text-anchor="middle" fill="#3a3a5a" font-weight="normal" font-style="italic">Line out: the module&#x27;s 3.5 mm jack</text>
-<line x1="1400" y1="350" x2="1430" y2="350" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="354" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">VIN</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,350 1376,350"/>
-<text x="1373" y="354" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">+5V</text>
-<line x1="1400" y1="370" x2="1430" y2="370" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="374" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">GND</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,370 1376,370"/>
-<text x="1373" y="374" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">GND</text>
-<line x1="1400" y1="390" x2="1430" y2="390" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="394" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">SCK</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,390 1376,390"/>
-<text x="1373" y="394" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">GND</text>
-<line x1="1400" y1="410" x2="1430" y2="410" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="414" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">BCK</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,410 1376,410"/>
-<text x="1373" y="407" font-size="11" text-anchor="end" fill="#000" font-weight="normal">I2S_BCK</text>
-<line x1="1400" y1="430" x2="1430" y2="430" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="434" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">DIN</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,430 1376,430"/>
-<text x="1373" y="427" font-size="11" text-anchor="end" fill="#000" font-weight="normal">I2S_DIN</text>
-<line x1="1400" y1="450" x2="1430" y2="450" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="454" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">LCK</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,450 1376,450"/>
-<text x="1373" y="447" font-size="11" text-anchor="end" fill="#000" font-weight="normal">I2S_LRCK</text>
-<rect x="1430" y="545" width="150" height="140" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
-<text x="1430" y="523" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">U4</text>
-<text x="1430" y="537" font-size="11" text-anchor="start" fill="#006464" font-weight="normal">microSD breakout (3.3 V)</text>
-<line x1="1400" y1="565" x2="1430" y2="565" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="569" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">3V3</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,565 1376,565"/>
-<text x="1373" y="569" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">+3V3</text>
-<line x1="1400" y1="585" x2="1430" y2="585" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="589" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">GND</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,585 1376,585"/>
-<text x="1373" y="589" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">GND</text>
-<line x1="1400" y1="605" x2="1430" y2="605" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="609" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">CS</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,605 1376,605"/>
-<text x="1373" y="602" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_CS</text>
-<line x1="1400" y1="625" x2="1430" y2="625" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="629" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">MOSI</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,625 1376,625"/>
-<text x="1373" y="622" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_MOSI</text>
-<line x1="1400" y1="645" x2="1430" y2="645" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="649" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">SCK</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,645 1376,645"/>
-<text x="1373" y="642" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_SCK</text>
-<line x1="1400" y1="665" x2="1430" y2="665" stroke="#840000" stroke-width="1.4"/>
-<text x="1435" y="669" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">MISO</text>
-<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,665 1376,665"/>
-<text x="1373" y="662" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_MISO</text>
+<rect x="1630" y="355" width="60" height="80" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
+<text x="1630" y="333" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">J9</text>
+<text x="1630" y="347" font-size="11" text-anchor="start" fill="#006464" font-weight="normal">Line out</text>
+<line x1="1600" y1="375" x2="1630" y2="375" stroke="#840000" stroke-width="1.4"/>
+<text x="1635" y="379" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">L</text>
+<text x="1615" y="372" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">T</text>
+<line x1="1600" y1="395" x2="1630" y2="395" stroke="#840000" stroke-width="1.4"/>
+<text x="1635" y="399" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">R</text>
+<text x="1615" y="392" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">R</text>
+<line x1="1600" y1="415" x2="1630" y2="415" stroke="#840000" stroke-width="1.4"/>
+<text x="1635" y="419" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">GND</text>
+<text x="1615" y="412" font-size="9" text-anchor="middle" fill="#a90000" font-weight="normal">S</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1600,415 1592,415"/>
+<line x1="1592" y1="415" x2="1592" y2="425" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1584,425 1600,425 1592,433" fill="none" stroke="#840000" stroke-width="1.4"/>
+<text x="1297" y="372" font-size="11" text-anchor="end" fill="#000" font-weight="normal">AUDIO_PWM_L</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1300,375 1306,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1306,375 1318.0,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1354.0,375 1366,375"/>
+<rect x="1318.0" y="369" width="36" height="12" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1336.0" y="351" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">R7</text>
+<text x="1336.0" y="364" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">220 Ω</text>
+<circle cx="1380" cy="375" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1366,375 1380,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,375 1380,394.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,402.0 1380,421"/>
+<line x1="1370" y1="394.0" x2="1390" y2="394.0" stroke="#840000" stroke-width="1.8"/>
+<line x1="1370" y1="402.0" x2="1390" y2="402.0" stroke="#840000" stroke-width="1.8"/>
+<text x="1393" y="396.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">C2</text>
+<text x="1393" y="409.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">47 nF</text>
+<line x1="1380" y1="421" x2="1380" y2="431" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1372,431 1388,431 1380,439" fill="none" stroke="#840000" stroke-width="1.4"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,375 1395.0,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1431.0,375 1446,375"/>
+<rect x="1395.0" y="369" width="36" height="12" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1413.0" y="351" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">R8</text>
+<text x="1413.0" y="364" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">2.2 kΩ</text>
+<circle cx="1460" cy="375" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1446,375 1460,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,375 1460,394.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,402.0 1460,421"/>
+<line x1="1450" y1="394.0" x2="1470" y2="394.0" stroke="#840000" stroke-width="1.8"/>
+<line x1="1450" y1="402.0" x2="1470" y2="402.0" stroke="#840000" stroke-width="1.8"/>
+<text x="1473" y="396.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">C3</text>
+<text x="1473" y="409.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">4.7 nF</text>
+<line x1="1460" y1="421" x2="1460" y2="431" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1452,431 1468,431 1460,439" fill="none" stroke="#840000" stroke-width="1.4"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,375 1486.0,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1494.0,375 1520,375"/>
+<line x1="1486.0" y1="365" x2="1486.0" y2="385" stroke="#840000" stroke-width="1.8"/>
+<line x1="1494.0" y1="365" x2="1494.0" y2="385" stroke="#840000" stroke-width="1.8"/>
+<text x="1490.0" y="351" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">C4</text>
+<text x="1490.0" y="362" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">10 µF</text>
+<circle cx="1534" cy="375" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1520,375 1534,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,375 1534,380.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,416.0 1534,421"/>
+<rect x="1528" y="380.0" width="12" height="36" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1545" y="396.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">R9</text>
+<text x="1545" y="409.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">10 kΩ</text>
+<line x1="1534" y1="421" x2="1534" y2="431" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1526,431 1542,431 1534,439" fill="none" stroke="#840000" stroke-width="1.4"/>
+<text x="1297" y="462" font-size="11" text-anchor="end" fill="#000" font-weight="normal">AUDIO_PWM_R</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1300,465 1306,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1306,465 1318.0,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1354.0,465 1366,465"/>
+<rect x="1318.0" y="459" width="36" height="12" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1336.0" y="441" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">R10</text>
+<text x="1336.0" y="454" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">220 Ω</text>
+<circle cx="1380" cy="465" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1366,465 1380,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,465 1380,484.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,492.0 1380,511"/>
+<line x1="1370" y1="484.0" x2="1390" y2="484.0" stroke="#840000" stroke-width="1.8"/>
+<line x1="1370" y1="492.0" x2="1390" y2="492.0" stroke="#840000" stroke-width="1.8"/>
+<text x="1393" y="486.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">C5</text>
+<text x="1393" y="499.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">47 nF</text>
+<line x1="1380" y1="511" x2="1380" y2="521" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1372,521 1388,521 1380,529" fill="none" stroke="#840000" stroke-width="1.4"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1380,465 1395.0,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1431.0,465 1446,465"/>
+<rect x="1395.0" y="459" width="36" height="12" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1413.0" y="441" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">R11</text>
+<text x="1413.0" y="454" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">2.2 kΩ</text>
+<circle cx="1460" cy="465" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1446,465 1460,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,465 1460,484.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,492.0 1460,511"/>
+<line x1="1450" y1="484.0" x2="1470" y2="484.0" stroke="#840000" stroke-width="1.8"/>
+<line x1="1450" y1="492.0" x2="1470" y2="492.0" stroke="#840000" stroke-width="1.8"/>
+<text x="1473" y="486.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">C6</text>
+<text x="1473" y="499.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">4.7 nF</text>
+<line x1="1460" y1="511" x2="1460" y2="521" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1452,521 1468,521 1460,529" fill="none" stroke="#840000" stroke-width="1.4"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1460,465 1486.0,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1494.0,465 1520,465"/>
+<line x1="1486.0" y1="455" x2="1486.0" y2="475" stroke="#840000" stroke-width="1.8"/>
+<line x1="1494.0" y1="455" x2="1494.0" y2="475" stroke="#840000" stroke-width="1.8"/>
+<text x="1490.0" y="441" font-size="10.5" text-anchor="middle" fill="#a90000" font-weight="normal">C7</text>
+<text x="1490.0" y="452" font-size="10.5" text-anchor="middle" fill="#006464" font-weight="normal">10 µF</text>
+<circle cx="1534" cy="465" r="3.2" fill="#008400"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1520,465 1534,465"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,465 1534,470.0"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,506.0 1534,511"/>
+<rect x="1528" y="470.0" width="12" height="36" fill="none" stroke="#840000" stroke-width="1.5"/>
+<text x="1545" y="486.0" font-size="10.5" text-anchor="start" fill="#a90000" font-weight="normal">R12</text>
+<text x="1545" y="499.0" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">10 kΩ</text>
+<line x1="1534" y1="511" x2="1534" y2="521" stroke="#840000" stroke-width="1.4"/>
+<polygon points="1526,521 1542,521 1534,529" fill="none" stroke="#840000" stroke-width="1.4"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,375 1600,375"/>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1534,465 1580,465 1580,395 1600,395"/>
+<rect x="1430" y="575" width="120" height="140" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
+<text x="1430" y="553" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">U4</text>
+<text x="1430" y="567" font-size="11" text-anchor="start" fill="#006464" font-weight="normal">microSD breakout (3.3 V)</text>
+<line x1="1400" y1="595" x2="1430" y2="595" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="599" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">3V3</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,595 1376,595"/>
+<text x="1373" y="599" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">+3V3</text>
+<line x1="1400" y1="615" x2="1430" y2="615" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="619" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">GND</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,615 1376,615"/>
+<text x="1373" y="619" font-size="10.5" text-anchor="end" fill="#840000" font-weight="bold">GND</text>
+<line x1="1400" y1="635" x2="1430" y2="635" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="639" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">CS</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,635 1376,635"/>
+<text x="1373" y="632" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_CS</text>
+<line x1="1400" y1="655" x2="1430" y2="655" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="659" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">MOSI</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,655 1376,655"/>
+<text x="1373" y="652" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_MOSI</text>
+<line x1="1400" y1="675" x2="1430" y2="675" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="679" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">SCK</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,675 1376,675"/>
+<text x="1373" y="672" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_SCK</text>
+<line x1="1400" y1="695" x2="1430" y2="695" stroke="#840000" stroke-width="1.4"/>
+<text x="1435" y="699" font-size="10.5" text-anchor="start" fill="#006464" font-weight="normal">MISO</text>
+<polyline fill="none" stroke="#008400" stroke-width="1.6" points="1400,695 1376,695"/>
+<text x="1373" y="692" font-size="11" text-anchor="end" fill="#000" font-weight="normal">SD_MISO</text>
 <text x="1240" y="300" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">DVI Sock pinout (pico-examples);</text>
 <text x="1240" y="314" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">order set in firmware. A bare</text>
 <text x="1240" y="328" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">HDMI socket needs ~270 Ω in series.</text>
-<text x="1240" y="500" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">SCK low: DAC uses its</text>
-<text x="1240" y="514" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">internal PLL.</text>
+<text x="1240" y="548" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">PWM from GP26/GP27,</text>
+<text x="1240" y="562" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">about 15 kHz low-pass,</text>
+<text x="1240" y="576" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">1 V rms line out.</text>
+<text x="1240" y="590" font-size="10.5" text-anchor="start" fill="#3a3a5a" font-weight="normal" font-style="italic">HDMI audio: no parts.</text>
 <text x="40" y="720" font-size="13" text-anchor="start" fill="#3a3a5a" font-weight="bold">I/O controller</text>
 <rect x="260" y="780" width="170" height="200" fill="#ffffc2" stroke="#840000" stroke-width="1.6"/>
 <text x="260" y="758" font-size="12" text-anchor="start" fill="#a90000" font-weight="bold">U5</text>

@@ -38,7 +38,7 @@ The model is the Commodore 64 and Commander X16 school of design: you program re
 - **Better than a VIC-II, still 8-bit in spirit.** 320×240, 256 colours, two scrolling layers, 128 sprites, a blitter, raster interrupts.
 - **One machine, two personalities.** A 65C02 for assembly, C (cc65, llvm-mos) and Microsoft BASIC at power-on; Lua for fast prototyping. Same chips, same register map.
 - **Deterministic.** The CPU, blitter and coprocessor run on a fixed cycle cost model, so a program behaves identically on every unit and in the desktop emulator.
-- **Cheap and buildable.** Off-the-shelf modules, HDMI out, USB power.
+- **Cheap and buildable.** Off-the-shelf modules, HDMI out with sound, USB power, no audio chip.
 
 **Non-goals for v1**
 
@@ -69,7 +69,7 @@ The target is the Pico 2 (RP2350), not the original Pico (RP2040): its HSTX peri
 - **Budget.** Worst case about 1 A in short peaks: Wi-Fi transmit bursts on the I/O controller plus up to 500 mA for a device on the USB-A port. The charger must offer at least 1.5 A; 3 A is recommended and is what most phone chargers advertise.
 - **Why not a Pico's own port.** Its micro-USB connector and on-board diode are sized for that Pico alone, not for the whole console and a USB device as well.
 - **Cables during development.** Either Pico's micro-USB can stay connected with USB-C power on: each Pico has a diode from its VBUS to VSYS and the console's supply reaches VSYS through another, so the supplies stay apart, as the Pico datasheet recommends for powering through VSYS.
-- **Later option.** Reading the CC voltage on an ADC pin would let the console warn about a charger offering only 500 mA. The Pico 2's ADC pins (GPIO 26–28) carry I2S, so this needs I2S moved elsewhere and is not in v1.
+- **Later option.** Reading the CC voltage on an ADC pin would let the console warn about a charger offering only 500 mA. GPIO 28, an ADC pin, is left free for it; not in v1.
 
 ## System architecture
 
@@ -252,17 +252,27 @@ A full-screen 8 bpp clear is 76,800 bytes = 19,208 cycles, about 14% of a frame.
 
 ## Audio (APU)
 
-The APU is a SID-flavoured register-programmed synth: 4 oscillator voices and 2 PCM FIFO voices, mixed on core 1 at 22,050 Hz and sent to an I2S DAC. The CPU plays a note by writing frequency, waveform and envelope registers and setting a gate bit.
+The APU is a SID-flavoured register-programmed synth: 4 oscillator voices and 2 PCM FIFO voices, mixed on core 1 at 22,050 Hz and sent out over HDMI and as PWM to a line-out jack, with no audio chip. The CPU plays a note by writing frequency, waveform and envelope registers and setting a gate bit.
 
 | Parameter | Value |
 | --- | --- |
-| Output | I2S to a PCM5102A DAC, 16-bit, 22,050 Hz, mono (pan register reserved for stereo) |
+| Output | HDMI audio through the DVI socket, and PWM to a 3.5 mm line out; mixed 16-bit at 22,050 Hz, mono on both channels (pan register reserved for stereo) |
 | Voice access | `VOICE_SEL` picks voice 0–5; the registers after it then address that voice |
 | Oscillator voices | 4: pulse (16 widths), triangle, sawtooth, noise; frequency = value × 22,050 / 65,536 Hz (0.34 Hz steps) |
 | Envelope | Attack, decay, sustain, release, 16 steps each; gate bit starts attack/release |
 | Modulation | Hard sync and ring modulation from the previous voice |
 | PCM voices | 2, 8-bit signed, 2 KB FIFO each, rate register, half-empty IRQ, loop mode |
 | Master | Master volume, per-voice volume 0–63 |
+
+**Audio output.** The same mixed buffer feeds both outputs; neither needs a chip beyond the Pico 2 itself.
+
+- **HDMI.** With audio on, the video output becomes HDMI rather than plain DVI: HDMI carries sound in data-island packets sent during blanking. Core 1 sends an AVI InfoFrame (video format 1, 640×480p60) and an Audio InfoFrame each frame, Audio Clock Regeneration packets regularly, and Audio Sample packets in the horizontal blanking of each line. The stream is 2-channel 16-bit LPCM at 44,100 Hz, each 22,050 Hz sample sent twice, since HDMI allows only 32, 44.1 and 48 kHz. At the 25.2 MHz pixel clock the clock regeneration values are exact: N = 6,272 and CTS = 28,000 (128 × 44,100 = 25,200,000 × 6,272 / 28,000). That is 1.4 samples per line on average, and an Audio Sample packet holds up to 4, so one data island in each line's 160 pixels of horizontal blanking carries them.
+- **HSTX and data islands.** HSTX's encoder handles only the picture's TMDS coding. Data islands are TERC4-coded with their BCH error-correction codes by core 1 and passed through HSTX's command expander as raw 10-bit symbols, between the encoded video. Guard bands, preambles and the InfoFrames are fixed and precomputed at start-up; per line only the Audio Sample packet and its ECC are built.
+- **DVI monitors.** Some DVI-only displays reject data islands. The system menu's Display and audio page turns HDMI audio off, which sends plain DVI; the line out keeps working either way.
+- **PWM line out.** GPIO 26 and 27 are the two outputs of PWM slice 5, the left and right channels, so one 32-bit DMA write per sample updates both. The PWM counter wraps at 1,023 (10 bits), a 246 kHz carrier at the 252 MHz system clock. Core 1 upsamples the mix 4× to 88,200 Hz and noise-shapes it (second order) from 16 to 10 bits, which keeps roughly 12–13 bits in the audio band; a DMA timer at 252 MHz × 7 / 20,000 = 88,200 Hz paces the writes. Each channel goes through a two-stage RC low-pass filter (about 15 kHz, roughly 48 dB down at the carrier) and a DC-blocking capacitor to a 3.5 mm stereo jack.
+- **Line level.** Full scale is about 1 V rms, a little above consumer line level, from about 2.4 kΩ: right for an amplifier, powered speakers or a TV's audio input. Headphones play quietly; v1 has no headphone amplifier.
+- **Supply noise.** The PWM pins swing between ground and the Pico 2's 3.3 V rail, which comes from a switching regulator, so its ripple reaches the audio. The firmware drives GPIO 23 high, which puts the Pico 2's regulator into PWM mode with much less ripple, and the filter's ground returns to the board's ground plane apart from the microSD and DVI paths.
+- **Emulator.** The desktop emulator plays the same mix through SDL; neither output path changes what programs hear.
 
 **Music.** No tracker in hardware. The kernal ships a music driver (called once per VSYNC IRQ) that plays a compact pattern format by writing APU registers; programs can replace it with their own.
 
@@ -544,7 +554,7 @@ end
 
 ## Pin map and bill of materials
 
-The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 3, 21 and 22 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
+The Pico 2 keeps only the high-speed and internal peripherals (DVI with HDMI audio, PWM audio, microSD) plus a narrow link to the I/O controller, leaving GPIO 3, 21, 22 and 28 free. DVI must use GPIO 12–19 because those are the only pins HSTX can drive. The I/O controller's own pins are listed in the I/O controller section.
 
 | GPIO | Function | Peripheral |
 | --- | --- | --- |
@@ -563,9 +573,10 @@ The Pico 2 keeps only the high-speed and internal peripherals (DVI, audio, micro
 | 20 | microSD card detect (PCB; free on the breadboard) | GPIO |
 | 21, 22 | Free (expansion) | — |
 | 25 | Status LED (on-board) | GPIO |
-| 26 | I2S DATA | PIO |
-| 27 | I2S BCLK | PIO |
-| 28 | I2S LRCLK | PIO |
+| 23 | On-board regulator mode, driven high (PWM mode, lower ripple) | GPIO |
+| 26 | Audio out, left (to the RC filter) | PWM5 A |
+| 27 | Audio out, right (to the RC filter) | PWM5 B |
+| 28 | Free (ADC; reserved for reading the USB-C CC voltage) | — |
 
 Flashing and debugging use no GPIOs: BOOTSEL is on the flash chip-select line, and SWD has dedicated pins. Every Pico 2 pin in use carries 3.3 V signals only; all 5 V connectors are on the I/O controller side. Power enters through the dedicated USB-C socket; the Pico 2's micro-USB port is for development only.
 
@@ -588,7 +599,7 @@ Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set i
 | --- | --- | --- |
 | 1 | Raspberry Pi Pico 2 (or Pico Plus 2 for PSRAM) | Main board |
 | 1 | DVI/HDMI breakout for Pico (e.g. Pico DVI Sock) | Wired to GPIO 12–19 |
-| 1 | PCM5102A I2S DAC module with 3.5 mm jack | Audio out |
+| 1 | Audio line out: per channel 220 Ω + 47 nF, then 2.2 kΩ + 4.7 nF (two-stage RC low-pass), 10 µF DC-blocking capacitor and 10 kΩ to ground; a 3.5 mm stereo jack | From GPIO 26 (left) and 27 (right); HDMI audio needs no parts |
 | 1 | microSD SPI breakout, 3.3 V |  |
 | 1 | Raspberry Pi Pico 2 W (RP2350 A4 or later) | I/O controller: pads, USB host, Bluetooth, Wi-Fi |
 | 2 | SNES-style controller + socket | Powered at 5 V |
@@ -611,12 +622,12 @@ The PCB replaces the breakout modules with discrete parts on one board. The Pico
 | Pico 2 | Board on headers | The same module with a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) soldered to its GP12–19 end, plugged into two 1×15 sockets (pins 1–15 and 26–40), so it is fitted after the board is assembled; SWD through the Sock's debug pins |
 | I/O controller | Pico 2 W on headers | The same Pico 2 W, plugged into two 1×20 sockets beside the Pico 2, its antenna at the board edge over a copper keep-out; its own Schottky diode into VSYS, its 3V3 pin feeds the low side of the level shifters |
 | Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
-| DAC | PCM5102A module | PCM5102A chip with its charge-pump and LDO capacitors, decoupling, an RC output filter and a 3.5 mm jack; FMT, FLT, DEMP and SCK tied low, XSMT high |
+| Audio | RC filters and jack on the breadboard | The same two-stage RC filters, DC-blocking capacitors and 10 kΩ bleeds, placed between the main Pico's socket rows by GPIO 26/27 so the PWM carrier stays on short traces, and the SMD 3.5 mm stereo jack on the front edge |
 | microSD | SPI breakout | Generic push-push socket with card detect (TF-01A type, LCSC C91145) on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to GPIO 20 |
 | Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 500 mA PTC fuse for the Sock's optional HDMI 5 V header |
 | Protection | Polyfuses and one TVS diode | Also ESD diode arrays on USB-A and both SNES ports, and a TVS on the USB-C input |
 
-**Power.** The DAC gets a small low-noise 3.3 V LDO of its own from the 5 V rail, because both Picos' 3.3 V rails come from switching regulators and the Pico 2 W's also carries the radio's current spikes. The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.
+**Power.** There is no audio chip and so no separate audio supply: the PWM line out takes its level from the Pico 2's own 3.3 V rail, whose ripple the firmware keeps low through GPIO 23 (see Audio output). The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.
 
 ## Toolchain and roadmap
 
@@ -631,13 +642,13 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 
 **Milestones**
 
-1. **Video bring-up.** DVI test pattern, then a one-layer VDP scanline compositor.
+1. **Video bring-up.** DVI test pattern, then a one-layer VDP scanline compositor; then HDMI data islands with a test tone, checked on several TVs and a DVI monitor.
 2. **65C02 core.** Pass Klaus Dormann's 6502/65C02 functional tests; benchmark to fix the clock (150 vs 252 MHz host, 8 vs 4 MHz guest), comparing the interpreter in SRAM against flash and measuring the cost of a ROM bank cache miss.
 3. **USB host spike (in parallel).** Pico 2 W with PIO-USB, a hub, a keyboard, a mouse, a single-dongle wireless set and one USB pad, including a low-speed keyboard and mouse behind the hub, with Wi-Fi and Bluetooth running at the same time. It fixes the system clock and confirms the RAM budget. This retires the biggest I/O risk early.
 4. **VDP complete.** Two layers, sprites, palette, raster IRQ, display list.
 5. **I/O controller v0 and kernal v0.** Link protocol, SNES pads, reset, IRQ dispatch, text out; first assembly demo.
 6. **Blitter** with its cycle cost model.
-7. **APU** and the kernal music driver.
+7. **APU** and the kernal music driver, out through HDMI and the PWM line out.
 8. **MXU.** Scalar ops, then matrices and vertex batches; spinning flat-shaded cube demo.
 9. **Storage.** Cart loader, flash cart slot, assets, launcher, saves; then the BASIC port (I/O hooks, MXU floating point, console commands) and the boot rule.
 10. **System menu.** Button, freeze and resume, controller slots.
@@ -765,6 +776,7 @@ Each lists the current default.
 - [ ] **Network access default:** allow carts that declare network use automatically, or ask the first time? Default: ask the first time.
 - [ ] **Flash for A/B updates:** safe Pico 2 updates over Wi-Fi need two 512 KB firmware partitions, which halves the built-in cart volume to 512 KB. Default: keep A/B updates; a 16 MB flash board would remove the trade-off.
 - [ ] **Form factor:** TV console (DVI) or handheld (SPI LCD)? Default: TV console.
+- [ ] **Headphone amplifier:** add a small amplifier after the PWM filter so headphones play at full volume? Default: none in v1; the jack is a line out.
 - [ ] **Name and licence:** console and chip names, cart extension, open-source licence.
 
 ## Sources

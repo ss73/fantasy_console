@@ -34,8 +34,9 @@ stitching vias tie the top and bottom ground planes together.
   board-edge line.
 - **Front edge, left to right:** line out, the microSD socket (card in from
   the front), the system button and USB-A.
-- **Under the plugged-in boards:** the DAC sits between the main Pico's socket
-  rows, next to its I2S pins; the level shifters and the USB series resistors
+- **Under the plugged-in boards:** the audio filters sit between the main
+  Pico's socket rows, next to GP26 and GP27, so the PWM carrier stays on short
+  traces; the level shifters and the USB series resistors
   sit between the I/O Pico's rows. These are all low surface-mount parts.
   Standard 8.5 mm female headers leave plenty of room, but avoid low-profile
   sockets. The footprints keep only their socket rows, the antenna area and
@@ -53,8 +54,8 @@ holds five sheets:
 | Sheet | Contents |
 | --- | --- |
 | Main board | Pico 2 + DVI Sock (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
-| Power | USB-C power input (CC pull-downs, PTC fuse, TVS, 3 × 22 µF ceramic bulk capacitors, room for an optional electrolytic), a Schottky diode into each Pico's VSYS, low-noise LDO for the DAC |
-| Video and audio | Fused +5 V header for the DVI Sock; PCM5102A with its capacitors, RC output filter and line-out jack |
+| Power | USB-C power input (CC pull-downs, PTC fuse, TVS, 3 × 22 µF ceramic bulk capacitors, room for an optional electrolytic), a Schottky diode into each Pico's VSYS |
+| Video and audio | Fused +5 V header for the DVI Sock; PWM audio from GP26/GP27 through two-stage RC filters, DC-blocking capacitors and 10k bleeds to the line-out jack (HDMI audio needs no parts) |
 | IO controller | Pico 2 W (socketed, RUN driven by the main Pico), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
 | Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse, 3 × 22 µF (room for an optional electrolytic) and ESD |
 
@@ -122,18 +123,18 @@ regenerated from the current board with `hardware/scripts/build.sh fab`:
 
 The assembler places every surface-mount part (including the line-out jack,
 the USB-C socket and the system button) plus the through-hole USB-A socket.
-Eight BOM lines are JLC extended parts, each with a small setup fee: the two
-PTC fuses, LP5907, PCM5102A, the microSD socket, the jack and both USB sockets.
+Six BOM lines are JLC extended parts, each with a small setup fee: the two
+PTC fuses, the microSD socket, the jack and both USB sockets.
 The rest are basic or preferred parts, with no fee. These are soldered by hand:
 the two SNES sockets, the Picos' female headers (2 × 1×15 for the Pico 2 with
 the DVI Sock, 2 × 1×20 for the Pico 2 W) and the three pin headers (J1, J4,
 J6).
 
-C20 (input) and C21 (USB-A) are optional 6.3 mm radial electrolytics, 2.5 mm
+C15 (input) and C16 (USB-A) are optional 6.3 mm radial electrolytics, 2.5 mm
 lead spacing, 100–470 µF at 10 V or more. They are marked do-not-populate and
-left out of the order. Both 5 V rails rely on ceramics alone. Fit C20 if
-plugging in a live charger rings the input above about 6 V (the LP5907's limit)
-on a scope. Fit C21 if a USB device resets when plugged in. The LCSC numbers are in `jlc_parts.csv`, chosen on 2026-11-28 from JLC's
+left out of the order. Both 5 V rails rely on ceramics alone. Fit C15 if
+plugging in a live charger rings the input well above 5.5 V on a scope (the
+Picos' VSYS limit, less their Schottky diodes' drop). Fit C16 if a USB device resets when plugged in. The LCSC numbers are in `jlc_parts.csv`, chosen on 2026-11-28 from JLC's
 catalogue, preferring basic parts and genuine TI and ST chips; stock changes,
 so check it when ordering. Check the rotations and the through-hole parts'
 positions in JLC's placement preview before confirming: `fab.py` applies the

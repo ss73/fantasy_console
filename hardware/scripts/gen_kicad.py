@@ -181,8 +181,8 @@ pico = {'1': 'DBG_TX', '2': 'DBG_RX', '3': 'GND', '4': 'IO_RUN', '5': 'NC', '6':
         '9': 'LINK_IRQ', '10': 'SYS_BTN', '11': 'SD_MISO', '12': 'SD_CS', '14': 'SD_SCK', '15': 'SD_MOSI',
         '16': 'NC', '17': 'NC', '19': 'NC', '20': 'NC',
         '21': 'NC', '22': 'NC', '24': 'NC', '25': 'NC',
-        '26': 'SD_DET', '27': 'NC', '29': 'NC', '30': 'NC', '31': 'I2S_DIN', '32': 'I2S_BCK', '33': 'AGND',
-        '34': 'I2S_LRCK', '35': 'NC', '36': '+3V3', '37': 'NC', '39': 'VSYS', '40': 'NC',
+        '26': 'SD_DET', '27': 'NC', '29': 'NC', '30': 'NC', '31': 'AUDIO_PWM_L', '32': 'AUDIO_PWM_R', '33': 'AGND',
+        '34': 'NC', '35': 'NC', '36': '+3V3', '37': 'NC', '39': 'VSYS', '40': 'NC',
         'D1': 'NC', 'D3': 'NC'}
 M.part('MCU_Module:RaspberryPi_Pico_Debug', nextref('U'), 'RaspberryPi_Pico_2 + DVI Sock', 'console:RaspberryPi_Pico_DVI_Sock_Socketed',
        127.0, 116.84, pico)
@@ -190,7 +190,8 @@ M.part('Device:NetTie_2', nextref('NT'), 'NetTie_2', 'NetTie:NetTie-2_SMD_Pad0.5
        {'1': 'AGND', '2': 'GND'})
 M.text(165.1, 142.24, 'AGND joins GND at one point', 1.27)
 M.text(160.02, 165.1, 'GP2 drives the I/O controller\'s RUN pin (open-drain).\n'
-       'GP20 card detect; GP3, GP21, GP22 free. GPIO 25 (status LED) is on the module.', 1.27)
+       'GP20 card detect; GP26/GP27 PWM audio; GP3, GP21, GP22 free, GP28 (ADC) kept for CC sensing.\n'
+       'GPIO 25 (status LED) and GPIO 23 (regulator mode, driven high for low ripple) are on the module.', 1.27)
 M.part('Switch:SW_Push', nextref('SW'), 'System button', 'console:SW_TS-1187A', 45.72, 185.42,
        {'1': 'SYS_BTN', '2': 'GND'})
 M.text(30.48, 175.26, 'System button (internal pull-up on GP7)', 1.27)
@@ -210,8 +211,8 @@ M.C(330.2, 152.4, '10u', '+3V3', 'GND', fp='C0805')
 M.C(342.9, 152.4, '100n', '+3V3', 'GND')
 
 # ======================================================================= power
-P = new_sheet('power', 'Power', 'power.kicad_sch', 'Power input and regulators', 3)
-P.text(20.32, 20.32, 'USB-C power input (5 V only: CC pull-downs, no PD), both Picos\' VSYS diodes and the DAC\'s LDO', 2)
+P = new_sheet('power', 'Power', 'power.kicad_sch', 'Power input', 3)
+P.text(20.32, 20.32, 'USB-C power input (5 V only: CC pull-downs, no PD) and both Picos\' VSYS diodes', 2)
 P.part('Connector:USB_C_Receptacle_PowerOnly_6P', nextref('J'), 'USB_C_Power',
        'console:USB_C_Receptacle_TYPE-C-6P', 50.8, 76.2,
        {'A9': 'VBUS_IN', 'A5': 'CC1', 'B5': 'CC2', 'A12': 'GND', 'SH': 'GND'})
@@ -228,14 +229,9 @@ P.flag('VSYS', 185.42, 40.64)
 ref = nextref('D'); P.part('Device:D_Schottky', ref, 'SS34', FP['SMA'], 167.64, 101.6, {'1': 'IO_VSYS', '2': '+5V'}, a=180)
 P.text(147.32, 114.3, 'To the Pico 2 W (I/O controller) VSYS, likewise', 1.27)
 P.flag('IO_VSYS', 185.42, 91.44)
-P.text(177.8, 139.7, 'DAC supply: low-noise LDO (the Pico 2 3V3 is a switcher)', 1.5)
-P.part('Regulator_Linear:LP5907MFX-3.3', nextref('U'), 'LP5907MFX-3.3', None, 228.6, 165.1,
-       {'1': '+5V', '3': '+5V', '5': '+3V3A', '2': 'GND'})
-P.C(205.74, 167.64, '1u', '+5V', 'GND')
-P.C(251.46, 167.64, '1u', '+3V3A', 'GND')
 
 # =================================================================== video, audio
-A = new_sheet('av', 'Video and audio', 'video_audio.kicad_sch', 'PCM5102A audio; +5 V for the DVI Sock', 4)
+A = new_sheet('av', 'Video and audio', 'video_audio.kicad_sch', 'PWM audio line out; +5 V for the DVI Sock', 4)
 A.text(20.32, 20.32, 'Video: the Pico DVI Sock on the Pico carries the HDMI socket and its 270 ohm resistors (GP12-19)', 2)
 A.text(20.32, 27.94, 'The carrier only offers current-limited +5 V for the Sock\'s optional +5V header (HDMI pin 18, some displays need it).', 1.27)
 A.F(76.2, 50.8, '500mA hold', '+5V', 'HDMI_5V', fp='F1206')
@@ -243,28 +239,22 @@ A.part('Connector_Generic:Conn_01x02', nextref('J'), 'HDMI +5V', 'Connector_PinH
        119.38, 50.8, {'1': 'HDMI_5V', '2': 'GND'})
 A.flag('HDMI_5V', 96.52, 40.64)
 
-A.text(20.32, 147.32, 'Audio: PCM5102A I2S DAC, mono data on both channels, line out', 2)
-A.part('Audio:PCM5102A', nextref('U'), 'PCM5102A', None, 101.6, 190.5,
-       {'1': '+3V3A', '8': '+3V3A', '20': '+3V3A', '3': 'GND', '9': 'GND', '19': 'GND',
-        '2': 'DAC_CAPP', '4': 'DAC_CAPM', '5': 'DAC_VNEG', '18': 'DAC_LDOO', '6': 'DAC_OUTL', '7': 'DAC_OUTR',
-        '13': 'I2S_BCK', '14': 'I2S_DIN', '15': 'I2S_LRCK', '12': 'GND', '11': 'GND', '10': 'GND',
-        '16': 'GND', '17': '+3V3A'})
-A.text(43.18, 233.68, 'SCK low: internal PLL. FMT low: I2S. FLT, DEMP low. XSMT high: unmuted.', 1.27)
-A.C(144.78, 220.98, '2.2u', 'DAC_CAPP', 'DAC_CAPM', fp='C0805')
-A.C(157.48, 220.98, '2.2u', 'DAC_VNEG', 'GND', fp='C0805')
-A.C(170.18, 220.98, '1u', 'DAC_LDOO', 'GND')
-for i, (v, fp) in enumerate([('10u', 'C0805'), ('100n', 'C'), ('100n', 'C'), ('100n', 'C')]):
-    A.C(63.5 + i * 12.7, 254.0, v, '+3V3A', 'GND', fp=fp)
-A.text(55.88, 236.22, 'Decoupling at AVDD, CPVDD, DVDD', 1.27)
-A.R(203.2, 180.34, '470', 'DAC_OUTL', 'AUDIO_L', horiz=True)
-A.R(203.2, 200.66, '470', 'DAC_OUTR', 'AUDIO_R', horiz=True)
-A.C(223.52, 190.5, '2.2n', 'AUDIO_L', 'GND')
-A.C(236.22, 210.82, '2.2n', 'AUDIO_R', 'GND')
-A.text(195.58, 170.18, 'Output RC filter', 1.27)
+A.text(20.32, 147.32, 'Audio: PWM from GP26 (left) and GP27 (right), filtered to a line out; HDMI audio needs no parts', 2)
+A.text(20.32, 154.94, 'Each channel: two RC low-pass stages (about 15 kHz; the PWM carrier is 246 kHz), a DC-blocking capacitor\n'
+       'and a 10k bleed to ground. About 1 V rms full scale from about 2.4k: a line out, not a headphone amplifier.', 1.27)
+for k, (src, out, y) in enumerate([('AUDIO_PWM_L', 'AUDIO_L', 182.88), ('AUDIO_PWM_R', 'AUDIO_R', 223.52)]):
+    n1, n2 = f'{out}_F1', f'{out}_F2'
+    A.R(55.88, y, '220', src, n1, horiz=True)
+    A.C(76.2, y + 10.16, '47n', n1, 'GND')
+    A.R(96.52, y, '2.2k', n1, n2, horiz=True)
+    A.C(116.84, y + 10.16, '4.7n', n2, 'GND')
+    A.C(137.16, y, '10u', n2, out, fp='C0805', horiz=True)
+    A.R(157.48, y + 10.16, '10k', out, 'GND')
+A.text(50.8, 172.72, 'Placed between the main Pico\'s socket rows, by GP26/GP27, so the carrier stays on short traces', 1.27)
 A.part('Connector_Audio:AudioJack3', nextref('J'), 'Line out',
-       'console:Jack_3.5mm_PJ-313D_Horizontal', 279.4, 193.04,
+       'console:Jack_3.5mm_PJ-313D_Horizontal', 223.52, 203.2,
        {'T': 'AUDIO_L', 'R': 'AUDIO_R', 'S': 'GND'}, a=180)
-A.text(254.0, 218.44, 'PJ-313D SMD jack (LCSC C668608)', 1.27)
+A.text(198.12, 228.6, 'PJ-313D SMD jack (LCSC C668608)', 1.27)
 
 # ================================================================ I/O controller
 I = new_sheet('io', 'IO controller', 'io_controller.kicad_sch', 'Pico 2 W in sockets, USB host resistors, debug UART', 5)
@@ -318,7 +308,7 @@ D.text(220.98, 124.46, 'USB-A host port (keyboard, mouse, USB pads or a hub)', 1
 D.F(246.38, 147.32, '500mA hold', '+5V', 'USB_VBUS')
 D.flag('USB_VBUS', 287.02, 137.16)
 D.C(271.78, 172.72, '22u', 'USB_VBUS', 'GND', fp='C1206')
-D.text(259.08, 160.02, 'USB-A VBUS: 3 x 22u (C15 and two more below)', 1.27)
+D.text(259.08, 160.02, 'USB-A VBUS: 3 x 22u (C10 and two more below)', 1.27)
 D.part('Power_Protection:SRV05-4', nextref('U'), 'SRV05-4', None, 254.0, 205.74,
        {'1': 'USB_DP', '6': 'USB_DP', '3': 'USB_DM', '4': 'USB_DM', '5': '+5V', '2': 'GND'})
 D.text(231.14, 223.52, 'Same ESD array as the pad ports; two channels on each USB line', 1.27)

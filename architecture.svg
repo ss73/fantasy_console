@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560" role="img" aria-labelledby="t d">
   <title id="t">System architecture</title>
-  <desc id="d">A cart selects the CPU personality (65C02 or Lua) on core 0. The personality drives the bus decoder, which reaches the MXU and system registers on core 0 and the blitter, VDP and APU on core 1. The system block talks to the Pico 2 W I/O controller and storage; the VDP reads VRAM and drives DVI; the APU feeds the I2S DAC.</desc>
+  <desc id="d">A cart selects the CPU personality (65C02 or Lua) on core 0. The personality drives the bus decoder, which reaches the MXU and system registers on core 0 and the blitter, VDP and APU on core 1. The system block talks to the Pico 2 W I/O controller and storage; the VDP reads VRAM and drives the HDMI output; the APU sends its sound both into the HDMI stream and out as PWM to a line-out jack.</desc>
   <style>
     :root { --bg:#ffffff; --panel:#f4f4f6; --panel-stroke:#d4d4da; --box:#ffffff; --stroke:#8a8a96; --text:#1d1d24; --muted:#5c5c68; --accent:#d9480f; --accent-bg:#fff1ea; --ext:#eef3fb; --ext-stroke:#7d97c4; --line:#6b6b78; }
     @media (prefers-color-scheme: dark) {
@@ -93,13 +93,14 @@
   <path class="wire" d="M645 480 L692 392" marker-end="url(#a)"/>
   <path class="wire" d="M738 390 V478" marker-end="url(#a)"/>
   <path class="wire" d="M820 390 V478" marker-end="url(#a)"/>
+  <path class="wire" d="M806 390 L768 478" marker-end="url(#a)"/>
   <rect class="ext" x="575" y="480" width="78" height="56" rx="8"/>
   <text class="title" x="614" y="503">VRAM</text>
   <text class="sub" x="614" y="521">128 KB</text>
   <rect class="ext" x="690" y="480" width="90" height="56" rx="8"/>
-  <text class="title" x="735" y="503">DVI</text>
-  <text class="sub" x="735" y="521">640×480</text>
+  <text class="title" x="735" y="503">HDMI</text>
+  <text class="sub" x="735" y="521">picture, sound</text>
   <rect class="ext" x="790" y="480" width="80" height="56" rx="8"/>
-  <text class="title" x="830" y="503">I2S DAC</text>
-  <text class="sub" x="830" y="521">22 kHz</text>
+  <text class="title" x="830" y="503">PWM</text>
+  <text class="sub" x="830" y="521">line out</text>
 </svg>

@@ -5,7 +5,8 @@
   console-bom.csv        JLC assembly BOM: Comment, Designator, Footprint, LCSC Part #
   console-cpl.csv        JLC placement file: Designator, Mid X, Mid Y, Layer, Rotation
 
-Assembly covers every SMD part plus the through-hole line-out jack, USB-C and USB-A sockets and the system button.
+Assembly covers every SMD part (including the line-out jack, the USB-C socket and the system button) plus the
+through-hole USB-A socket.
 The rest is soldered by hand (HAND_SOLDERED below). LCSC numbers come from hardware/jlc_parts.csv, keyed by value
 and footprint. Rotations get the usual KiCad-to-JLC corrections (ROTATION below); check them, and the positions of
 the through-hole parts, in JLC's placement preview before ordering.
