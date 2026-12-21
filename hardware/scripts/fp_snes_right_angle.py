@@ -4,7 +4,8 @@
 Pin row as on the vertical socket (raphnet-tech drawing rev. 3): 0, 4, 8, 12, 18.5, 22.5, 26.5 mm.
 Seen from the front (face toward the viewer, pins down), the flat end with pins 1-4 is on the left and the
 round end with pins 5-7 on the right; in the top view below, with the face toward +y, pin 1 is at x = 0
-and the pins run toward +x. The housing depth (DEPTH) is an estimate: measure a real socket."""
+and the pins run toward +x. DEPTH was checked against photos of the bought socket (about 15.0 mm from the pin
+row to the flange face, flange about 2 mm thick, body about 38 mm and flange about 41.5 mm long)."""
 import os, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sexp import Sym as S, dump, model
@@ -22,8 +23,8 @@ BX0 = -5.76                                   # body's flat end, 5.76 from pin 1
 BX1 = BX0 + BODY_L
 FX0 = BX0 - (FLANGE - BODY_L) / 2
 FX1 = FX0 + FLANGE
-DEPTH = 15.0                                  # pin row to the socket face (estimate)
-BACK = -1.5                                   # housing's back, just behind the pin row (estimate)
+DEPTH = 15.0                                  # pin row to the socket face (measured on the bought socket)
+BACK = -1.5                                   # housing's back; the real ledge ends about 0.5 mm behind the pins
 EDGE = DEPTH                                  # the face sits on the board edge
 
 def stroke(w): return [S('stroke'), [S('width'), w], [S('type'), S('solid')]]

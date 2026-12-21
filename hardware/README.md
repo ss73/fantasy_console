@@ -149,7 +149,7 @@ Still open:
 - The SNES sockets use `console:SNES_Controller_Socket_RightAngle`.
   - Its pin row comes from [raphnet-tech's drawing](https://www.raphnet-tech.com/products/snes_controller_connector/snes_connector_drawing.png) of their upright socket: seven pins in one row at 0, 4, 8, 12, 18.5, 22.5 and 26.5 mm, 1.25 mm holes, pin 1 (+5 V) at the square pad.
   - Seen from the front, pins 1–4 sit at the flat end on the left.
-  - The 15 mm from the pin row to the socket face is an estimate. Measure a real socket and adjust it before ordering boards.
+  - The 15 mm from the pin row to the socket face matches the bought sockets (measured from photos against the pin spacing, to about ±0.5 mm), so the flange face lands on the board edge.
   - The library also keeps the upright socket as `console:SNES_Controller_Socket_Vertical`.
 - Check the TF-01A footprint and its card-detect polarity (firmware reads either) against a real socket before ordering.
 - Order Pico 2 W boards with the RP2350 A4 stepping. On A2, erratum E9 defeats the USB host's 15 kΩ pull-downs.
