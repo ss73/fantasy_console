@@ -14,7 +14,7 @@
 // Per line only the audio packet changes. Each line's command list stays in its slot, and a slot is
 // rewritten in full only when it held a different kind of line (VSYNC level, active or not, which
 // fixed packet); otherwise just the audio packet's 32 words are. Audio packet headers come in a few
-// kinds, so their lane 0 words are kept encoded too.
+// kinds, so their lane 0 words are kept encoded too, and each sample, sent twice, is encoded once.
 
 #include "hdmi.h"
 
@@ -24,6 +24,11 @@
 #include "hardware/irq.h"
 #include "hardware/structs/m33.h"
 #include "pico.h"
+
+// The per-line path runs from the XIP cache, pinned as 16 KB of SRAM on its own bus port, away from
+// the main SRAM that core 1 and the video DMA keep busy
+#define FAST_CODE __in_xip_ram("hdmi_text")
+#define FAST_DATA __in_xip_ram("hdmi_data")
 
 // ---- symbols
 
@@ -89,6 +94,8 @@ static void encode_init(void) {
         terc4_l2[i] = (uint32_t)terc4[i] << 20;
     }
 }
+
+static void lanes12_init(void);
 
 // Encodes a packet as 32 raw words, with the given VSYNC level (HSYNC is 0 inside the pulse).
 // Subpackets from `used` on are all zero (so is their ECC) and are skipped. In core 0's scratch
@@ -164,9 +171,9 @@ typedef struct {
     uint32_t key;                                      // header bytes and VSYNC, plus 1; 0 empty
     uint32_t w[32];
 } lane0_t;
-static lane0_t lane0_cache[4];
+static lane0_t FAST_DATA lane0_cache[4];
 
-static const uint32_t *lane0_for(const uint8_t *hb, int vsync) {
+static const uint32_t *FAST_CODE lane0_for(const uint8_t *hb, int vsync) {
     uint32_t key = (hb[0] | hb[1] << 8 | hb[2] << 16 | (uint32_t)vsync << 24) + 1;
     lane0_t *c = &lane0_cache[(hb[1] & 2) | vsync];    // 1 or 3 in hb[1]: one or two samples
     if (c->key != key) {
@@ -181,66 +188,79 @@ static const uint32_t *lane0_for(const uint8_t *hb, int vsync) {
     return c->w;
 }
 
-// An audio packet: like encode, with lane 0 from the cache
-static void __scratch_x("hdmi") encode_audio(const packet_t *p, int used, int vsync, uint32_t *out) {
-    const uint32_t *l0 = lane0_for(p->hb, vsync);
-    uint32_t acc[8] = { 0 };
-    for (int k = 0; k < used; k++) {
-        const uint8_t *s = p->sb[k];
-        uint8_t e = 0;
-        for (int m = 0; m < 7; m++) {
-            acc[m] |= spread[s[m]] << k;
-            e = bch_table[e ^ s[m]];
-        }
-        acc[7] |= spread[e] << k;
-    }
-    for (int m = 0; m < 8; m++) {                      // four pixels per accumulator
-        uint32_t a = acc[m];
-        const uint32_t *l = &l0[m * 4];
-        uint32_t *o = &out[m * 4];
-        o[0] = l[0] | terc4_l1[a & 15] | terc4_l2[(a >> 4) & 15];
-        o[1] = l[1] | terc4_l1[(a >> 8) & 15] | terc4_l2[(a >> 12) & 15];
-        o[2] = l[2] | terc4_l1[(a >> 16) & 15] | terc4_l2[(a >> 20) & 15];
-        o[3] = l[3] | terc4_l1[(a >> 24) & 15] | terc4_l2[a >> 28];
-    }
-}
-
 // ---- audio
 
 static hdmi_sample_fn source;
 static uint32_t s44;                                   // 44.1 kHz samples sent
-static int16_t cur_l, cur_r;
 static uint32_t iec_frame;                             // position in the 192-frame IEC 60958 block
 static uint32_t rate_acc;                              // 7 samples per 5 lines
+
+// The current sample's subpacket, spread as subpacket 0 with its ECC: each 22,050 Hz sample goes
+// out twice, and is encoded once
+static uint32_t FAST_DATA cur_acc[8];
+// lanes12[b]: one pixel's lane 1 and 2 symbols, for a byte of an accumulator (lane 1 bits 0-3,
+// lane 2 bits 4-7)
+static uint32_t FAST_DATA lanes12[256];
+
+static void lanes12_init(void) {
+    for (int b = 0; b < 256; b++)
+        lanes12[b] = terc4_l1[b & 15] | terc4_l2[b >> 4];
+}
 
 static inline uint8_t parity24(uint32_t x) {
     x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1;
     return (uint8_t)(x & 1);
 }
 
-static void __not_in_flash_func(audio_packet)(int vsync, uint32_t *out) {
-    packet_t p;
-    memset(&p, 0, sizeof p);
+static void FAST_CODE sample_encode(int16_t left, int16_t right) {
+    uint32_t l = (uint32_t)(uint16_t)left << 8, r = (uint32_t)(uint16_t)right << 8;
+    uint8_t s[7] = {
+        (uint8_t)l, (uint8_t)(l >> 8), (uint8_t)(l >> 16),
+        (uint8_t)r, (uint8_t)(r >> 8), (uint8_t)(r >> 16),
+        // V, U and C are 0 (valid sample, no user data, channel status all zero: consumer PCM,
+        // 44.1 kHz); P is even parity over the sample and those bits
+        (uint8_t)(parity24(l) << 3 | parity24(r) << 7),
+    };
+    uint8_t e = 0;
+    for (int m = 0; m < 7; m++) {
+        cur_acc[m] = spread[s[m]];
+        e = bch_table[e ^ s[m]];
+    }
+    cur_acc[7] = spread[e];
+}
+
+static void FAST_CODE audio_packet(int vsync, uint32_t *out) {
     rate_acc += 7;
     int n = 0;
     while (rate_acc >= 5 && n < 4) { rate_acc -= 5; n++; }
+    uint32_t acc[8] = { 0 };                           // pixels 4m to 4m + 3
     uint8_t first = 0;
     for (int i = 0; i < n; i++) {
-        if (!(s44++ & 1)) source(&cur_l, &cur_r);       // each 22,050 Hz sample twice
-        uint32_t l = (uint32_t)(uint16_t)cur_l << 8, r = (uint32_t)(uint16_t)cur_r << 8;
-        uint8_t *s = p.sb[i];
-        s[0] = (uint8_t)l; s[1] = (uint8_t)(l >> 8); s[2] = (uint8_t)(l >> 16);
-        s[3] = (uint8_t)r; s[4] = (uint8_t)(r >> 8); s[5] = (uint8_t)(r >> 16);
-        // V, U and C are 0 (valid sample, no user data, channel status all zero: consumer PCM,
-        // 44.1 kHz); P is even parity over the sample and those bits
-        s[6] = (uint8_t)(parity24(l) << 3 | parity24(r) << 7);
+        if (!(s44++ & 1)) {                            // each 22,050 Hz sample twice
+            int16_t l, r;
+            source(&l, &r);
+            sample_encode(l, r);
+        }
+        for (int m = 0; m < 8; m++)
+            acc[m] |= cur_acc[m] << i;
         if (iec_frame == 0) first |= (uint8_t)(1 << i);
         iec_frame = iec_frame == 191 ? 0 : iec_frame + 1;
     }
-    p.hb[0] = 0x02;
-    p.hb[1] = (uint8_t)((1 << n) - 1);                // samples present, layout 0
-    p.hb[2] = (uint8_t)(first << 4);                  // start of an IEC block
-    encode_audio(&p, n, vsync, out);
+    uint8_t hb[3] = {
+        0x02,
+        (uint8_t)((1 << n) - 1),                       // samples present, layout 0
+        (uint8_t)(first << 4),                         // start of an IEC block
+    };
+    const uint32_t *l0 = lane0_for(hb, vsync);
+    for (int m = 0; m < 8; m++) {                      // four pixels per accumulator
+        uint32_t a = acc[m];
+        const uint32_t *l = &l0[m * 4];
+        uint32_t *o = &out[m * 4];
+        o[0] = l[0] | lanes12[a & 255];
+        o[1] = l[1] | lanes12[(a >> 8) & 255];
+        o[2] = l[2] | lanes12[(a >> 16) & 255];
+        o[3] = l[3] | lanes12[a >> 24];
+    }
 }
 
 // ---- line command lists
@@ -266,7 +286,7 @@ static volatile uint32_t missed;
 static uint build_irq;
 static uint32_t build_cycles, build_lines;             // for hdmi_build_cycles
 
-static void __not_in_flash_func(build_line)(uint32_t line) {
+static void FAST_CODE build_line(uint32_t line) {
     slot_t *s = &slots[line & (SLOTS - 1)];
     s->line = ~0u;                                     // not valid while being written
     uint v = build_v;
@@ -310,7 +330,7 @@ static void __not_in_flash_func(build_line)(uint32_t line) {
     s->line = line;
 }
 
-static void __not_in_flash_func(build_irq_handler)(void) {
+static void FAST_CODE build_irq_handler(void) {
     uint32_t target = want + LOOKAHEAD;
     while ((int32_t)(target - next_build) >= 0) {
         uint32_t t0 = m33_hw->dwt_cyccnt;
@@ -324,6 +344,7 @@ void hdmi_init(hdmi_sample_fn src) {
     source = src;
     bch_init();
     encode_init();
+    lanes12_init();
     fixed_init();
     for (int i = 0; i < SLOTS; i++) {
         slots[i].line = ~0u;

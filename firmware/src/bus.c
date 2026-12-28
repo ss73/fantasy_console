@@ -57,6 +57,9 @@ static uint64_t published;                             // what cpu_pos last said
 static uint64_t next_publish;                          // the next DVI line boundary to publish at
 static uint64_t gate_limit;                            // core 1's position + AHEAD, as last read
 static uint32_t idle;                                  // core 0 cycles spent waiting for core 1
+
+// The write path runs from the XIP cache pinned as SRAM, off the main SRAM core 1 and DMA keep busy
+#define BUS_FAST __in_xip_ram("bus_text")
 static uint32_t wake_frame;
 static uint8_t blit_reg[0x20];
 static uint64_t in_flight[2];                          // ends of the jobs the CPU sees running
@@ -107,7 +110,7 @@ void bus_init(void) {
 
 // ---- core 0: the program's side
 
-static void publish(uint64_t t) {                      // every write before t is queued
+static void BUS_FAST publish(uint64_t t) {                      // every write before t is queued
     if (t > published) {
         published = t;
         wr64(&cpu_pos, t);
@@ -116,7 +119,7 @@ static void publish(uint64_t t) {                      // every write before t i
 
 // Stays within AHEAD of core 1. Before waiting, tells core 1 how far it may go: it may be waiting
 // for the program itself, which has queued everything before this access.
-static void gate(void) {
+static void BUS_FAST gate(void) {
     if (cpu_now <= gate_limit)                         // core 1 only moves on: still allowed
         return;
     gate_limit = rd64(&core1_pos) + AHEAD;
@@ -129,7 +132,7 @@ static void gate(void) {
     idle += m33_hw->dwt_cyccnt - t0;
 }
 
-static void wait_room(volatile uint32_t *head, volatile uint32_t *tail, uint32_t size) {
+static void BUS_FAST wait_room(volatile uint32_t *head, volatile uint32_t *tail, uint32_t size) {
     if (*head - *tail < size)
         return;
     publish(cpu_now - 1);                              // core 1 drains only what it knows is complete
@@ -141,7 +144,7 @@ static void wait_room(volatile uint32_t *head, volatile uint32_t *tail, uint32_t
 
 // Core 1 needs the program's clock only as it passes line starts, which fall on DVI line boundaries,
 // so a write publishes it only when it has crossed one since the last time
-static void publish_lazily(void) {
+static void BUS_FAST publish_lazily(void) {
     if (cpu_now >= next_publish) {
         publish(cpu_now);
         next_publish = (cpu_now / CYCLES_PER_DVI_LINE + 1) * CYCLES_PER_DVI_LINE;
@@ -182,7 +185,7 @@ uint64_t bus_now(void) {
     return cpu_now;
 }
 
-void bus_write(uint8_t reg, uint8_t val) {
+void BUS_FAST bus_write(uint8_t reg, uint8_t val) {
     cpu_now += 4;
     if (reg >= 0x40 && reg < 0x60) {                   // blitter: its registers stay on core 0
         uint8_t r = reg - 0x40;

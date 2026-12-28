@@ -36,6 +36,7 @@ target_include_directories(console PRIVATE ${CORE})
 set_source_files_properties(src/assets.S PROPERTIES COMPILE_OPTIONS "-Wa,-I${ROM}")
 # run everything from SRAM: the video code must never wait for flash
 pico_set_binary_type(console copy_to_ram)
+pico_use_xip_cache_as_ram(console)          # the XIP cache as 16 KB of SRAM on its own port (hdmi.c)
 target_compile_options(console PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # what runs: the VDP demo, the teapot, the DVI test card or the compositor stress test; HDMI audio or
 # plain DVI

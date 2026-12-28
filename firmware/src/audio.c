@@ -190,7 +190,7 @@ void audio_fill(void) {
     }
 }
 
-void audio_sample(int16_t *left, int16_t *right) {
+void __in_xip_ram("audio_text") audio_sample(int16_t *left, int16_t *right) {
     if (tail != head) {
         last = ring[tail & (RING - 1)];
         __dmb();

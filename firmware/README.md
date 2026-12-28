@@ -30,10 +30,11 @@ come next.
   are TERC4-coded with their BCH codes and sent as raw HSTX words around the
   TMDS-encoded pixels, with the video preamble and guard band HDMI needs. An
   interrupt on core 0, below the video one and above USB, builds each line's
-  command list 16 lines ahead: about 1,270 of the 8,000 cycles per line (the
-  encoder and its tables sit in core 0's scratch banks, away from the SRAM
-  core 1 renders from). Build with `cmake -DCONSOLE_HDMI=0` for plain
-  DVI, for monitors that refuse HDMI.
+  command list 16 lines ahead: about 560 of the 8,000 cycles per line. Each
+  slot keeps its list, and only the audio packet's 32 words are rewritten;
+  each sample, sent twice, is encoded once, the packet header's lane is
+  cached, and one table lookup gives a pixel's two data lanes. Build with
+  `cmake -DCONSOLE_HDMI=0` for plain DVI, for monitors that refuse HDMI.
 - **APU mixer** (`src/audio.c`): `emulator/src/core/apu_synth.c`, the same
   synth the emulator uses (4 oscillator voices, 2 PCM FIFO voices and the
   resonant filter, mono at 22,050 Hz), runs on core 1 after every line,
@@ -117,7 +118,9 @@ come next.
   HDMI builder's and the mixer's cycles and audio underruns over the Pico's
   USB serial port, with a start-up benchmark of each part of one line.
 - **Everything runs from SRAM** (`copy_to_ram`), so video never waits for
-  flash.
+  flash. With flash unused after boot, the XIP cache is pinned as 16 KB of
+  SRAM on its own bus port (`pico_use_xip_cache_as_ram`), holding core 0's
+  per-line HDMI builder and the I/O page write path (`__in_xip_ram`).
 
 ## Compositor timing
 
