@@ -23,6 +23,7 @@ uint32_t bus_frame_cycles(void);            // CPU cycles from the last vsync to
 uint64_t bus_next_vblank(void);             // the CPU cycle of the next vertical blank
 void bus_wait_until(uint64_t cycle);        // idle until then, as a busy loop on the CPU would
 uint64_t bus_blit_cycles(void);             // modelled blitter cycles of every job so far
+uint32_t bus_idle_cycles(void);             // core 0 cycles spent waiting for core 1 so far (wraps)
 
 // core 1: before each frame and line, apply everything up to the line's start cycle
 void bus_frame(uint32_t frame);

@@ -16,6 +16,7 @@
 #include "dvi.h"
 #include "hdmi.h"
 #include "pico/stdio.h"
+#include "hardware/structs/m33.h"
 #include "sidplay.h"
 
 extern const uint8_t sid_tune[], sid_tune_end[];
@@ -38,6 +39,7 @@ static sidplay sp;
 static uint64_t t0;                                    // CPU cycle the song started at
 static uint64_t call_c64;                              // C64 cycle the current call started at
 static uint32_t longest;                               // longest play call this second, C64 cycles
+static uint32_t play_cyc, draw_cyc;                    // core 0 cycles this second, waits excluded
 
 // what the program has written to the APU, for the display
 static struct {
@@ -300,6 +302,8 @@ void sidplayer_line(int y, uint32_t *out) {
 // ---- core 0: the program
 
 void sidplayer_run(void) {
+    m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;             // core 0's cycle counter, for the status
+    m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
     bool ok = sid_load(&sp, sid_tune, (uint32_t)(sid_tune_end - sid_tune), on_apu, NULL);
     bus_start();
     setup();
@@ -324,12 +328,16 @@ void sidplayer_run(void) {
         if (next < bus_next_vblank()) {
             bus_wait_until(next);
             call_c64 = sp.total;
+            uint32_t c0 = m33_hw->dwt_cyccnt, i0 = bus_idle_cycles();
             sid_play(&sp);
+            play_cyc += (m33_hw->dwt_cyccnt - c0) - (bus_idle_cycles() - i0);
             if (sp.now > longest)
                 longest = sp.now;
             continue;
         }
+        uint32_t c0 = m33_hw->dwt_cyccnt, i0 = bus_idle_cycles();
         draw(frames);                                  // a frame: the screen, then sleep to vblank
+        draw_cyc += (m33_hw->dwt_cyccnt - c0) - (bus_idle_cycles() - i0);
         bus_vsync_begin();
         int c = getchar_timeout_us(0);                 // keys over USB serial, while asleep
         int to = song;
@@ -338,7 +346,7 @@ void sidplayer_run(void) {
         else if (c >= '1' && c <= '9' && c - '0' <= sp.info.songs) to = c - '0';
         else if (c == 'r') to = -song;
         if (++second == 60) {
-            static char line[160];
+            static char line[320];
             char *p = put_s(line, "sid: song ");
             p = put_u(p, (uint32_t)song, 0);
             p = put_s(p, ", play call max ");
@@ -349,7 +357,20 @@ void sidplayer_run(void) {
             p = put_u(p, hdmi_missed_lines(), 0);
             p = put_s(p, " lines without audio, ");
             p = put_u(p, audio_underruns(), 0);
-            p = put_s(p, " underruns");
+            p = put_s(p, " underruns; core 0: tune ");
+            p = put_u(p, play_cyc / 2520000, 0);       // percent of 252 MHz
+            *p++ = '.';
+            p = put_u(p, play_cyc / 252000 % 10, 0);
+            p = put_s(p, "%, screen ");
+            p = put_u(p, draw_cyc / 2520000, 0);
+            *p++ = '.';
+            p = put_u(p, draw_cyc / 252000 % 10, 0);
+            p = put_s(p, "%, HDMI builder ");
+            p = put_u(p, hdmi_build_cycles(), 0);
+            p = put_s(p, " a line; core 1: mixer ");
+            p = put_u(p, audio_cycles_per_sample(), 0);
+            p = put_s(p, " a sample");
+            play_cyc = draw_cyc = 0;
             *p = 0;
             stdio_puts_raw(line);
             second = 0;

@@ -20,6 +20,7 @@
 #include "audio.h"
 #include "blit.h"
 #include "dvi.h"
+#include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 #include "pico.h"
 
@@ -55,6 +56,7 @@ static uint64_t cpu_now, frame_start, wake;
 static uint64_t published;                             // what cpu_pos last said
 static uint64_t next_publish;                          // the next DVI line boundary to publish at
 static uint64_t gate_limit;                            // core 1's position + AHEAD, as last read
+static uint32_t idle;                                  // core 0 cycles spent waiting for core 1
 static uint32_t wake_frame;
 static uint8_t blit_reg[0x20];
 static uint64_t in_flight[2];                          // ends of the jobs the CPU sees running
@@ -121,16 +123,20 @@ static void gate(void) {
     if (cpu_now <= gate_limit)
         return;
     publish(cpu_now - 1);
+    uint32_t t0 = m33_hw->dwt_cyccnt;
     while (cpu_now > (gate_limit = rd64(&core1_pos) + AHEAD))
         tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
 }
 
 static void wait_room(volatile uint32_t *head, volatile uint32_t *tail, uint32_t size) {
     if (*head - *tail < size)
         return;
     publish(cpu_now - 1);                              // core 1 drains only what it knows is complete
+    uint32_t t0 = m33_hw->dwt_cyccnt;
     while (*head - *tail >= size)
         tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
 }
 
 // Core 1 needs the program's clock only as it passes line starts, which fall on DVI line boundaries,
@@ -260,11 +266,17 @@ void bus_wait_until(uint64_t t) {
 }
 
 uint32_t bus_vsync_end(void) {
+    uint32_t t0 = m33_hw->dwt_cyccnt;
     while (wake > rd64(&core1_pos) + AHEAD)
         tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
     cpu_now = frame_start = wake;
     retire();
     return wake_frame;
+}
+
+uint32_t bus_idle_cycles(void) {
+    return idle;
 }
 
 uint64_t bus_blit_cycles(void) {

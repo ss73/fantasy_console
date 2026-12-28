@@ -10,6 +10,11 @@
 // Packets are 32 pixels: lane 0 carries HSYNC, VSYNC, one bit of the BCH-protected header and a
 // "not the first pixel" flag; lanes 1 and 2 carry the four BCH-protected subpackets two bits per
 // pixel each. Every 4-bit group is TERC4-coded into a 10-bit symbol.
+//
+// Per line only the audio packet changes. Each line's command list stays in its slot, and a slot is
+// rewritten in full only when it held a different kind of line (VSYNC level, active or not, which
+// fixed packet); otherwise just the audio packet's 32 words are. Audio packet headers come in a few
+// kinds, so their lane 0 words are kept encoded too.
 
 #include "hdmi.h"
 
@@ -153,6 +158,53 @@ static void fixed_init(void) {
     for (int v = 0; v < 2; v++) encode(&p, 4, v, fixed[PK_ACR][v]);
 }
 
+// Lane 0 of an audio packet depends only on its header and VSYNC: the common headers (one or two
+// samples, no IEC block start) are kept encoded, any other is encoded when it comes
+typedef struct {
+    uint32_t key;                                      // header bytes and VSYNC, plus 1; 0 empty
+    uint32_t w[32];
+} lane0_t;
+static lane0_t lane0_cache[4];
+
+static const uint32_t *lane0_for(const uint8_t *hb, int vsync) {
+    uint32_t key = (hb[0] | hb[1] << 8 | hb[2] << 16 | (uint32_t)vsync << 24) + 1;
+    lane0_t *c = &lane0_cache[(hb[1] & 2) | vsync];    // 1 or 3 in hb[1]: one or two samples
+    if (c->key != key) {
+        uint32_t hdr = hb[0] | hb[1] << 8 | hb[2] << 16 | (uint32_t)bch(hb, 3) << 24;
+        uint32_t c0 = (uint32_t)vsync << 1;
+        for (int i = 0; i < 32; i++) {
+            c->w[i] = terc4[c0 | ((hdr >> i) & 1) << 2];
+            c0 = (uint32_t)vsync << 1 | 8;
+        }
+        c->key = key;
+    }
+    return c->w;
+}
+
+// An audio packet: like encode, with lane 0 from the cache
+static void __scratch_x("hdmi") encode_audio(const packet_t *p, int used, int vsync, uint32_t *out) {
+    const uint32_t *l0 = lane0_for(p->hb, vsync);
+    uint32_t acc[8] = { 0 };
+    for (int k = 0; k < used; k++) {
+        const uint8_t *s = p->sb[k];
+        uint8_t e = 0;
+        for (int m = 0; m < 7; m++) {
+            acc[m] |= spread[s[m]] << k;
+            e = bch_table[e ^ s[m]];
+        }
+        acc[7] |= spread[e] << k;
+    }
+    for (int m = 0; m < 8; m++) {                      // four pixels per accumulator
+        uint32_t a = acc[m];
+        const uint32_t *l = &l0[m * 4];
+        uint32_t *o = &out[m * 4];
+        o[0] = l[0] | terc4_l1[a & 15] | terc4_l2[(a >> 4) & 15];
+        o[1] = l[1] | terc4_l1[(a >> 8) & 15] | terc4_l2[(a >> 12) & 15];
+        o[2] = l[2] | terc4_l1[(a >> 16) & 15] | terc4_l2[(a >> 20) & 15];
+        o[3] = l[3] | terc4_l1[(a >> 24) & 15] | terc4_l2[a >> 28];
+    }
+}
+
 // ---- audio
 
 static hdmi_sample_fn source;
@@ -188,7 +240,7 @@ static void __not_in_flash_func(audio_packet)(int vsync, uint32_t *out) {
     p.hb[0] = 0x02;
     p.hb[1] = (uint8_t)((1 << n) - 1);                // samples present, layout 0
     p.hb[2] = (uint8_t)(first << 4);                  // start of an IEC block
-    encode(&p, n, vsync, out);
+    encode_audio(&p, n, vsync, out);
 }
 
 // ---- line command lists
@@ -197,9 +249,12 @@ static void __not_in_flash_func(audio_packet)(int vsync, uint32_t *out) {
 #define SLOTS 32                                       // a power of two, more than LOOKAHEAD + 2
 #define SLOT_WORDS 88
 
+#define AUDIO_AT 9                                     // where the audio packet starts in a list
+
 typedef struct {
     volatile uint32_t line;                            // which line this slot holds
     uint32_t n;
+    uint32_t kind;                                     // what the rest of the list is for; 0 none
     uint32_t w[SLOT_WORDS];
 } slot_t;
 
@@ -218,7 +273,15 @@ static void __not_in_flash_func(build_line)(uint32_t line) {
     build_v = build_v + 1 == V_TOTAL ? 0 : build_v + 1;
     int vs = (v >= V_FRONT && v < V_FRONT + V_SYNC) ? 0 : 1;
     bool active = v >= V_START;
+    int pk = v == 0 ? PK_AVI : v == 1 ? PK_AUDIO_INFO : (v & 31) == 2 ? PK_ACR : PK_NULL;
+    uint32_t kind = 1 + (uint32_t)pk + 4 * (uint32_t)vs + 8 * (uint32_t)active;
     uint32_t *w = s->w;
+    if (s->kind == kind) {                             // the same list as before: new audio only
+        audio_packet(vs, &w[AUDIO_AT]);
+        __compiler_memory_barrier();
+        s->line = line;
+        return;
+    }
     uint n = 0;
     w[n++] = CMD_RAW_REPEAT | H_FRONT;  w[n++] = ctrl(vs, 1, 0, 0);
     w[n++] = CMD_RAW_REPEAT | 4;        w[n++] = ctrl(vs, 0, 0, 0);
@@ -226,8 +289,7 @@ static void __not_in_flash_func(build_line)(uint32_t line) {
     w[n++] = CMD_RAW | 68;
     uint32_t guard = word3(terc4[0xc | vs << 1], GUARD_DATA, GUARD_DATA);
     w[n++] = guard; w[n++] = guard;
-    audio_packet(vs, &w[n]); n += 32;
-    int pk = v == 0 ? PK_AVI : v == 1 ? PK_AUDIO_INFO : (v & 31) == 2 ? PK_ACR : PK_NULL;
+    audio_packet(vs, &w[n]); n += 32;                  // at AUDIO_AT
     memcpy(&w[n], fixed[pk][vs], 32 * sizeof(uint32_t)); n += 32;
     w[n++] = guard; w[n++] = guard;
     w[n++] = CMD_RAW_REPEAT | (H_SYNC - 4 - 8 - 2 - 64 - 2);
@@ -243,6 +305,7 @@ static void __not_in_flash_func(build_line)(uint32_t line) {
         w[n++] = CMD_RAW_REPEAT | (H_BACK + H_ACTIVE); w[n++] = ctrl(vs, 1, 0, 0);
     }
     s->n = n;
+    s->kind = kind;
     __compiler_memory_barrier();
     s->line = line;
 }
@@ -262,8 +325,10 @@ void hdmi_init(hdmi_sample_fn src) {
     bch_init();
     encode_init();
     fixed_init();
-    for (int i = 0; i < SLOTS; i++)
+    for (int i = 0; i < SLOTS; i++) {
         slots[i].line = ~0u;
+        slots[i].kind = 0;
+    }
     next_build = 0;
     build_v = 0;
     want = 0;
