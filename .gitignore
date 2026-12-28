@@ -15,3 +15,6 @@ _autosave-*
 ~*.lck
 hardware/build/
 __pycache__/
+
+# Pico firmware build output
+firmware/build/
