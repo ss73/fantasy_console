@@ -230,7 +230,7 @@ static uint8_t mem_peek(debugger *d, machine *m, uint16_t a, bool *io)
     if (a >= 0xA000 && a < 0xC000) return m->ram_bank[d->mem_ram_bank][a - 0xA000];
     if (a >= 0xC000) {
         int bank = a >= 0xFFFA ? 0 : d->mem_rom_bank;
-        return (bank < ROM_BANKS && m->rom_present[bank]) ? m->rom[bank][a - 0xC000] : 0xFF;
+        return (bank < ROM_BANKS && m->rom[bank]) ? m->rom[bank][a - 0xC000] : 0xFF;
     }
     if (a < 2) return a ? m->rom_sel : m->ram_sel;
     return m->ram[a];

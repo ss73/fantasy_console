@@ -36,22 +36,41 @@ target_include_directories(console PRIVATE ${CORE})
 set_source_files_properties(src/assets.S PROPERTIES COMPILE_OPTIONS "-Wa,-I${ROM}")
 # run everything from SRAM: the video code must never wait for flash
 pico_set_binary_type(console copy_to_ram)
-pico_use_xip_cache_as_ram(console)          # the XIP cache as 16 KB of SRAM on its own port (hdmi.c)
 target_compile_options(console PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # what runs: the VDP demo, the teapot, the DVI test card or the compositor stress test; HDMI audio or
 # plain DVI
 set(CONSOLE_TESTCARD 0 CACHE STRING "1: show the DVI test card")
 set(CONSOLE_STRESS 0 CACHE STRING "1: run the VDP compositor stress test")
 set(CONSOLE_TEAPOT 0 CACHE STRING "1: the teapot demo, drawn through the chips' registers")
+set(CONSOLE_CPUBENCH 0 CACHE STRING "1: benchmark the 65C02 core on core 0 (Klaus Dormann's test)")
 set(CONSOLE_SID 0 CACHE STRING "1: the SID player, playing CONSOLE_SID_FILE")
 set(CONSOLE_SID_FILE ${CMAKE_CURRENT_LIST_DIR}/sid/console_test.sid CACHE FILEPATH "The SID player's tune (PSID)")
+set(CONSOLE_MACHINE 0 CACHE STRING "1: the 65C02 console: kernal, BASIC and the demo carts, with a launcher")
+# the emulator's build has the ROMs and carts: make -C ../emulator
+set(CONSOLE_EMU_BUILD ${CMAKE_CURRENT_LIST_DIR}/../emulator/build CACHE PATH "The emulator's build directory")
+set(CONSOLE_CARTS hello brk tune bobs cube stackfall term CACHE STRING "The carts in flash, from CONSOLE_EMU_BUILD")
 set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
+# the XIP cache as 16 KB of SRAM on its own port (hdmi.c), except in the 65C02 console: it keeps its
+# cold code in flash (ld/), which needs the cache to run at a reasonable speed
+if(NOT CONSOLE_MACHINE)
+    pico_use_xip_cache_as_ram(console)
+else()
+    pico_add_linker_script_override_path(console ${CMAKE_CURRENT_LIST_DIR}/ld)
+endif()
 target_compile_definitions(console PRIVATE CONSOLE_TESTCARD=${CONSOLE_TESTCARD}
     CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_TEAPOT=${CONSOLE_TEAPOT} CONSOLE_SID=${CONSOLE_SID}
+    CONSOLE_CPUBENCH=${CONSOLE_CPUBENCH} CONSOLE_MACHINE=${CONSOLE_MACHINE}
     CONSOLE_HDMI=${CONSOLE_HDMI})
 # the programs on core 0 are built only when chosen, so their memory goes to the one that runs
 if(CONSOLE_TEAPOT)
     target_sources(console PRIVATE src/teapot.c src/teapot_geom.c)
+endif()
+if(CONSOLE_CPUBENCH)
+    set(CPUBENCH_FILE ${CMAKE_CURRENT_LIST_DIR}/../emulator/tests/data/6502_functional_test.bin)
+    target_sources(console PRIVATE src/cpubench.c src/cpubench_bin.S ${CORE}/cpu65c02.c)
+    set_source_files_properties(src/cpubench_bin.S PROPERTIES
+        COMPILE_DEFINITIONS "CPUBENCH_FILE=\"${CPUBENCH_FILE}\""
+        OBJECT_DEPENDS ${CPUBENCH_FILE})
 endif()
 if(CONSOLE_SID)
     target_sources(console PRIVATE src/sidplayer.c src/sidplay.c src/sid_tune.S ${CORE}/cpu65c02.c)
@@ -59,6 +78,41 @@ if(CONSOLE_SID)
         COMPILE_DEFINITIONS "SID_FILE=\"${CONSOLE_SID_FILE}\""
         OBJECT_DEPENDS ${CONSOLE_SID_FILE})
 endif()
+if(CONSOLE_MACHINE)
+    # the ROMs and carts stay in flash (.flashdata); the kernal and the ROM banks in use are copied in
+    set(ROMS_S ${CMAKE_CURRENT_BINARY_DIR}/console_roms.S)
+    set(ROMS_DEPS "")
+    set(S "    .section .flashdata.console_roms,\"a\"\n")
+    foreach(R kernal basic monitor)
+        string(APPEND S "    .balign 4\n    .global rom_${R}, rom_${R}_end\nrom_${R}:\n    .incbin \"${CONSOLE_EMU_BUILD}/${R}.bin\"\nrom_${R}_end:\n")
+        list(APPEND ROMS_DEPS ${CONSOLE_EMU_BUILD}/${R}.bin)
+    endforeach()
+    string(APPEND S "    .balign 4\n    .global console_carts\nconsole_carts:\n")
+    set(I 0)
+    foreach(C ${CONSOLE_CARTS})
+        string(APPEND S "    .word cart_name${I}, cart${I}, cart${I}_end - cart${I}\n")
+        math(EXPR I "${I} + 1")
+    endforeach()
+    string(APPEND S "    .word 0, 0, 0\n")
+    set(I 0)
+    foreach(C ${CONSOLE_CARTS})
+        string(APPEND S "cart_name${I}:\n    .asciz \"${C}\"\n    .balign 4\ncart${I}:\n    .incbin \"${CONSOLE_EMU_BUILD}/${C}.cart\"\ncart${I}_end:\n")
+        list(APPEND ROMS_DEPS ${CONSOLE_EMU_BUILD}/${C}.cart)
+        math(EXPR I "${I} + 1")
+    endforeach()
+    file(WRITE ${ROMS_S}.in "${S}")
+    configure_file(${ROMS_S}.in ${ROMS_S} COPYONLY)    # rewritten only when it changes
+    set_source_files_properties(${ROMS_S} PROPERTIES OBJECT_DEPENDS "${ROMS_DEPS}")
+    target_sources(console PRIVATE src/console.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
+        ${CORE}/mxu.c ${CORE}/modem.c)
+    # the machine without the VDP and APU state core 1 keeps, its RAM only up to the I/O page; the
+    # queues between the cores smaller, to fit RAM banks and ROM copies
+    target_compile_definitions(console PRIVATE MACHINE_CHIPS_EXTERNAL MACHINE_NO_FB
+        MACHINE_RAM_SIZE=0x9F00 EVENTS=256 APU_EVENTS=256 BLIT_QUEUE=64 BLIT_SPANS=16 DVI_RING=16)   # (jobs from console.c carry no spans)
+    set_source_files_properties(${CORE}/mxu.c PROPERTIES COMPILE_OPTIONS -Os)   # 21 KB at -O2
+endif()
+# the emulator's output ring is not used here (core 1 has its own)
+target_compile_definitions(console PRIVATE APU_OUT_SIZE=1)
 target_link_libraries(console
     pico_stdlib
     pico_multicore

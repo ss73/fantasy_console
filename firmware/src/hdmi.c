@@ -21,14 +21,15 @@
 #include <string.h>
 
 #include "dvi_timing.h"
+#include "fast.h"
 #include "hardware/irq.h"
 #include "hardware/structs/m33.h"
 #include "pico.h"
 
 // The per-line path runs from the XIP cache, pinned as 16 KB of SRAM on its own bus port, away from
 // the main SRAM that core 1 and the video DMA keep busy
-#define FAST_CODE __in_xip_ram("hdmi_text")
-#define FAST_DATA __in_xip_ram("hdmi_data")
+#define FAST_CODE XIP_FAST("hdmi_text")
+#define FAST_DATA XIP_FAST("hdmi_data")
 
 // ---- symbols
 

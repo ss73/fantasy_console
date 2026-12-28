@@ -12,7 +12,7 @@ void apu_reset(machine *m)
 void apu_run_to(machine *m, uint64_t cycle)
 {
     apu *a = &m->apu;
-    uint64_t target = cycle * APU_RATE / CPU_HZ;
+    uint64_t target = cycle * APU_RATE / CYCLES_PER_SECOND;
     while (a->samples_done < target) {
         bool half = false;
         int16_t s = apu_synth_sample(a, &half);

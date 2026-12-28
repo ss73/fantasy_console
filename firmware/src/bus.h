@@ -34,4 +34,24 @@ uint64_t bus_vblank_cycle(uint32_t frame);  // the CPU cycle vertical blank star
 // core 1, the APU mixer: whether the program has passed a cycle (so every write before it is
 // queued), and the next APU write at or before it, if any
 bool bus_apu_ready(uint64_t cycle);
-bool bus_apu_next(uint64_t cycle, uint8_t *reg, uint8_t *val);
+bool bus_apu_next(uint32_t sample, uint8_t *reg, uint8_t *val);
+
+// The program's audio origin, the CPU cycle of sample 0 (core 0 sets it before its first APU write)
+void bus_audio_origin(uint64_t cycle);
+uint64_t bus_audio_origin_cycle(void);
+
+// core 0, the 65C02 console (console.c): it keeps the clock itself, as the start of the instruction
+// making each access, and runs the blitter's registers and timing as the emulator does
+void bus_set_now(uint64_t cycle);           // the CPU is here: publish, and stay within reach of core 1
+void bus_vdp_write(uint8_t reg, uint8_t val, uint32_t addr);   // addr: the VRAM byte a data port write hits
+void bus_vdp_reset(void);                   // the VDP's registers to their reset state, now
+void bus_vdp_read(uint8_t reg);             // the CPU read a data port: its address steps on core 1 too
+void bus_quiesce(void);                     // wait until core 1 has applied every write (at a frame start)
+void bus_idle_until(uint64_t cycle);        // nothing until then: core 1 may go on meanwhile, unheld
+void bus_apu_write(uint8_t reg, uint8_t val);
+void bus_apu_write_at(uint32_t sample, uint8_t reg, uint8_t val);   // ...the sample it reaches known
+void bus_blit_commit(const blit_job *j);    // a job completes now: core 1 runs it at this point
+void bus_blit_drain(void);                  // wait until core 1 has run every committed job
+uint8_t bus_vram_read(uint32_t addr);       // VRAM as the CPU sees it, its pending writes included
+void bus_wait_core1(uint64_t cycle);        // wait until core 1 has drawn every line before cycle
+bool bus_apu_idle(void);                    // the mixer has taken every APU write

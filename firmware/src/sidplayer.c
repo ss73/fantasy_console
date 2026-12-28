@@ -306,6 +306,7 @@ void sidplayer_run(void) {
     m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
     bool ok = sid_load(&sp, sid_tune, (uint32_t)(sid_tune_end - sid_tune), on_apu, NULL);
     bus_start();
+    audio_bus_start(bus_now());                        // the tune's sample 0 is here
     setup();
     text(1, 1, 7, "SID PLAYER");
     text(1, 27, 12, "+ - 1-9 R OVER USB SERIAL: SONGS");

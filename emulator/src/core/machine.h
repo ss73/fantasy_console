@@ -19,11 +19,19 @@
 #define DVI_LINES           525
 #define CYCLES_PER_DVI_LINE 254
 #define CYCLES_PER_FRAME    (DVI_LINES * CYCLES_PER_DVI_LINE)
+/* 60 frames a second: the clock everything real-time follows, audio included
+ * (22,050 samples per 8,001,000 cycles, one every 2540/7 cycles) */
+#define CYCLES_PER_SECOND   (CYCLES_PER_FRAME * 60u)
 #define SCREEN_W            320
 #define SCREEN_H            240
 #define VBLANK_DVI_LINE     480
 
 /* ---- memory ------------------------------------------------------------ */
+/* Fixed RAM backing: only $0000-$9EFF is used, which is all the Pico 2 build
+ * keeps (-DMACHINE_RAM_SIZE=0x9F00). */
+#ifndef MACHINE_RAM_SIZE
+#define MACHINE_RAM_SIZE 0x10000
+#endif
 #define RAM_BANKS   16
 #define ROM_BANKS   131         /* 0 kernal, 1 monitor, 2 BASIC, 3-130 cart */
 #define ROM_BANK_CART_FIRST 3
@@ -54,6 +62,10 @@ typedef struct host_if {
     uint32_t (*save_load)(void *ctx, uint8_t *dst, uint32_t max);
     int  (*save_store)(void *ctx, const uint8_t *src, uint32_t len);
     void (*return_to_launcher)(void *ctx);
+    /* The program selected a ROM bank that is not mapped (m->rom[bank] is
+     * NULL): the host may map it now with machine_set_rom_bank, possibly
+     * unmapping another. The Pico 2 serves cart banks from a cache this way. */
+    void (*rom_select)(void *ctx, int bank);
     /* BASIC files in the console's /basic folder. mode 0 = read, 1 = create or
      * truncate for writing, 2 = read a text listing of the folder (name
      * ignored). Returns a handle >= 0 or -1; size in *size. */
@@ -114,7 +126,9 @@ typedef struct blitter {
 /* ---- APU ---------------------------------------------------------------- */
 #define APU_RATE        22050
 #define APU_PCM_FIFO    2048
-#define APU_OUT_SIZE    8192
+#ifndef APU_OUT_SIZE
+#define APU_OUT_SIZE    8192    /* the emulator's output ring; the Pico 2 build has its own */
+#endif
 
 typedef struct apu_voice {
     /* registers */
@@ -211,10 +225,10 @@ typedef struct machine {
     uint64_t frame_base;        /* cycle at which the current frame started */
     uint32_t stall;             /* cycles added by the current instruction's I/O */
 
-    uint8_t ram[0x10000];       /* CPU address space backing (fixed RAM) */
+    uint8_t ram[MACHINE_RAM_SIZE];      /* CPU address space backing (fixed RAM) */
     uint8_t ram_bank[RAM_BANKS][0x2000];
-    uint8_t (*rom)[0x4000];     /* ROM_BANKS banks, allocated by machine_create */
-    bool rom_present[ROM_BANKS];
+    const uint8_t *rom[ROM_BANKS];      /* each bank's 16 KB, NULL if not mapped */
+    uint8_t (*rom_store)[0x4000];       /* machine_load_rom_bank's copies (machine_create) */
     uint8_t ram_sel, rom_sel;
 
     /* system block */
@@ -226,15 +240,21 @@ typedef struct machine {
     uint32_t cycles_latch;
     uint32_t rng;
 
+#ifndef MACHINE_CHIPS_EXTERNAL
+    /* The Pico 2 keeps these on core 1 instead (-DMACHINE_CHIPS_EXTERNAL); the
+     * machine reaches them only through the vdp_ and apu_ functions below. */
     vdp vdp;
-    blitter blit;
     apu apu;
+#endif
+    blitter blit;
     mxu mxu;
     input in;
     storage st;
     modem mdm;
 
+#ifndef MACHINE_NO_FB
     uint16_t fb[SCREEN_H][SCREEN_W];    /* RGB565 output of the last frame */
+#endif
     host_if host;
 
     /* frame position, so a frame can stop at a breakpoint and resume */
@@ -261,6 +281,9 @@ enum { PROF_CPU, PROF_IDLE, PROF_BLIT, PROF_MXU };
 
 machine *machine_create(const host_if *host);
 void machine_destroy(machine *m);
+/* Sets up a machine in place, without ROM storage (machine_load_rom_bank then
+ * does nothing; map banks with machine_set_rom_bank). For the Pico 2. */
+void machine_init(machine *m, const host_if *host);
 void machine_reset(machine *m);         /* power-on style reset of all chips */
 /* Runs to the end of the frame. Returns false if the debugger stopped it
  * early (a breakpoint or a finished step); calling again resumes. */
@@ -270,6 +293,8 @@ uint8_t machine_peek(machine *m, uint16_t addr);
 
 /* Load a 16 KB ROM bank (shorter data is padded with $FF). */
 void machine_load_rom_bank(machine *m, int bank, const uint8_t *data, uint32_t len);
+/* Map a ROM bank to 16 KB the host keeps (NULL unmaps it). */
+void machine_set_rom_bank(machine *m, int bank, const uint8_t *data);
 /* Write bytes into CPU space; addresses in $A000-$BFFF go to the given RAM bank. */
 void machine_poke(machine *m, uint16_t addr, uint8_t bank, const uint8_t *data, uint32_t len);
 
@@ -283,6 +308,7 @@ uint32_t machine_take_audio(machine *m, int16_t *dst, uint32_t max);
 
 /* ---- internal, shared between chip files -------------------------------- */
 void machine_raise_irq(machine *m, uint8_t bits);
+void machine_timers_update(machine *m);         /* fire timers due by m->now */
 void machine_update_irq(machine *m);
 void machine_io_write_internal(machine *m, uint8_t reg, uint8_t value);   /* display list, Lua */
 uint8_t machine_io_read_internal(machine *m, uint8_t reg);                /* Lua peek */
@@ -332,6 +358,9 @@ void apu_run_to(machine *m, uint64_t cycle);
 /* the synth alone (apu_synth.c), for hosts that clock it themselves */
 void apu_synth_reset(apu *a);
 int16_t apu_synth_sample(apu *a, bool *half);   /* *half: a PCM FIFO fell below half full */
+/* Only the PCM FIFOs' progress through one sample, as apu_synth_sample makes it:
+ * for keeping their levels where the mixer runs elsewhere (the Pico 2's core 0). */
+void apu_synth_pcm_tick(apu *a, bool *half);
 uint8_t apu_synth_read(const apu *a, uint8_t reg);
 void apu_synth_write(apu *a, uint8_t reg, uint8_t value);
 

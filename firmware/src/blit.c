@@ -13,9 +13,15 @@
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 
-#define QUEUE 512                                      // jobs; a power of two
-#define SPANS 4096                                     // TRI rows handed to core 1; a power of two
-#define SPAN_CAP 1024                                  // a TRI with more rows draws the slow way
+#ifndef BLIT_QUEUE
+#define BLIT_QUEUE 512                                 // jobs; a power of two
+#endif
+#ifndef BLIT_SPANS
+#define BLIT_SPANS 4096                                // TRI rows handed to core 1; a power of two
+#endif
+#define QUEUE BLIT_QUEUE
+#define SPANS BLIT_SPANS
+#define SPAN_CAP (SPANS / 4)                           // a TRI with more rows draws the slow way
 #define NO_SPANS UINT32_MAX
 
 typedef struct {
@@ -106,6 +112,10 @@ bool blit_go(const blit_job *j, uint64_t cycle) {
     pend_cost = (uint32_t)(d.end - start);
     last_end = d.end;
     return blit_push(&d);
+}
+
+uint32_t blit_pending(void) {
+    return q_head - q_tail;
 }
 
 bool blit_next_end(uint64_t *end) {

@@ -142,7 +142,7 @@ int main(int argc, char **argv)
         program = NULL;
     }
     if (emu_load_kernal(m, kernal, err, sizeof err)) { fprintf(stderr, "fcrun: %s\n", err); return 1; }
-    if (no_basic) m->rom_present[2] = false;
+    if (no_basic) machine_set_rom_bank(m, 2, NULL);
     if (emu_load_program(m, &host, program, err, sizeof err)) {
         fprintf(stderr, "fcrun: %s\n", err);
         return 1;

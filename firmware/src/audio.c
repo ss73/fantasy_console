@@ -1,11 +1,11 @@
 // The APU on core 1: the emulator's synth (apu_synth.c) fills a ring of 22,050 Hz samples a little
 // ahead of the HDMI output, which core 0's data-island builder drains.
 //
-// With a program on core 0 (audio_use_bus), its APU writes come through bus.c, each applied before
-// the first sample at or after its CPU cycle. Sample n belongs to CPU cycle n x 2,540 / 7 (22,050
-// a second at 254 cycles a line, 31,500 lines a second) from a start fixed once against the video
-// timing, a frame earlier than the sample is heard, so the program has a frame's slack before a
-// sample would have to wait for it. Otherwise a short jingle written straight into the APU's
+// With a program on core 0 (audio_use_bus), its APU writes come through bus.c. Sample k is CPU
+// cycle origin + k x 2,540 / 7 (22,050 a second at 254 cycles a line, 31,500 lines a second), the
+// origin set by the program (audio_bus_start), and a write applies before the first sample whose
+// cycle is past it, the emulator's rule. Sample 0 is placed in the ring a frame later than its CPU
+// cycle is shown on screen, so the program has a frame's slack before a sample waits for it. Otherwise a short jingle written straight into the APU's
 // registers checks every kind of voice: a pulse lead, a triangle bass, noise hi-hats and a PCM kick
 // drum through a FIFO. It plays once in full, then each part on its own, with a caption.
 
@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "bus.h"
+#include "fast.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 #include "machine.h"
@@ -29,18 +30,26 @@ static volatile uint32_t head, tail;                   // head written by core 1
 static int16_t last;
 static volatile uint32_t underruns;
 static uint32_t cyc_sum, cyc_n;
+static volatile uint32_t fill_max;                     // the longest single fill, for audio_fill_max
 static volatile uint32_t cyc_avg;
 static const char *caption = "";
 static bool use_bus;
+static volatile bool reanchor;                         // core 0 set a new origin
 static bool anchored;
-static int64_t base;                                   // CPU cycle of sample 0, once anchored
-
-static int64_t sample_cycle(uint32_t n) {
-    return base + (int64_t)((uint64_t)n * 2540 / 7);
-}
+static uint64_t origin;                                // CPU cycle of sample 0
+static int64_t kofs;                                   // ring position of sample 0, once anchored
 
 void audio_use_bus(void) {
     use_bus = true;
+}
+
+void audio_bus_start(uint64_t cycle) {
+    bus_audio_origin(cycle);
+    origin = cycle;
+    __dmb();
+    reanchor = true;
+    while (reanchor)                                   // core 1 takes it at its next frame
+        tight_loop_contents();
 }
 
 // ---- register writes, as a CPU would make them
@@ -85,7 +94,11 @@ static const int8_t bass[32] = {
     55,  0, 55,  0, 62,  0, 55,  0,
     48,  0,  0,  0,  0,  0, -1, -1,
 };
+#if CONSOLE_MACHINE                                    // the console has no jingle, and no RAM to spare
+#define KICK_LEN 1
+#else
 #define KICK_LEN 1400
+#endif
 static int8_t kick[KICK_LEN];                          // 8-bit signed at 11,025 Hz
 
 enum { LEAD = 1, BASS = 2, HATS = 4, KICK = 8, ALL = 15 };
@@ -126,11 +139,18 @@ void audio_init(void) {
 
 void audio_frame(uint32_t frame) {
     if (use_bus) {
-        if (!anchored) {                               // now is about vertical blank before frame;
+        if (!(m33_hw->dwt_ctrl & M33_DWT_CTRL_CYCCNTENA_BITS)) {   // core 1's cycle counter
+            m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;
+            m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
+        }
+        if (reanchor) {                                // now is about vertical blank before frame;
             // the next sample mixed is heard after the ring and the HDMI builder's 16 lines ahead
+            reanchor = false;
+            __dmb();
             int64_t heard = (int64_t)bus_vblank_cycle(frame) + (int64_t)(head - tail) * 2540 / 7 +
                             16 * CYCLES_PER_DVI_LINE;
-            base = heard - CYCLES_PER_FRAME - (int64_t)((uint64_t)head * 2540 / 7);
+            kofs = (int64_t)head + ((int64_t)origin + CYCLES_PER_FRAME - heard) * 7 / 2540;
+            apu_synth_reset(&a);
             anchored = true;
         }
         return;
@@ -165,13 +185,18 @@ void audio_fill(void) {
     uint32_t t0 = m33_hw->dwt_cyccnt, n = 0;
     while (head - tail < AHEAD) {
         if (use_bus && anchored) {                     // the program's writes up to this sample
-            int64_t c = sample_cycle(head);
-            if (c > 0) {
-                if (!bus_apu_ready((uint64_t)c))
+            int64_t k = (int64_t)head - kofs;
+            if (k >= 0) {                              // (before sample 0: silence)
+                // every write that reaches sample k is queued once the CPU is at sample k + 1
+                if (!bus_apu_ready(origin + ((uint64_t)(k + 1) * 2540 + 6) / 7))
                     break;                             // it isn't there yet
                 uint8_t r, v;
-                while (bus_apu_next((uint64_t)c, &r, &v))
-                    apu_synth_write(&a, r, v);
+                while (bus_apu_next((uint32_t)k, &r, &v)) {
+                    if (r == AUDIO_RESET)
+                        apu_synth_reset(&a);
+                    else
+                        apu_synth_write(&a, r, v);
+                }
             }
         }
         bool half = false;                             // the PCM half-empty IRQ goes to the CPU later
@@ -181,7 +206,10 @@ void audio_fill(void) {
         n++;
     }
     if (n) {
-        cyc_sum += m33_hw->dwt_cyccnt - t0;
+        uint32_t t = m33_hw->dwt_cyccnt - t0;
+        if (t > fill_max)
+            fill_max = t;
+        cyc_sum += t;
         cyc_n += n;
         if (cyc_n >= 22050) {
             cyc_avg = cyc_sum / cyc_n;
@@ -190,7 +218,7 @@ void audio_fill(void) {
     }
 }
 
-void __in_xip_ram("audio_text") audio_sample(int16_t *left, int16_t *right) {
+void XIP_FAST("audio_text") audio_sample(int16_t *left, int16_t *right) {
     if (tail != head) {
         last = ring[tail & (RING - 1)];
         __dmb();
@@ -207,6 +235,12 @@ const char *audio_caption(void) {
 
 uint32_t audio_underruns(void) {
     return underruns;
+}
+
+uint32_t audio_fill_max(void) {
+    uint32_t m = fill_max;
+    fill_max = 0;
+    return m;
 }
 
 uint32_t audio_cycles_per_sample(void) {

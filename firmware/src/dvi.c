@@ -40,7 +40,10 @@ static uint32_t line_active[] = {
 
 // ---- line buffers, shared with the renderer on core 1
 
-#define RING 32                                        // logical lines; a power of two
+#ifndef DVI_RING
+#define DVI_RING 32                                    // logical lines; a power of two
+#endif
+#define RING DVI_RING
 static uint32_t linebuf[RING][DVI_WIDTH];
 
 static volatile int32_t line_out = -1;                 // logical line being sent, -1 in vblank
@@ -169,6 +172,10 @@ void dvi_render_loop(dvi_frame_fn frame_fn, dvi_line_fn line_fn) {
         seen = frames;
         frame_fn(seen);
         for (int y = 0; y < DVI_HEIGHT; y++) {
+            // a new frame has begun (a long stall, such as a program starting): drop the rest of
+            // this one, or the renderer would stay a frame behind the output from then on
+            if (frames != seen)
+                break;
             // the buffer two lines back may still be in flight (each line is sent twice and the
             // DMA reloads one transfer ahead), so stay at most two lines ahead of the output
             while (y > line_out + RING - 2)

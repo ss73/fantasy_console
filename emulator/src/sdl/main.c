@@ -364,7 +364,7 @@ int main(int argc, char **argv)
     }
 
     const uint64_t freq = SDL_GetPerformanceFrequency();
-    const double frame_s = (double)CYCLES_PER_FRAME / CPU_HZ;      /* ~1/60 s */
+    const double frame_s = (double)CYCLES_PER_FRAME / CYCLES_PER_SECOND;      /* 1/60 s */
     uint64_t next = SDL_GetPerformanceCounter();
     bool running = true;
 

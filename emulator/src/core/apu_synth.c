@@ -169,6 +169,12 @@ static int32_t pcm_sample(apu_voice *v, bool *half)
     return s * v->volume / 63;
 }
 
+void apu_synth_pcm_tick(apu *a, bool *half)
+{
+    pcm_sample(&a->v[4], half);
+    pcm_sample(&a->v[5], half);
+}
+
 int16_t apu_synth_sample(apu *a, bool *half)
 {
     int32_t mix = 0, filt = 0;

@@ -10,8 +10,18 @@
 // core 1 draws. APU writes go to the mixer the same way, tagged with their cycle: it applies each
 // before the first sample at or after it, and mixes a sample only once the program has passed it.
 //
-// Not yet: CPU reads of VDP and APU state other than SCANLINE (they need core 1's answer), DMA
-// blits from CPU memory, the APU's interrupt and the other chips.
+// The 65C02 console (console.c) uses the same queues with its own clock: each access carries the
+// start of the instruction making it, and core 1 applies it before drawing line L only if that is
+// before L's start, which is when the emulator draws a line. Its blitter jobs come to core 1 when
+// they complete on the CPU's clock, as markers in the same stream as the register writes, so they
+// land in the emulator's order too. VRAM reads see the CPU's own pending writes: data port writes
+// carry their address, and a read looks through the queue before VRAM.
+//
+// APU writes carry the sample they must precede, counted from the program's audio origin: sample k
+// is CPU cycle origin + k x 2540 / 7 (22,050 a second), the mapping the emulator uses as well.
+//
+// Not yet: DMA blits from CPU memory (they read 0), and the display list writing to chips other
+// than the VDP.
 
 #include "bus.h"
 
@@ -20,6 +30,7 @@
 #include "audio.h"
 #include "blit.h"
 #include "dvi.h"
+#include "fast.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 #include "pico.h"
@@ -28,28 +39,49 @@ extern const uint8_t console_palette[], console_font[];
 
 vdp console_vdp;
 
+#ifndef EVENTS
 #define EVENTS 1024                                    // pending register writes; a power of two
+#endif
 #define AHEAD (30 * 2 * CYCLES_PER_DVI_LINE)          // how far the program may run past core 1
+
+#define EV_BLIT 0xFF                                   // a blitter job completes here (console.c)
+#define EV_VDP_RESET 0xFE                              // the VDP's registers reset (console.c)
+#define EV_READ 0x80                                   // | reg: a data port read, which steps its address
 
 typedef struct {
     uint64_t cycle;
+    uint32_t addr;                                     // data port writes: the VRAM address written
     uint8_t reg, val;
 } event_t;
 
 static event_t events[EVENTS];
 static volatile uint32_t ev_head, ev_tail;             // head written by core 0, tail by core 1
 
+#ifndef APU_EVENTS
 #define APU_EVENTS 4096                                // pending APU writes; a power of two
+#endif
 
 typedef struct {
-    uint32_t cycle;                                    // the low 32 bits (9 minutes) are enough
+    uint32_t sample;                                   // applied before this sample (it wraps)
     uint8_t reg, val;
 } apu_event_t;
 
 static apu_event_t apu_events[APU_EVENTS];
 static volatile uint32_t apu_head, apu_tail;
+
+// PCM_DATA writes come in bursts (a driver refills half a 2 KB FIFO at once), so the ones that reach
+// the same sample travel as one event (val: their number less one), their bytes in this ring
+#define PCM_RING 4096                                  // a power of two
+#define APU_PCM_DATA 0x0A
+static uint8_t pcm_ring[PCM_RING];
+static uint32_t pcm_head;                              // core 0
+static volatile uint32_t pcm_tail;                     // core 1
+static bool run_open;                                  // core 0: a run of PCM_DATA writes not yet queued
+static uint32_t run_sample, run_count;
+static uint32_t run_left;                              // core 1: bytes left in the run it is applying
 static volatile uint64_t cpu_pos = UINT64_MAX;         // core 0: every write up to here is queued
 static volatile uint64_t core1_pos;                    // core 1: the start of the line it draws next
+static uint64_t audio_origin;                          // the CPU cycle of sample 0
 
 // core 0's side
 static uint64_t cpu_now, frame_start, wake;
@@ -59,7 +91,7 @@ static uint64_t gate_limit;                            // core 1's position + AH
 static uint32_t idle;                                  // core 0 cycles spent waiting for core 1
 
 // The write path runs from the XIP cache pinned as SRAM, off the main SRAM core 1 and DMA keep busy
-#define BUS_FAST __in_xip_ram("bus_text")
+#define BUS_FAST XIP_FAST("bus_text")
 static uint32_t wake_frame;
 static uint8_t blit_reg[0x20];
 static uint64_t in_flight[2];                          // ends of the jobs the CPU sees running
@@ -110,7 +142,11 @@ void bus_init(void) {
 
 // ---- core 0: the program's side
 
+static void flush_run(void);
+
 static void BUS_FAST publish(uint64_t t) {                      // every write before t is queued
+    if (run_open)
+        flush_run();
     if (t > published) {
         published = t;
         wr64(&cpu_pos, t);
@@ -181,6 +217,65 @@ static void go(uint8_t ctrl) {
         tight_loop_contents();
 }
 
+static void BUS_FAST push_event(uint8_t r, uint8_t val, uint32_t addr) {
+    gate();
+    wait_room(&ev_head, &ev_tail, EVENTS);
+    event_t *e = &events[ev_head & (EVENTS - 1)];
+    e->cycle = cpu_now;
+    e->addr = addr;
+    e->reg = r;
+    e->val = val;
+    __dmb();
+    ev_head++;
+}
+
+static uint32_t sample_at(uint64_t t) {                // the first sample a write at cycle t reaches
+    return t > audio_origin ? (uint32_t)((t - audio_origin) * 7 / 2540) : 0;
+}
+
+static void BUS_FAST put_apu(uint32_t sample, uint8_t r, uint8_t val) {
+    wait_room(&apu_head, &apu_tail, APU_EVENTS);
+    apu_event_t *e = &apu_events[apu_head & (APU_EVENTS - 1)];
+    e->sample = sample;
+    e->reg = r;
+    e->val = val;
+    __dmb();
+    apu_head++;
+}
+
+static void BUS_FAST flush_run(void) {                 // queue the open run of PCM_DATA writes
+    run_open = false;                                  // first: queueing may publish, which flushes
+    put_apu(run_sample, APU_PCM_DATA, (uint8_t)(run_count - 1));
+}
+
+static void BUS_FAST push_apu_at(uint32_t s, uint8_t r, uint8_t val) {
+    gate();
+    if (r != APU_PCM_DATA) {
+        if (run_open)
+            flush_run();
+        put_apu(s, r, val);
+        return;
+    }
+    if (run_open && (run_sample != s || run_count == 256))
+        flush_run();
+    if (pcm_head - pcm_tail >= PCM_RING) {             // the ring is full: let the mixer catch up
+        if (run_open)
+            flush_run();
+        wait_room(&pcm_head, &pcm_tail, PCM_RING);
+    }
+    pcm_ring[pcm_head++ & (PCM_RING - 1)] = val;
+    if (!run_open) {
+        run_open = true;
+        run_sample = s;
+        run_count = 0;
+    }
+    run_count++;
+}
+
+static void BUS_FAST push_apu(uint8_t r, uint8_t val) {
+    push_apu_at(sample_at(cpu_now), r, val);
+}
+
 uint64_t bus_now(void) {
     return cpu_now;
 }
@@ -197,26 +292,12 @@ void BUS_FAST bus_write(uint8_t reg, uint8_t val) {
         if (val & 1)
             go(val);
     } else if (reg >= 0x60 && reg < 0x80) {            // APU: to the mixer at this cycle
-        gate();
-        wait_room(&apu_head, &apu_tail, APU_EVENTS);
-        apu_event_t *e = &apu_events[apu_head & (APU_EVENTS - 1)];
-        e->cycle = (uint32_t)cpu_now;
-        e->reg = reg - 0x60;
-        e->val = val;
-        __dmb();
-        apu_head++;
+        push_apu(reg - 0x60, val);
     } else if (reg >= 0x20 && reg < 0x40) {            // VDP: to core 1 at this cycle
         uint8_t r = reg - 0x20;
         if ((r == 0x3 || r == 0x7) && n_in_flight)      // the data port waits for the blitter
             stall_until(in_flight[n_in_flight - 1]);
-        gate();
-        wait_room(&ev_head, &ev_tail, EVENTS);
-        event_t *e = &events[ev_head & (EVENTS - 1)];
-        e->cycle = cpu_now;
-        e->reg = r;
-        e->val = val;
-        __dmb();
-        ev_head++;
+        push_event(r, val, 0);
     }
     publish_lazily();
 }
@@ -278,6 +359,102 @@ uint32_t bus_vsync_end(void) {
     return wake_frame;
 }
 
+void bus_audio_origin(uint64_t t) {
+    audio_origin = t;
+}
+
+uint64_t bus_audio_origin_cycle(void) {
+    return audio_origin;
+}
+
+// ---- core 0: the 65C02 console's side
+
+void bus_set_now(uint64_t t) {
+    if (t > cpu_now)
+        cpu_now = t;
+    publish_lazily();
+    gate();
+}
+
+void bus_vdp_write(uint8_t r, uint8_t val, uint32_t addr) {
+    push_event(r, val, addr);
+}
+
+void bus_vdp_read(uint8_t r) {
+    push_event((uint8_t)(EV_READ | r), 0, 0);
+}
+
+void bus_idle_until(uint64_t t) {
+    if (t > cpu_now)
+        cpu_now = t;
+    publish(cpu_now);
+}
+
+void bus_quiesce(void) {
+    publish(cpu_now);
+    uint32_t t0 = m33_hw->dwt_cyccnt;
+    while (ev_tail != ev_head)
+        tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
+}
+
+void bus_vdp_reset(void) {
+    push_event(EV_VDP_RESET, 0, 0);
+}
+
+void bus_apu_write(uint8_t r, uint8_t val) {
+    push_apu(r, val);
+}
+
+void bus_apu_write_at(uint32_t sample, uint8_t r, uint8_t val) {
+    push_apu_at(sample, r, val);
+}
+
+void bus_blit_commit(const blit_job *j) {
+    blit_job q = *j;
+    q.end = UINT64_MAX;                                // core 1 runs it at its marker, not by time
+    gate();
+    while (!blit_push(&q)) {
+        publish(cpu_now);
+        tight_loop_contents();
+    }
+    push_event(EV_BLIT, 0, 0);
+}
+
+void bus_blit_drain(void) {
+    publish(cpu_now);                                  // core 1 runs the markers it has passed
+    uint32_t t0 = m33_hw->dwt_cyccnt;
+    while (blit_pending())
+        tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
+}
+
+uint8_t bus_vram_read(uint32_t addr) {
+    // the newest pending write to addr, if core 1 hasn't applied it yet; core 1 only moves the tail,
+    // so whatever it applies meanwhile is in VRAM by the time we look there
+    uint32_t tail = ev_tail;
+    __dmb();
+    for (uint32_t i = ev_head; i != tail; i--) {
+        const event_t *e = &events[(i - 1) & (EVENTS - 1)];
+        if ((e->reg == 0x3 || e->reg == 0x7) && e->addr == addr)
+            return e->val;
+    }
+    __dmb();
+    return console_vdp.vram[addr];
+}
+
+void bus_wait_core1(uint64_t t) {
+    publish(cpu_now);
+    uint32_t t0 = m33_hw->dwt_cyccnt;
+    while (rd64(&core1_pos) < t)
+        tight_loop_contents();
+    idle += m33_hw->dwt_cyccnt - t0;
+}
+
+bool bus_apu_idle(void) {
+    return apu_head == apu_tail;
+}
+
 uint32_t bus_idle_cycles(void) {
     return idle;
 }
@@ -308,9 +485,16 @@ static void apply_upto(uint64_t b) {
             ec = events[ev_tail & (EVENTS - 1)].cycle;
         }
         blit_next_end(&be);
-        if (ec <= b && ec <= be) {                     // a write first when both are due together
+        if (ec < b && ec <= be) {                      // a write first when both are due together
             event_t *e = &events[ev_tail & (EVENTS - 1)];
-            vdp_reg_write(&console_vdp, e->reg, e->val);
+            if (e->reg == EV_BLIT)
+                blit_run_next();
+            else if (e->reg == EV_VDP_RESET)
+                vdp_regs_reset(&console_vdp);
+            else if (e->reg & EV_READ)
+                (void)vdp_reg_read(&console_vdp, e->reg & 0x1F, 0);
+            else
+                vdp_reg_write(&console_vdp, e->reg, e->val);
             __dmb();
             ev_tail++;
         } else if (be <= b) {
@@ -353,13 +537,28 @@ bool bus_apu_ready(uint64_t cycle) {
     return rd64(&cpu_pos) >= cycle;
 }
 
-bool bus_apu_next(uint64_t cycle, uint8_t *reg, uint8_t *val) {
+bool bus_apu_next(uint32_t sample, uint8_t *reg, uint8_t *val) {
+    if (run_left) {                                    // the next byte of a run of PCM_DATA writes
+        *reg = APU_PCM_DATA;
+        *val = pcm_ring[pcm_tail & (PCM_RING - 1)];
+        __dmb();
+        pcm_tail++;
+        if (--run_left == 0) {
+            __dmb();
+            apu_tail++;
+        }
+        return true;
+    }
     if (apu_tail == apu_head)
         return false;
     __dmb();
     const apu_event_t *e = &apu_events[apu_tail & (APU_EVENTS - 1)];
-    if ((int32_t)(e->cycle - (uint32_t)cycle) > 0)
+    if ((int32_t)(e->sample - sample) > 0)
         return false;
+    if (e->reg == APU_PCM_DATA) {
+        run_left = e->val + 1u;
+        return bus_apu_next(sample, reg, val);
+    }
     *reg = e->reg;
     *val = e->val;
     __dmb();

@@ -1,0 +1,51 @@
+/* The 65C02 console's copy_to_ram layout (CONSOLE_MACHINE): as the SDK's, except that code which
+   only runs at start-up or rarely stays in flash and runs through the XIP cache, leaving SRAM for
+   the machine's RAM banks and ROM copies. It comes before .text, so these sections are taken here:
+   functions marked COLD (fast.h), the USB stack, stdio and printf, the SDK's clock, timer and
+   start-up code, and the soft float and double library. Anything the video, the chips or the CPU
+   run stays in SRAM.
+
+   Defines the following symbols for use by code:
+    __logical_binary_start
+    __binary_info_header_end
+    __embedded_block_end
+*/
+
+SECTIONS
+{
+    .flashtext : {
+        __logical_binary_start = .;
+        KEEP (*(.vectors))
+        KEEP (*(.binary_info_header))
+        __binary_info_header_end = .;
+        KEEP (*(.embedded_block))
+        __embedded_block_end = .;
+        KEEP (*(.reset))
+        . = ALIGN(4);
+        *(.cold_text*)
+        *tinyusb*(.text*)
+        *pico_stdio*(.text*)
+        *pico_printf*(.text*)
+        *pico_time*(.text*)
+        *pico_clib_interface*(.text*)
+        *pico_runtime*(.text*)
+        *pico_unique_id*(.text*)
+        *pico_bootrom*(.text*)
+        *pico_float*(.text*)
+        *pico_double*(.text*)
+        *pico_multicore*(.text*)
+        *hardware_clocks*(.text*)
+        *hardware_pll*(.text*)
+        *hardware_xosc*(.text*)
+        *hardware_vreg*(.text*)
+        *hardware_ticks*(.text*)
+        *hardware_boot_lock*(.text*)
+        *hardware_gpio*(.text*)
+        *pico_mutex*(.text*)
+        *pico_sync*(.text*)
+        *libc_a-*printf*(.text*)
+        *libc_a-mallocr*(.text*)
+        *libc_a-freer*(.text*)
+        . = ALIGN(4);
+    } > TEXT_STORE
+}
