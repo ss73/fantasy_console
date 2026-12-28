@@ -265,9 +265,10 @@ The APU is a SID-flavoured register-programmed synth: 4 oscillator voices and 2 
 | --- | --- |
 | Output | HDMI audio through the DVI socket, and PWM to a 3.5 mm line out; mixed 16-bit at 22,050 Hz, mono on both channels (pan register reserved for stereo) |
 | Voice access | `VOICE_SEL` picks voice 0–5; the registers after it then address that voice |
-| Oscillator voices | 4: pulse (16 widths), triangle, sawtooth, noise; frequency = value × 22,050 / 65,536 Hz (0.34 Hz steps) |
+| Oscillator voices | 4: pulse (width in 256ths), triangle, sawtooth, noise; frequency = value × 22,050 / 65,536 Hz (0.34 Hz steps) |
 | Envelope | Attack, decay, sustain, release, 16 steps each; gate bit starts attack/release |
 | Modulation | Hard sync and ring modulation from the previous voice |
+| Filter | One resonant state-variable filter, as on the SID: low-, band- and high-pass in any combination, cutoff 30 Hz–12 kHz in 2,048 steps, 16 resonance steps; any voice, PCM included, routed through it |
 | PCM voices | 2, 8-bit signed, 2 KB FIFO each, rate register, half-empty IRQ, loop mode |
 | Master | Master volume, per-voice volume 0–63 |
 
@@ -705,7 +706,8 @@ The desktop emulator in `emulator/` implements the register map. Where this spec
 **APU**
 
 - Attack times for nibbles 0–15: 2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500 and 800 ms, then 1, 3, 5 and 8 s. Decay and release take three times as long.
-- Pulse width is (n + 1)/32. The noise generator is clocked 16 times per oscillator cycle. Sync and ring modulation use voice n − 1 (voice 0 uses voice 3).
+- The filter is a state-variable filter in zero-delay-feedback form, in 8.24 fixed point from generated coefficient tables (`tools/apu_tables.py`), so it is bit-identical everywhere. Resonance n gives Q = 0.707 × 2^(2n/15), from 0.71 (−3 dB at the cutoff) to 2.83 (+9 dB). Cutoffs above 10.5 kHz act as 10.5 kHz, below the 11,025 Hz Nyquist limit. With no mode bit set, voices routed to the filter are silent, as on the SID.
+- The noise generator is clocked 16 times per oscillator cycle. Sync and ring modulation use voice n − 1 (voice 0 uses voice 3).
 - The PCM half-empty IRQ fires when a FIFO drops below 1,024 samples.
 
 **Storage mailbox**
@@ -897,7 +899,7 @@ Every chip register in the I/O page at `$9F00`–`$9FFF`, plus the VRAM-resident
 | `$9F61`–`$9F62` | `FREQ` | R/W | f = value × 22,050 / 65,536 Hz |
 | `$9F63` | `VOLUME` | R/W | 0–63 |
 | `$9F64` | `PAN` | R/W | Reserved for stereo |
-| `$9F65` | `WAVE` | R/W | bits 0–1 pulse, triangle, sawtooth, noise; bits 4–7 pulse width |
+| `$9F65` | `WAVE` | R/W | bits 0–1 pulse, triangle, sawtooth, noise; bits 4–7 pulse width: writing sets `PW` to (n + 1) × 8 |
 | `$9F66` | `ATK_DEC` | R/W | High nibble attack, low nibble decay |
 | `$9F67` | `SUS_REL` | R/W | High nibble sustain level, low nibble release |
 | `$9F68` | `CTRL` | R/W | bit 0 gate; bit 1 sync; bit 2 ring modulation |
@@ -905,7 +907,11 @@ Every chip register in the I/O page at `$9F00`–`$9FFF`, plus the VRAM-resident
 | `$9F6A` | `PCM_DATA` | W | Push one sample into the selected voice's FIFO |
 | `$9F6B` | `PCM_CTRL` | R/W | bit 0 reset FIFO; bit 1 loop; bit 6 half empty (R); bit 7 empty (R) |
 | `$9F6C` | `MASTER_VOL` | R/W | 0–63 |
-| `$9F6D`–`$9F7F` | — | — | Reserved |
+| `$9F6D` | `PW` | R/W | Pulse width of the selected voice: the wave is high for value/256 of each cycle |
+| `$9F6E`–`$9F6F` | `FILT_CUT` | R/W | Filter cutoff, bits 0–10: fc = 30 + 5.85 × value Hz |
+| `$9F70` | `FILT_MODE` | R/W | bit 0 low-pass, bit 1 band-pass, bit 2 high-pass (summed when several are set); bits 4–7 resonance |
+| `$9F71` | `FILT_ROUTE` | R/W | bits 0–5: voices 0–5 go through the filter instead of straight to the mix |
+| `$9F72`–`$9F7F` | — | — | Reserved |
 
 ### MXU — `$9F80`–`$9F9F`
 

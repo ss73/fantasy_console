@@ -25,8 +25,6 @@ add_executable(console
     src/audio.c
     src/blit.c
     src/bus.c
-    src/teapot.c
-    src/teapot_geom.c
     src/assets.S
     ${CORE}/vdp_render.c
     ${CORE}/apu_synth.c
@@ -44,9 +42,22 @@ target_compile_options(console PRIVATE -Wall -Wextra -Wno-unused-parameter)
 set(CONSOLE_TESTCARD 0 CACHE STRING "1: show the DVI test card")
 set(CONSOLE_STRESS 0 CACHE STRING "1: run the VDP compositor stress test")
 set(CONSOLE_TEAPOT 0 CACHE STRING "1: the teapot demo, drawn through the chips' registers")
+set(CONSOLE_SID 0 CACHE STRING "1: the SID player, playing CONSOLE_SID_FILE")
+set(CONSOLE_SID_FILE ${CMAKE_CURRENT_LIST_DIR}/sid/console_test.sid CACHE FILEPATH "The SID player's tune (PSID)")
 set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
 target_compile_definitions(console PRIVATE CONSOLE_TESTCARD=${CONSOLE_TESTCARD}
-    CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_TEAPOT=${CONSOLE_TEAPOT} CONSOLE_HDMI=${CONSOLE_HDMI})
+    CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_TEAPOT=${CONSOLE_TEAPOT} CONSOLE_SID=${CONSOLE_SID}
+    CONSOLE_HDMI=${CONSOLE_HDMI})
+# the programs on core 0 are built only when chosen, so their memory goes to the one that runs
+if(CONSOLE_TEAPOT)
+    target_sources(console PRIVATE src/teapot.c src/teapot_geom.c)
+endif()
+if(CONSOLE_SID)
+    target_sources(console PRIVATE src/sidplayer.c src/sidplay.c src/sid_tune.S ${CORE}/cpu65c02.c)
+    set_source_files_properties(src/sid_tune.S PROPERTIES
+        COMPILE_DEFINITIONS "SID_FILE=\"${CONSOLE_SID_FILE}\""
+        OBJECT_DEPENDS ${CONSOLE_SID_FILE})
+endif()
 target_link_libraries(console
     pico_stdlib
     pico_multicore

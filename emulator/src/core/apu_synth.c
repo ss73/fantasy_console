@@ -1,5 +1,6 @@
 /* APU synth: 4 oscillator voices (pulse, triangle, sawtooth, noise; ADSR;
- * sync and ring modulation) and 2 PCM FIFO voices, mixed to mono at 22,050 Hz.
+ * sync and ring modulation) and 2 PCM FIFO voices, mixed to mono at 22,050 Hz,
+ * any of them through a resonant low/band/high-pass filter.
  *
  * It needs only the apu struct, so the Pico 2 firmware runs this file on its
  * own on core 1; apu.c ties it to the CPU clock and the interrupt line in the
@@ -7,6 +8,7 @@
  * constant divisors, which the M33 does without a division routine. */
 #include <string.h>
 #include "machine.h"
+#include "apu_tables.h"
 
 /* Envelope times in milliseconds for nibble values 0-15 (decay and release
  * use three times these values). */
@@ -35,14 +37,50 @@ static void tables_init(void)
     }
 }
 
+/* The filter: a state-variable filter in its zero-delay-feedback form (Zavalishin, Simper), which
+ * stays stable and keeps its tuning right up to the top cutoff. Coefficients change only when the
+ * registers do; per sample it takes six 32 x 32 -> 64-bit multiplies. */
+static void filt_update(apu *a)
+{
+    int n = a->filt_cut & 2047;
+    int64_t g0 = filt_g[n >> 3], g1 = filt_g[(n >> 3) + 1];
+    int64_t g = g0 + (g1 - g0) * (n & 7) / 8;
+    int64_t k = filt_k[a->filt_mode >> 4];
+    int64_t a1 = ((int64_t)1 << 48) / (((int64_t)1 << 24) + ((g * (g + k)) >> 24));
+    int64_t a2 = (g * a1) >> 24;
+    a->f_a1 = (int32_t)a1;
+    a->f_a2 = (int32_t)a2;
+    a->f_a3 = (int32_t)((g * a2) >> 24);
+    a->f_k = (int32_t)k;
+}
+
+static int32_t filt_sample(apu *a, int32_t v0)
+{
+    int64_t ic1 = a->f_ic1, ic2 = a->f_ic2;
+    int64_t v3 = v0 - ic2;
+    int64_t v1 = (a->f_a1 * ic1 + a->f_a2 * v3) >> 24;              /* band-pass */
+    int64_t v2 = ic2 + ((a->f_a2 * ic1 + a->f_a3 * v3) >> 24);      /* low-pass */
+    a->f_ic1 = (int32_t)(2 * v1 - ic1);
+    a->f_ic2 = (int32_t)(2 * v2 - ic2);
+    int64_t out = 0;
+    if (a->filt_mode & 1) out += v2;
+    if (a->filt_mode & 2) out += v1;
+    if (a->filt_mode & 4) out += v0 - ((a->f_k * v1) >> 24) - v2;   /* high-pass */
+    return (int32_t)out;
+}
+
 void apu_synth_reset(apu *a)
 {
     uint64_t done = a->samples_done;
     memset(a, 0, sizeof *a);
     a->samples_done = done;         /* keep the sample clock aligned with the CPU */
     a->master_vol = 63;
-    for (int i = 0; i < 6; i++) a->v[i].noise = 0x7FFFF8u;
+    for (int i = 0; i < 6; i++) {
+        a->v[i].noise = 0x7FFFF8u;
+        a->v[i].pw = 8;             /* WAVE 0's width, 1/32 */
+    }
     tables_init();
+    filt_update(a);
 }
 
 static void env_tick(apu_voice *v)
@@ -89,8 +127,7 @@ static int32_t osc_sample(apu *a, int i)
     int32_t s;
     switch (v->wave & 3) {
     case 0: {
-        uint32_t duty = ((uint32_t)(v->wave >> 4) + 1) * 2048;  /* 1/32 .. 16/32 */
-        s = t < duty ? 32767 : -32768;
+        s = t < (uint32_t)v->pw << 8 ? 32767 : -32768;
         break;
     }
     case 1: {
@@ -134,17 +171,21 @@ static int32_t pcm_sample(apu_voice *v, bool *half)
 
 int16_t apu_synth_sample(apu *a, bool *half)
 {
-    int32_t mix = 0;
+    int32_t mix = 0, filt = 0;
+    uint8_t route = a->filt_route;
     for (int i = 0; i < 4; i++) {
         apu_voice *v = &a->v[i];
         uint32_t before = v->phase;
-        mix += osc_sample(a, i);
+        int32_t s = osc_sample(a, i);
+        if (route & (1 << i)) filt += s; else mix += s;
         /* hard sync: the next voice restarts when this one wraps */
         apu_voice *nx = &a->v[(i + 1) & 3];
-        if ((nx->ctrl & 2) && v->phase < before) nx->phase = 0;
+        if ((nx->ctrl & 2) && ((v->phase ^ before) & 0xFFFF0000u)) nx->phase = 0;   /* a new cycle */
     }
-    mix += pcm_sample(&a->v[4], half);
-    mix += pcm_sample(&a->v[5], half);
+    int32_t p4 = pcm_sample(&a->v[4], half), p5 = pcm_sample(&a->v[5], half);
+    if (route & 0x10) filt += p4; else mix += p4;
+    if (route & 0x20) filt += p5; else mix += p5;
+    if (route & 0x3F) mix += filt_sample(a, filt);
     mix = mix / 3 * a->master_vol / 63;
     if (mix > 32767) mix = 32767;
     if (mix < -32768) mix = -32768;
@@ -168,6 +209,11 @@ uint8_t apu_synth_read(const apu *a, uint8_t r)
     case 0x0B: return (uint8_t)((v->pcm_ctrl & 2) | (v->fifo_count < APU_PCM_FIFO / 2 ? 0x40 : 0) |
                                 (v->fifo_count == 0 ? 0x80 : 0));
     case 0x0C: return a->master_vol;
+    case 0x0D: return v->pw;
+    case 0x0E: return (uint8_t)a->filt_cut;
+    case 0x0F: return (uint8_t)(a->filt_cut >> 8);
+    case 0x10: return a->filt_mode;
+    case 0x11: return a->filt_route;
     default: return 0;
     }
 }
@@ -181,7 +227,10 @@ void apu_synth_write(apu *a, uint8_t r, uint8_t val)
     case 0x02: v->freq = (uint16_t)((v->freq & 0x00FF) | (val << 8)); break;
     case 0x03: v->volume = val > 63 ? 63 : val; break;
     case 0x04: v->pan = val; break;
-    case 0x05: v->wave = val; break;
+    case 0x05:
+        v->wave = val;
+        v->pw = (uint8_t)(((val >> 4) + 1) * 8);    /* 8/256 .. 128/256 */
+        break;
     case 0x06: v->atk_dec = val; break;
     case 0x07: v->sus_rel = val; break;
     case 0x08:
@@ -204,6 +253,11 @@ void apu_synth_write(apu *a, uint8_t r, uint8_t val)
         v->pcm_ctrl = val & 2;
         break;
     case 0x0C: a->master_vol = val > 63 ? 63 : val; break;
+    case 0x0D: v->pw = val; break;
+    case 0x0E: a->filt_cut = (uint16_t)((a->filt_cut & 0x700) | val); filt_update(a); break;
+    case 0x0F: a->filt_cut = (uint16_t)((a->filt_cut & 0xFF) | ((val & 7) << 8)); filt_update(a); break;
+    case 0x10: a->filt_mode = val & 0xF7; filt_update(a); break;
+    case 0x11: a->filt_route = val & 0x3F; break;
     default: break;
     }
 }

@@ -5,8 +5,9 @@
 //
 // CMake options: -DCONSOLE_TESTCARD=1 for the DVI test card instead, -DCONSOLE_STRESS=1 for the VDP
 // compositor stress test, -DCONSOLE_TEAPOT=1 for the teapot (a program on core 0 drawing through
-// the chips' registers), and -DCONSOLE_HDMI=0 for plain DVI without audio, for monitors that don't
-// take HDMI.
+// the chips' registers), -DCONSOLE_SID=1 for the SID player (a program on core 0 playing a C64 tune
+// through the APU's registers), and -DCONSOLE_HDMI=0 for plain DVI without audio, for monitors that
+// don't take HDMI.
 
 #include <stdio.h>
 
@@ -19,6 +20,7 @@
 #include "hardware/clocks.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
+#include "sidplayer.h"
 #include "stress.h"
 #include "teapot.h"
 #include "testcard.h"
@@ -32,6 +34,9 @@
 #endif
 #ifndef CONSOLE_TEAPOT
 #define CONSOLE_TEAPOT 0
+#endif
+#ifndef CONSOLE_SID
+#define CONSOLE_SID 0
 #endif
 #ifndef CONSOLE_HDMI
 #define CONSOLE_HDMI 1
@@ -61,7 +66,12 @@ static void core1_line(int y, uint32_t *out) {
 static void core1_main(void) {
     if (CONSOLE_TESTCARD) { render_frame = testcard_frame; render_line = testcard_line; }
     else if (CONSOLE_STRESS) { render_frame = stress_frame; render_line = stress_line; }
+#if CONSOLE_TEAPOT
     else if (CONSOLE_TEAPOT) { render_frame = teapot_frame; render_line = teapot_line; }
+#endif
+#if CONSOLE_SID
+    else if (CONSOLE_SID) { render_frame = sidplayer_frame; render_line = sidplayer_line; }
+#endif
     else { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
     dvi_render_loop(core1_frame, core1_line);
 }
@@ -80,14 +90,16 @@ int main(void) {
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
     // the scenes share the VDP's state: set up only the one that runs
-    bool demo = !CONSOLE_TESTCARD && !CONSOLE_STRESS && !CONSOLE_TEAPOT;
+    bool demo = !CONSOLE_TESTCARD && !CONSOLE_STRESS && !CONSOLE_TEAPOT && !CONSOLE_SID;
     if (CONSOLE_STRESS)
         stress_init();
-    else if (CONSOLE_TEAPOT)
+    else if (CONSOLE_TEAPOT || CONSOLE_SID)
         bus_init();
     else
         vdpdemo_init();
     audio_init();
+    if (CONSOLE_SID)
+        audio_use_bus();
     if (CONSOLE_HDMI)
         hdmi_init(audio_sample);
     uint32_t bench[7] = { 0 };
@@ -106,8 +118,12 @@ int main(void) {
     }
     multicore_launch_core1(core1_main);
     dvi_start(DVI_PINS_PICO_DVI_SOCK, CONSOLE_HDMI);
-    if (CONSOLE_TEAPOT)
-        teapot_run();                                  // the program on core 0; prints its own status
+#if CONSOLE_TEAPOT
+    teapot_run();                                      // the program on core 0; prints its own status
+#endif
+#if CONSOLE_SID
+    sidplayer_run();
+#endif
 
     uint32_t last = 0;
     int reported = 0;

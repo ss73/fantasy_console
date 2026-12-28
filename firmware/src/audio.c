@@ -1,14 +1,20 @@
 // The APU on core 1: the emulator's synth (apu_synth.c) fills a ring of 22,050 Hz samples a little
-// ahead of the HDMI output, which core 0's data-island builder drains. Until the 65C02 runs here,
-// a short jingle written straight into the APU's registers checks every kind of voice: a pulse
-// lead, a triangle bass, noise hi-hats and a PCM kick drum through a FIFO. It plays once in full,
-// then each part on its own, with a caption to say which.
+// ahead of the HDMI output, which core 0's data-island builder drains.
+//
+// With a program on core 0 (audio_use_bus), its APU writes come through bus.c, each applied before
+// the first sample at or after its CPU cycle. Sample n belongs to CPU cycle n x 2,540 / 7 (22,050
+// a second at 254 cycles a line, 31,500 lines a second) from a start fixed once against the video
+// timing, a frame earlier than the sample is heard, so the program has a frame's slack before a
+// sample would have to wait for it. Otherwise a short jingle written straight into the APU's
+// registers checks every kind of voice: a pulse lead, a triangle bass, noise hi-hats and a PCM kick
+// drum through a FIFO. It plays once in full, then each part on its own, with a caption.
 
 #include "audio.h"
 
 #include <math.h>
 #include <string.h>
 
+#include "bus.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 #include "machine.h"
@@ -25,6 +31,17 @@ static volatile uint32_t underruns;
 static uint32_t cyc_sum, cyc_n;
 static volatile uint32_t cyc_avg;
 static const char *caption = "";
+static bool use_bus;
+static bool anchored;
+static int64_t base;                                   // CPU cycle of sample 0, once anchored
+
+static int64_t sample_cycle(uint32_t n) {
+    return base + (int64_t)((uint64_t)n * 2540 / 7);
+}
+
+void audio_use_bus(void) {
+    use_bus = true;
+}
 
 // ---- register writes, as a CPU would make them
 
@@ -108,6 +125,16 @@ void audio_init(void) {
 }
 
 void audio_frame(uint32_t frame) {
+    if (use_bus) {
+        if (!anchored) {                               // now is about vertical blank before frame;
+            // the next sample mixed is heard after the ring and the HDMI builder's 16 lines ahead
+            int64_t heard = (int64_t)bus_vblank_cycle(frame) + (int64_t)(head - tail) * 2540 / 7 +
+                            16 * CYCLES_PER_DVI_LINE;
+            base = heard - CYCLES_PER_FRAME - (int64_t)((uint64_t)head * 2540 / 7);
+            anchored = true;
+        }
+        return;
+    }
     static uint32_t start;
     if (!start) {                                      // first call, on core 1: its cycle counter
         m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;
@@ -137,6 +164,16 @@ void audio_frame(uint32_t frame) {
 void audio_fill(void) {
     uint32_t t0 = m33_hw->dwt_cyccnt, n = 0;
     while (head - tail < AHEAD) {
+        if (use_bus && anchored) {                     // the program's writes up to this sample
+            int64_t c = sample_cycle(head);
+            if (c > 0) {
+                if (!bus_apu_ready((uint64_t)c))
+                    break;                             // it isn't there yet
+                uint8_t r, v;
+                while (bus_apu_next((uint64_t)c, &r, &v))
+                    apu_synth_write(&a, r, v);
+            }
+        }
         bool half = false;                             // the PCM half-empty IRQ goes to the CPU later
         ring[head & (RING - 1)] = apu_synth_sample(&a, &half);
         __dmb();

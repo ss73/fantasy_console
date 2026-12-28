@@ -7,10 +7,11 @@
 // 1 merges writes and blits in cycle order, and waits for the program to pass a line's start
 // before drawing it, so every line shows exactly the state at its CPU cycle (while waiting it does
 // whatever the program has already passed). The program may run at most 30 lines ahead of the line
-// core 1 draws.
+// core 1 draws. APU writes go to the mixer the same way, tagged with their cycle: it applies each
+// before the first sample at or after it, and mixes a sample only once the program has passed it.
 //
-// Not yet: CPU reads of VDP state other than SCANLINE (they need core 1's answer), DMA blits from
-// CPU memory, the APU and the other chips.
+// Not yet: CPU reads of VDP and APU state other than SCANLINE (they need core 1's answer), DMA
+// blits from CPU memory, the APU's interrupt and the other chips.
 
 #include "bus.h"
 
@@ -36,11 +37,24 @@ typedef struct {
 
 static event_t events[EVENTS];
 static volatile uint32_t ev_head, ev_tail;             // head written by core 0, tail by core 1
+
+#define APU_EVENTS 4096                                // pending APU writes; a power of two
+
+typedef struct {
+    uint32_t cycle;                                    // the low 32 bits (9 minutes) are enough
+    uint8_t reg, val;
+} apu_event_t;
+
+static apu_event_t apu_events[APU_EVENTS];
+static volatile uint32_t apu_head, apu_tail;
 static volatile uint64_t cpu_pos = UINT64_MAX;         // core 0: every write up to here is queued
 static volatile uint64_t core1_pos;                    // core 1: the start of the line it draws next
 
 // core 0's side
 static uint64_t cpu_now, frame_start, wake;
+static uint64_t published;                             // what cpu_pos last said
+static uint64_t next_publish;                          // the next DVI line boundary to publish at
+static uint64_t gate_limit;                            // core 1's position + AHEAD, as last read
 static uint32_t wake_frame;
 static uint8_t blit_reg[0x20];
 static uint64_t in_flight[2];                          // ends of the jobs the CPU sees running
@@ -91,9 +105,41 @@ void bus_init(void) {
 
 // ---- core 0: the program's side
 
-static void gate(void) {                               // stay within AHEAD of core 1
-    while (cpu_now > rd64(&core1_pos) + AHEAD)
+static void publish(uint64_t t) {                      // every write before t is queued
+    if (t > published) {
+        published = t;
+        wr64(&cpu_pos, t);
+    }
+}
+
+// Stays within AHEAD of core 1. Before waiting, tells core 1 how far it may go: it may be waiting
+// for the program itself, which has queued everything before this access.
+static void gate(void) {
+    if (cpu_now <= gate_limit)                         // core 1 only moves on: still allowed
+        return;
+    gate_limit = rd64(&core1_pos) + AHEAD;
+    if (cpu_now <= gate_limit)
+        return;
+    publish(cpu_now - 1);
+    while (cpu_now > (gate_limit = rd64(&core1_pos) + AHEAD))
         tight_loop_contents();
+}
+
+static void wait_room(volatile uint32_t *head, volatile uint32_t *tail, uint32_t size) {
+    if (*head - *tail < size)
+        return;
+    publish(cpu_now - 1);                              // core 1 drains only what it knows is complete
+    while (*head - *tail >= size)
+        tight_loop_contents();
+}
+
+// Core 1 needs the program's clock only as it passes line starts, which fall on DVI line boundaries,
+// so a write publishes it only when it has crossed one since the last time
+static void publish_lazily(void) {
+    if (cpu_now >= next_publish) {
+        publish(cpu_now);
+        next_publish = (cpu_now / CYCLES_PER_DVI_LINE + 1) * CYCLES_PER_DVI_LINE;
+    }
 }
 
 static void retire(void) {                             // jobs finished by now leave the queue
@@ -113,7 +159,7 @@ static void go(uint8_t ctrl) {
     retire();
     if (n_in_flight == 2)                              // queue full: wait for the running job
         stall_until(in_flight[0]);
-    wr64(&cpu_pos, cpu_now);                           // so core 1 can free what blit_cost waits for
+    publish(cpu_now);                                  // so core 1 can free what blit_cost waits for
     blit_job j;
     blit_job_from_regs(blit_reg, ctrl, &j);
     uint64_t start = n_in_flight ? in_flight[n_in_flight - 1] : cpu_now;
@@ -141,13 +187,21 @@ void bus_write(uint8_t reg, uint8_t val) {
         }
         if (val & 1)
             go(val);
+    } else if (reg >= 0x60 && reg < 0x80) {            // APU: to the mixer at this cycle
+        gate();
+        wait_room(&apu_head, &apu_tail, APU_EVENTS);
+        apu_event_t *e = &apu_events[apu_head & (APU_EVENTS - 1)];
+        e->cycle = (uint32_t)cpu_now;
+        e->reg = reg - 0x60;
+        e->val = val;
+        __dmb();
+        apu_head++;
     } else if (reg >= 0x20 && reg < 0x40) {            // VDP: to core 1 at this cycle
         uint8_t r = reg - 0x20;
         if ((r == 0x3 || r == 0x7) && n_in_flight)      // the data port waits for the blitter
             stall_until(in_flight[n_in_flight - 1]);
         gate();
-        while (ev_head - ev_tail >= EVENTS)
-            tight_loop_contents();
+        wait_room(&ev_head, &ev_tail, EVENTS);
         event_t *e = &events[ev_head & (EVENTS - 1)];
         e->cycle = cpu_now;
         e->reg = r;
@@ -155,7 +209,7 @@ void bus_write(uint8_t reg, uint8_t val) {
         __dmb();
         ev_head++;
     }
-    wr64(&cpu_pos, cpu_now);
+    publish_lazily();
 }
 
 uint8_t bus_read(uint8_t reg) {
@@ -175,17 +229,34 @@ uint8_t bus_read(uint8_t reg) {
 uint32_t bus_start(void) {
     wake_frame = dvi_frame_count() + 2;                // a vertical blank core 1 hasn't reached
     cpu_now = frame_start = vblank_cycle(wake_frame);
-    wr64(&cpu_pos, cpu_now);
+    published = next_publish = gate_limit = 0;
+    publish(cpu_now);
     return wake_frame;
 }
 
-void bus_vsync_begin(void) {
+static uint32_t next_vblank_frame(void) {
     uint32_t f = (uint32_t)(cpu_now / CYCLES_PER_FRAME) + 1;
     if (vblank_cycle(f) <= cpu_now)
         f++;
-    wake_frame = f;
-    wake = vblank_cycle(f);
-    wr64(&cpu_pos, wake);                              // nothing until then: core 1 may go on
+    return f;
+}
+
+uint64_t bus_next_vblank(void) {
+    return vblank_cycle(next_vblank_frame());
+}
+
+void bus_vsync_begin(void) {
+    wake_frame = next_vblank_frame();
+    wake = vblank_cycle(wake_frame);
+    publish(wake);                                     // nothing until then: core 1 may go on
+}
+
+void bus_wait_until(uint64_t t) {
+    if (t <= cpu_now)
+        return;
+    cpu_now = t;
+    publish(t);                                        // nothing written before then
+    gate();
 }
 
 uint32_t bus_vsync_end(void) {
@@ -261,6 +332,28 @@ void bus_line(int y) {
     apply_until(line_cycle(frame, y));
     if (console_vdp.dc_ctrl & 0x10)
         vdp_dlist_line(&console_vdp, y, dlist_io, NULL);
+}
+
+bool bus_apu_ready(uint64_t cycle) {
+    return rd64(&cpu_pos) >= cycle;
+}
+
+bool bus_apu_next(uint64_t cycle, uint8_t *reg, uint8_t *val) {
+    if (apu_tail == apu_head)
+        return false;
+    __dmb();
+    const apu_event_t *e = &apu_events[apu_tail & (APU_EVENTS - 1)];
+    if ((int32_t)(e->cycle - (uint32_t)cycle) > 0)
+        return false;
+    *reg = e->reg;
+    *val = e->val;
+    __dmb();
+    apu_tail++;
+    return true;
+}
+
+uint64_t bus_vblank_cycle(uint32_t frame) {
+    return vblank_cycle(frame);
 }
 
 uint32_t bus_core1_waits(void) {

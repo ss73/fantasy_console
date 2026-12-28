@@ -5,7 +5,8 @@ Firmware for the main board, a Raspberry Pi Pico 2 (RP2350), as described in
 HDMI output with audio, the emulator's VDP compositor, blitter and APU mixer
 run on the Pico 2, drawing a demo scene and playing a start-up jingle, and a
 program on core 0 can drive them through the I/O page the way the 65C02 will
-(the teapot demo does); the 65C02 itself and the other chips come next.
+(the teapot and the SID player do); the 65C02 itself and the other chips
+come next.
 
 ## What it does so far
 
@@ -34,10 +35,11 @@ program on core 0 can drive them through the I/O page the way the 65C02 will
   core 1 renders from). Build with `cmake -DCONSOLE_HDMI=0` for plain
   DVI, for monitors that refuse HDMI.
 - **APU mixer** (`src/audio.c`): `emulator/src/core/apu_synth.c`, the same
-  synth the emulator uses (4 oscillator voices, 2 PCM FIFO voices, mono at
-  22,050 Hz), runs on core 1 after every line, keeping 160 samples (7 ms)
-  ahead in a ring that the HDMI builder drains. About 450–480 cycles a sample,
-  some 630 of a line's 16,014. Until the 65C02 runs here, a short jingle
+  synth the emulator uses (4 oscillator voices, 2 PCM FIFO voices and the
+  resonant filter, mono at 22,050 Hz), runs on core 1 after every line,
+  keeping 160 samples (7 ms) ahead in a ring that the HDMI builder drains.
+  About 450–480 cycles a sample, some 630 of a line's 16,014. With no
+  program on core 0 driving it, a short jingle
   written straight into the APU's registers plays once at start-up (pulse
   lead, triangle bass, noise hi-hats and a PCM kick drum), then each part on
   its own, with a caption on screen saying which.
@@ -65,8 +67,12 @@ program on core 0 can drive them through the I/O page the way the 65C02 will
   and queues it for core 1 at its completion cycle; the data port waits for
   the blitter. Core 1 waits for the program to pass each line's start, so
   every line shows the state at its CPU cycle, exactly as in the emulator.
-  The register code is `emulator/src/core/vdp_regs.c`, shared with the
-  emulator.
+  APU writes reach the mixer the same way: each is applied before the first
+  sample at or after its cycle (sample n belongs to cycle n × 2,540 / 7, a
+  frame before it is heard), and the mixer mixes a sample only once the
+  program has passed it. The program publishes its clock to core 1 once per
+  line it crosses, and before any wait. The register code is
+  `emulator/src/core/vdp_regs.c`, shared with the emulator.
 - **Teapot** (`src/teapot.c`, `cmake -DCONSOLE_TEAPOT=1`): the Utah teapot
   (FreeGLUT's patch data, MIT licence, in `src/teapot_data.h`), 32 Bézier
   patches tessellated into 1,024 triangles, turning and flat-shaded with a
@@ -78,6 +84,22 @@ program on core 0 can drive them through the I/O page the way the 65C02 will
   modelled blitter cycles a frame at 60 frames/s, costing core 1 about
   300,000 of its cycles, with no late lines. The geometry math is C on
   core 0 and costs no CPU cycles yet.
+- **SID player** (`src/sidplayer.c`, `cmake -DCONSOLE_SID=1`, and
+  `-DCONSOLE_SID_FILE=tune.sid` for a tune of your own): plays a PSID tune,
+  the tune's own 6502 code running on the emulator's CPU core against a 64 KB
+  C64 memory image (`src/sidplay.c`), and shows each voice's note, waveform,
+  envelope and pulse width and the filter's settings on the text layer. Every
+  SID register write becomes APU writes through the I/O page at its moment on
+  the C64's clock: SID voices 1–3 play on APU voices 0–2, voice 3 also
+  shadowed silently on APU voice 3 so voice 1 can take sync and ring
+  modulation from it; frequencies are rescaled, the envelope tables are the
+  same, and the filter maps onto the APU's (a 6581's cutoff through a curve,
+  an 8580's directly). Combined waveforms play as one of their parts, the
+  test bit silences a voice, and samples through the volume register are not
+  heard. RSID tunes, which need a whole C64, are refused. Over USB serial,
+  `+`/`-` change the song, `1`–`9` pick one and `r` restarts it. The default
+  tune is our own (`sid/`, see below); a play call takes about 1,400 C64
+  cycles, and nothing is late or missing.
 - **Demo scene** (`src/vdpdemo.c`): set up directly in VRAM as a cart would,
   with the kernal's palette and font (`src/assets.S` includes them from
   `emulator/rom`): layer 0 is a double-buffered 4 bpp bitmap the blitter
@@ -189,6 +211,11 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
 | `src/audio.c` | The APU mixer on core 1, its sample ring and the start-up jingle |
 | `src/blit.c` | The blitter's job queue on core 1, and `TRI` spans from core 0 |
+| `src/sidplay.c` | The PSID player: a C64 around the tune's code, SID writes to APU writes |
+| `src/sidplayer.c` | The SID player demo's program and screen |
+| `src/sid_tune.S` | The SID player's tune, built in |
+| `sid/` | `make_tune.py` and `tune.s`: our test tune and its player, built into `console_test.sid` with `tools/cc65` |
+| `tools/sid2wav.c` | Plays a PSID tune into a WAV file on the desktop, through the same player and synth |
 | `src/bus.c` | The I/O page between a program on core 0 and the chips on core 1 |
 | `src/teapot.c` | The teapot demo's program and its timing |
 | `src/teapot_geom.c` | The teapot's tessellation, lighting, culling and sort |

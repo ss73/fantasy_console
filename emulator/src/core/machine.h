@@ -120,6 +120,7 @@ typedef struct apu_voice {
     /* registers */
     uint16_t freq;
     uint8_t volume, pan, wave, atk_dec, sus_rel, ctrl, pcm_rate, pcm_ctrl;
+    uint8_t pw;                 /* pulse width in 256ths of a cycle */
     /* oscillator state */
     uint32_t phase;             /* 16.16 */
     uint32_t noise;
@@ -136,6 +137,11 @@ typedef struct apu_voice {
 typedef struct apu {
     uint8_t voice_sel, master_vol;
     apu_voice v[6];
+    /* filter: registers, coefficients (8.24) and state */
+    uint16_t filt_cut;          /* 0-2047 */
+    uint8_t filt_mode, filt_route;
+    int32_t f_a1, f_a2, f_a3, f_k;
+    int32_t f_ic1, f_ic2;
     uint64_t samples_done;      /* total samples generated since reset */
     int16_t out[APU_OUT_SIZE];  /* ring buffer drained by the host */
     uint32_t out_head, out_count;
