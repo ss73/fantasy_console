@@ -1,9 +1,9 @@
 # Pico Retro Console firmware
 
 Firmware for the main board, a Raspberry Pi Pico 2 (RP2350), as described in
-[`../SPEC.md`](../SPEC.md). It's at the start of milestone 1: the clocks and
-DVI output are in place and show a test card; the VDP compositor from the
-emulator's portable core comes next.
+[`../SPEC.md`](../SPEC.md). It's partway through milestone 1: the clocks,
+DVI output and the emulator's VDP compositor run on the Pico 2 and draw a
+demo scene; HDMI audio comes next, then the 65C02 and the other chips.
 
 ## What it does so far
 
@@ -13,14 +13,53 @@ emulator's portable core comes next.
 - **DVI** (`src/dvi.c`): HSTX's TMDS encoder fed by two chained DMA
   channels, one interrupt per scanline on core 0. The picture is 320×240
   RGB565, every pixel doubled in both directions. Core 1 renders each line
-  just ahead of the output into a ring of four line buffers, through a
-  callback (`dvi_render_loop`). The TMDS pair order is a setting
-  (`dvi_pins_t`); `DVI_PINS_PICO_DVI_SOCK` is the Pico DVI Sock's.
-- **Test card** (`src/testcard.c`): colour bars with a moving square, red,
-  green, blue and grey ramps, a single-pixel checkerboard, stripes 1, 2 and
-  4 pixels wide and an orange border on the outermost pixels.
-- **Status:** once a second it blinks the LED and prints the measured clocks
-  and frame rate over the Pico's USB serial port.
+  ahead of the output into a ring of eight line buffers (10 KB), through a
+  callback (`dvi_render_loop`), up to six lines ahead so a heavy line can use
+  time left over by lighter ones. Lines finished too late are counted
+  (`dvi_late_lines`). The TMDS pair order is a setting (`dvi_pins_t`);
+  `DVI_PINS_PICO_DVI_SOCK` is the Pico DVI Sock's.
+- **VDP compositor:** `emulator/src/core/vdp_render.c`, the same file the
+  desktop emulator uses, so both draw the same picture. It needs only the VDP's
+  state (`vdp_compose_line_x2` writes doubled pixels straight into a DVI line
+  buffer) and paints back to front onto one line of colour indices: backdrop,
+  sprites behind layer 0, layer 0, sprites between the layers, layer 1,
+  sprites in front, then the palette lookup.
+- **Demo scene** (`src/vdpdemo.c`): set up directly in VRAM as a cart would,
+  with the kernal's palette and font (`src/assets.S` includes them from
+  `emulator/rom`): a scrolling 4 bpp tile layer, the kernal's text layer and
+  12 bouncing sprites, half in front of the text and half between the layers.
+  Each line is timed with the M33's cycle counter and the results shown on
+  screen.
+- **Test card** (`src/testcard.c`, build with `-DCONSOLE_TESTCARD=1`):
+  colour bars with a moving square, red, green, blue and grey ramps, a
+  single-pixel checkerboard, stripes 1, 2 and 4 pixels wide and an orange
+  border on the outermost pixels.
+- **Status:** once a second it blinks the LED and prints the measured clocks,
+  frame rate, line render times and late lines over the Pico's USB serial
+  port, with a start-up benchmark of each part of one line.
+- **Everything runs from SRAM** (`copy_to_ram`), so video never waits for
+  flash.
+
+## Compositor timing
+
+A logical line spans two DVI lines: 16,014 cycles at 252 MHz. On the demo
+scene:
+
+| | Cycles per line |
+| --- | --- |
+| Average | about 12,300 |
+| Busiest lines (text and several sprites) | about 20,000 |
+| Late lines | none |
+
+One line on its own: backdrop and palette lookup about 1,300 cycles, the
+scrolling 4 bpp layer about 4,700, the text layer about 3,000, a few sprites
+about 1,500. The spec puts the blitter and the audio mixer on core 1 as well,
+so the compositor will need more work once they run there: four pixels at a
+time with word operations, and sorting sprites into lines once a frame rather
+than scanning all 128 on every line.
+
+Changes to `vdp_render.c` are checked by the emulator's screenshot tests
+(`make test` in `emulator/`), which must still pass.
 
 ## Toolchain
 
@@ -65,5 +104,8 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/main.c` | Start-up, core 1 launch, status loop |
 | `src/clocks.c` | Flash divider, regulator voltage, 252 MHz and HSTX clocks |
 | `src/dvi.c` | HSTX and DMA set-up, the scanline interrupt and the renderer loop |
+| `src/vdpdemo.c` | The VDP demo scene and its timing |
+| `src/assets.S` | The kernal's palette and font, from `emulator/rom` |
 | `src/testcard.c` | The test card |
+| `../emulator/src/core/vdp_render.c` | The VDP line compositor, shared with the emulator |
 | `flash.sh` | Build and flash |

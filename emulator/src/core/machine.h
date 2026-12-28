@@ -81,6 +81,9 @@ typedef struct vdp_layer {
     uint8_t config, map_base, tile_base, pal_ofs;
 } vdp_layer;
 
+#define VDP_PALETTE_ADDR 0x1FA00   /* 256 x RGB565, little-endian */
+#define VDP_SPRITE_ADDR  0x1FC00   /* 128 x 8 bytes */
+
 typedef struct vdp {
     uint8_t vram[VRAM_SIZE];
     uint32_t addr[2];           /* 17-bit address */
@@ -285,6 +288,10 @@ uint8_t vdp_read(machine *m, uint8_t reg);
 void vdp_write(machine *m, uint8_t reg, uint8_t value);
 void vdp_begin_frame(machine *m);
 void vdp_render_line(machine *m, int y);
+/* Draws line y (0-239) as RGB565 from the VDP state alone (vdp_render.c). */
+void vdp_compose_line(vdp *v, int y, uint16_t *dst);
+/* The same, each pixel's colour in both halves of a word (a doubled pixel). */
+void vdp_compose_line_x2(vdp *v, int y, uint32_t *dst);
 void vdp_data_write(machine *m, int port, uint8_t value);
 
 void blit_reset(machine *m);

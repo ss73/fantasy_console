@@ -28,5 +28,10 @@ if [ ! -d /Volumes/RP2350 ]; then
     echo "no RP2350 drive: hold BOOTSEL while plugging the Pico in, then run this again" >&2
     exit 1
 fi
-cp "$HERE/build/console.uf2" /Volumes/RP2350/
-echo "flashed"
+# the drive can appear a moment before it accepts writes
+for _ in $(seq 1 20); do
+    cp "$HERE/build/console.uf2" /Volumes/RP2350/ 2>/dev/null && { echo "flashed"; exit 0; }
+    sleep 0.5
+done
+echo "could not write to the RP2350 drive" >&2
+exit 1

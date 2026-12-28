@@ -38,6 +38,9 @@ void dvi_render_loop(dvi_frame_fn frame, dvi_line_fn line);
 // Frames sent since dvi_start
 uint32_t dvi_frame_count(void);
 
+// Lines the renderer finished only after the output had started sending them (shown torn or stale)
+uint32_t dvi_late_lines(void);
+
 static inline uint32_t dvi_rgb565(uint8_t r, uint8_t g, uint8_t b) {
     uint32_t c = (uint32_t)(r & 0xf8) << 8 | (uint32_t)(g & 0xfc) << 3 | (uint32_t)b >> 3;
     return c | c << 16;

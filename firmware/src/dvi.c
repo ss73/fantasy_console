@@ -64,11 +64,12 @@ static uint32_t line_active[] = {
 
 // ---- line buffers, shared with the renderer on core 1
 
-#define RING 4                                         // logical lines; a power of two
+#define RING 8                                         // logical lines; a power of two
 static uint32_t linebuf[RING][DVI_WIDTH];
 
 static volatile int32_t line_out = -1;                 // logical line being sent, -1 in vblank
 static volatile uint32_t frames;
+static volatile uint32_t late;                         // lines not ready before the output reached them
 
 // ---- DMA: two channels chained to each other; each interrupt reloads the one that just finished
 
@@ -170,6 +171,10 @@ uint32_t dvi_frame_count(void) {
     return frames;
 }
 
+uint32_t dvi_late_lines(void) {
+    return late;
+}
+
 void dvi_render_loop(dvi_frame_fn frame_fn, dvi_line_fn line_fn) {
     uint32_t seen = frames;
     for (;;) {
@@ -183,6 +188,8 @@ void dvi_render_loop(dvi_frame_fn frame_fn, dvi_line_fn line_fn) {
             while (y > line_out + RING - 2)
                 tight_loop_contents();
             line_fn(y, linebuf[y & (RING - 1)]);
+            if (line_out >= y && frames == seen)        // the output already started sending it
+                late++;
         }
     }
 }

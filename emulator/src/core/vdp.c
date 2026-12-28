@@ -6,8 +6,7 @@
 #include <string.h>
 #include "machine.h"
 
-#define PALETTE_ADDR  0x1FA00
-#define SPRITE_ADDR   0x1FC00
+#define SPRITE_ADDR   VDP_SPRITE_ADDR
 
 static const uint16_t step_table[16] = {
     0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 320, 640, 40, 80, 160, 512
@@ -163,125 +162,10 @@ static void run_display_list(machine *m, int y)
     }
 }
 
-static inline uint8_t tile_pixel(const uint8_t *vram, uint32_t base, int bpp, int index)
-{
-    uint32_t bit = (uint32_t)index * (uint32_t)bpp;
-    uint8_t b = vram[(base + (bit >> 3)) & (VRAM_SIZE - 1)];
-    int shift = 8 - bpp - (int)(bit & 7);
-    return (uint8_t)((b >> shift) & ((1 << bpp) - 1));
-}
-
-static void render_layer(machine *m, int n, int y, uint8_t *out)
-{
-    const vdp *v = &m->vdp;
-    const vdp_layer *l = &v->layer[n];
-    int bpp = 1 << ((l->config >> 1) & 3);
-    uint8_t pal = (uint8_t)(l->pal_ofs << 4);
-
-    if (l->config & 1) {                    /* bitmap, 320 wide */
-        uint32_t row = (uint32_t)SCREEN_W * (uint32_t)bpp / 8;
-        uint32_t base = (uint32_t)l->tile_base * 512 + (uint32_t)y * row;
-        for (int x = 0; x < SCREEN_W; x++) {
-            uint8_t p = tile_pixel(v->vram, base, bpp, x);
-            out[x] = p ? (bpp == 8 ? p : bpp == 1 ? l->pal_ofs : (uint8_t)(pal + p)) : 0;
-        }
-        return;
-    }
-
-    int tw = (l->config & 8) ? 16 : 8;
-    int tshift = (l->config & 8) ? 4 : 3;
-    int mapw = 32 << ((l->config >> 4) & 3);
-    int maph = 32 << ((l->config >> 6) & 3);
-    uint32_t map = (uint32_t)l->map_base * 512;
-    uint32_t tiles = (uint32_t)l->tile_base * 512;
-    uint32_t tile_bytes = (uint32_t)(tw * tw * bpp / 8);
-    int py = (y + l->scroll_y) & ((maph << tshift) - 1);
-    int ty = py & (tw - 1);
-    uint32_t map_row = map + (uint32_t)((py >> tshift) * mapw) * 2;
-
-    for (int x = 0; x < SCREEN_W; x++) {
-        int px = (x + l->scroll_x) & ((mapw << tshift) - 1);
-        uint32_t ca = (map_row + (uint32_t)(px >> tshift) * 2) & (VRAM_SIZE - 1);
-        uint16_t cell = (uint16_t)(v->vram[ca] | (v->vram[(ca + 1) & (VRAM_SIZE - 1)] << 8));
-        int tx = px & (tw - 1);
-        int ry = ty;
-        if (cell & 0x0400) tx = tw - 1 - tx;
-        if (cell & 0x0800) ry = tw - 1 - ry;
-        uint8_t p = tile_pixel(v->vram, tiles + (cell & 0x3FF) * tile_bytes, bpp, ry * tw + tx);
-        if (!p) out[x] = 0;
-        else if (bpp == 1) out[x] = (uint8_t)(cell >> 12);      /* 1 bpp: nibble = colour 0-15 */
-        else if (bpp == 8) out[x] = p;
-        else out[x] = (uint8_t)(((cell >> 12) << 4) + p);
-    }
-}
-
-static void render_sprites(machine *m, int y, uint8_t *col, uint8_t *depth)
-{
-    vdp *v = &m->vdp;
-    uint8_t mask[SCREEN_W];
-    memset(mask, 0, sizeof mask);
-    int count = 0, pixels = 0;
-
-    for (int i = 0; i < 128; i++) {
-        const uint8_t *a = &v->vram[SPRITE_ADDR + i * 8];
-        int d = (a[6] >> 2) & 3;
-        if (!d) continue;
-        int w = 8 << (a[7] & 3), h = 8 << ((a[7] >> 2) & 3);
-        int sx = (a[2] | (a[3] << 8)) & 0x3FF; if (sx & 0x200) sx -= 0x400;
-        int sy = (a[4] | (a[5] << 8)) & 0x3FF; if (sy & 0x200) sy -= 0x400;
-        if (y < sy || y >= sy + h) continue;
-        if (++count > 64 || (pixels += w) > 512) break;   /* per-line limits */
-
-        int row = y - sy;
-        if (a[6] & 2) row = h - 1 - row;
-        uint32_t gfx = (uint32_t)((a[0] | (a[1] << 8)) & 0x0FFF) * 32;
-        int bpp = (a[1] & 0x80) ? 8 : 4;
-        uint8_t pal = (uint8_t)(a[7] & 0xF0);
-        uint8_t cmask = (uint8_t)(a[6] >> 4);
-
-        for (int c = 0; c < w; c++) {
-            int x = sx + c;
-            if (x < 0 || x >= SCREEN_W) continue;
-            int tx = (a[6] & 1) ? w - 1 - c : c;
-            uint8_t p = tile_pixel(v->vram, gfx, bpp, row * w + tx);
-            if (!p) continue;
-            if (depth[x]) {                 /* lower index already drawn here */
-                v->collisions |= (uint8_t)(mask[x] & cmask);
-                continue;
-            }
-            col[x] = bpp == 8 ? p : (uint8_t)(pal + p);
-            depth[x] = (uint8_t)d;
-            mask[x] = cmask;
-        }
-    }
-}
-
 void vdp_render_line(machine *m, int y)
 {
     vdp *v = &m->vdp;
     if (v->dc_ctrl & 0x10) run_display_list(m, y);
     if (y == v->line_cmp) machine_raise_irq(m, IRQ_LINE);
-
-    uint16_t *dst = m->fb[y];
-    if (!(v->dc_ctrl & 1)) {
-        memset(dst, 0, SCREEN_W * sizeof *dst);
-        return;
-    }
-
-    uint8_t l0[SCREEN_W], l1[SCREEN_W], sc[SCREEN_W], sd[SCREEN_W];
-    if (v->dc_ctrl & 2) render_layer(m, 0, y, l0); else memset(l0, 0, sizeof l0);
-    if (v->dc_ctrl & 4) render_layer(m, 1, y, l1); else memset(l1, 0, sizeof l1);
-    memset(sd, 0, sizeof sd);
-    if (v->dc_ctrl & 8) render_sprites(m, y, sc, sd);
-
-    const uint8_t *pal = &v->vram[PALETTE_ADDR];
-    for (int x = 0; x < SCREEN_W; x++) {
-        uint8_t c = v->border;              /* backdrop */
-        if (sd[x] == 1) c = sc[x];
-        if (l0[x]) c = l0[x];
-        if (sd[x] == 2) c = sc[x];
-        if (l1[x]) c = l1[x];
-        if (sd[x] == 3) c = sc[x];
-        dst[x] = (uint16_t)(pal[c * 2] | (pal[c * 2 + 1] << 8));
-    }
+    vdp_compose_line(v, y, m->fb[y]);
 }
