@@ -589,7 +589,7 @@ Flashing and debugging use no GPIOs: BOOTSEL is on the flash chip-select line, a
 
 The I/O controller offers the same console for its own firmware on its UART0 header and its micro-USB port.
 
-Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set in firmware. On the Pico DVI Sock used for the prototype, checked with colour bars on a TV: red on GPIO 12/13, clock on 14/15, blue on 16/17 and green on 18/19, each pair with + on the lower pin. Other breakouts, or other versions of the Sock, may differ, so the firmware keeps the order as a setting.
+Exact TMDS pair-to-pin order follows whichever DVI breakout is used and is set in firmware. On the Pico DVI Sock used for the prototype, checked on a TV with the pico-examples HSTX demo: TMDS lane D0 (blue) on GPIO 12/13, clock on 14/15, D2 (red) on 16/17 and D1 (green) on 18/19, each pair with + on the lower pin. (CircuitPython's `picodvi` names the red and blue pins the other way round, so its colour bars only come out right with red given GPIO 12/13.) Other breakouts, or other versions of the Sock, may differ, so the firmware keeps the order as a setting.
 
 [`schematic.svg`](schematic.svg) shows every connection of the breadboard prototype: power input, both boards, the peripherals and the connectors.
 
