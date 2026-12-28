@@ -119,16 +119,27 @@ static inline void key4_bytes(uint8_t *d, const uint8_t *s, int n, int shift, ui
 
 /* Fills pixels x0..x1-1 of the row starting at VRAM address row (unwrapped:
  * the caller checked the row's bytes don't cross the end of VRAM). */
-static void fill_row(uint8_t *vram, uint32_t row, int bpp, int x0, int x1, uint8_t c)
+static inline void fill_bytes(uint8_t *p, int n, uint8_t b)   /* short runs inline, long ones memset */
+{
+    if (n < 12) { while (n-- > 0) *p++ = b; }
+    else memset(p, b, (size_t)n);
+}
+
+/* pixels x0..x1-1 of the row at p (unwrapped) */
+static inline void fill_span(uint8_t *p, int bpp, int x0, int x1, uint8_t c)
 {
     if (x1 <= x0) return;
-    if (bpp == 8) { memset(vram + row + x0, c, (size_t)(x1 - x0)); return; }
-    uint8_t *p = vram + row;
+    if (bpp == 8) { fill_bytes(p + x0, x1 - x0, c); return; }
     int x = x0;
     if (x & 1) { p[x >> 1] = (uint8_t)((p[x >> 1] & 0xF0) | (c & 0x0F)); x++; }
     int full = (x1 - x) >> 1;
-    if (full > 0) { memset(p + (x >> 1), (uint8_t)((c << 4) | (c & 0x0F)), (size_t)full); x += full * 2; }
+    if (full > 0) { fill_bytes(p + (x >> 1), full, (uint8_t)((c << 4) | (c & 0x0F))); x += full * 2; }
     if (x < x1) p[x >> 1] = (uint8_t)((p[x >> 1] & 0x0F) | (c << 4));
+}
+
+static void fill_row(uint8_t *vram, uint32_t row, int bpp, int x0, int x1, uint8_t c)
+{
+    fill_span(vram + row, bpp, x0, x1, c);
 }
 
 /* the bytes pixels x0..x1-1 occupy, relative to a row's start */
@@ -418,48 +429,95 @@ static void tri32_row_fill(uint8_t *vram, const surf *dst, int y, int xs, int xe
         for (int x = xs; x < xe; x++) put_px(dst, x, y, colour);
 }
 
-static uint32_t tri32(uint8_t *vram, const blit_job *j, bool draw, const surf *dst, const int *vx, const int *vy,
-                      const int *bias, int minx, int maxx, int miny, int maxy)
+static inline int32_t floor_div32(int32_t a, int32_t b)   /* b > 0 */
 {
-    span32 lo_s[2], hi_s[2];
-    int nl = 0, nh = 0;
-    int32_t hz_e = 0, hz_de = 0;            /* a horizontal edge, if any: rows where e >= 0 */
-    for (int i = 0; i < 2; i++) {
-        lo_s[i] = (span32){ 0x3FFFFFFF, 0, 0, 0, 1 };
-        hi_s[i] = (span32){ 0x3FFFFFFF, 0, 0, 0, 1 };
-    }
+    int32_t q = a / b;
+    return (a % b != 0 && a < 0) ? q - 1 : q;
+}
+
+/* On a row strictly between two vertex rows exactly two edges cross it, one bounding each side, and
+ * the third edge's line meets the row outside the span between them (lines of a triangle meet only
+ * at its vertices), so its test holds for every pixel there: only the two need following. Vertex
+ * rows, at most three, test all three edges directly. */
+static uint32_t tri32(uint8_t *vram, const blit_job *j, bool draw, const surf *dst, const int *vx, const int *vy,
+                      const int *bias, int minx, int maxx, int miny, int maxy, blit_span_fn emit, void *ectx)
+{
+    struct { int32_t e0, de, k, ylo, yhi; } E[3];
     for (int i = 0; i < 3; i++) {           /* edges a -> b: (1,2), (2,0), (0,1) */
         int a = (i + 1) % 3, b = (i + 2) % 3;
-        int32_t e = (int32_t)edge(vx[a], vy[a], vx[b], vy[b], minx, miny) + bias[i];
-        int32_t k = -(vy[b] - vy[a]), de = vx[b] - vx[a];
-        if (k == 0) { hz_e = e; hz_de = de; continue; }
-        int32_t K = k > 0 ? k : -k;
-        int32_t q = e / K, r = e % K;
-        if (r < 0) { q--; r += K; }
-        int32_t dq = de / K, dr = de % K;
-        if (dr < 0) { dq--; dr += K; }
-        span32 sp = { q, dq, r, dr, K };
-        if (k > 0) lo_s[nl++] = sp; else hi_s[nh++] = sp;
+        E[i].e0 = (int32_t)edge(vx[a], vy[a], vx[b], vy[b], minx, miny) + bias[i];
+        E[i].de = vx[b] - vx[a];
+        E[i].k = -(vy[b] - vy[a]);
+        E[i].ylo = vy[a] < vy[b] ? vy[a] : vy[b];
+        E[i].yhi = vy[a] < vy[b] ? vy[b] : vy[a];
     }
-    uint32_t count = 0;
     int32_t w = maxx - minx;
-    for (int y = miny; y <= maxy; y++) {
-        int32_t lo = 0, hi = w;
-        if (-lo_s[0].q > lo) lo = -lo_s[0].q;
-        if (-lo_s[1].q > lo) lo = -lo_s[1].q;
-        if (hi_s[0].q < hi) hi = hi_s[0].q;
-        if (hi_s[1].q < hi) hi = hi_s[1].q;
-        bool in = hz_e >= 0 && lo <= hi;
-        span32_next(&lo_s[0]); span32_next(&lo_s[1]); span32_next(&hi_s[0]); span32_next(&hi_s[1]);
-        hz_e += hz_de;
-        if (!in) continue;
-        count += (uint32_t)(hi - lo + 1);
-        if (draw) tri32_row_fill(vram, dst, y, minx + lo, minx + hi + 1, j->colour);
+    int bpp = dst->bpp;
+    uint8_t c = j->colour;
+    /* when the whole bounding box sits inside VRAM without wrapping, rows are plain pointers */
+    int64_t first = (int64_t)dst->base + (int64_t)miny * dst->stride + byte_of(bpp, minx);
+    int64_t last = (int64_t)dst->base + (int64_t)maxy * dst->stride + byte_of(bpp, maxx);
+    uint8_t *row = NULL;
+    if (draw && no_wrap(first, last)) row = vram + dst->base + (int64_t)miny * dst->stride;
+    int32_t stride = dst->stride;
+    uint32_t count = 0;
+    int y = miny;
+    while (y <= maxy) {
+        if (y == vy[0] || y == vy[1] || y == vy[2]) {
+            int32_t lo = 0, hi = w;
+            bool in = true;
+            for (int i = 0; i < 3; i++) {
+                int32_t e = E[i].e0 + (y - miny) * E[i].de;
+                if (E[i].k == 0) { if (e < 0) in = false; }
+                else if (E[i].k > 0) { int32_t t = -floor_div32(e, E[i].k); if (t > lo) lo = t; }
+                else { int32_t t = floor_div32(e, -E[i].k); if (t < hi) hi = t; }
+            }
+            if (in && lo <= hi) {
+                count += (uint32_t)(hi - lo + 1);
+                if (row) fill_span(row, bpp, minx + lo, minx + hi + 1, c);
+                else if (emit) emit(ectx, y, minx + lo, minx + hi + 1);
+                else if (draw) tri32_row_fill(vram, dst, y, minx + lo, minx + hi + 1, c);
+            }
+            if (row) row += stride;
+            y++;
+            continue;
+        }
+        int yend = maxy + 1;                /* the run of rows up to the next vertex row */
+        for (int v = 0; v < 3; v++)
+            if (vy[v] > y && vy[v] < yend) yend = vy[v];
+        span32 L = { 0, 0, 0, 0, 1 }, H = { 0, 0, 0, 0, 1 };
+        for (int i = 0; i < 3; i++) {
+            if (!(E[i].ylo < y && y < E[i].yhi)) continue;
+            int32_t K = E[i].k > 0 ? E[i].k : -E[i].k;
+            int32_t e = E[i].e0 + (y - miny) * E[i].de;
+            span32 sp;
+            sp.q = floor_div32(e, K);
+            sp.r = e - sp.q * K;
+            sp.dq = floor_div32(E[i].de, K);
+            sp.dr = E[i].de - sp.dq * K;
+            sp.K = K;
+            if (E[i].k > 0) L = sp; else H = sp;
+        }
+        for (; y < yend; y++) {
+            int32_t lo = -L.q, hi = H.q;
+            if (lo < 0) lo = 0;
+            if (hi > w) hi = w;
+            span32_next(&L);
+            span32_next(&H);
+            if (lo <= hi) {
+                count += (uint32_t)(hi - lo + 1);
+                if (row) fill_span(row, bpp, minx + lo, minx + hi + 1, c);
+                else if (emit) emit(ectx, y, minx + lo, minx + hi + 1);
+                else if (draw) tri32_row_fill(vram, dst, y, minx + lo, minx + hi + 1, c);
+            }
+            if (row) row += stride;
+        }
     }
     return count;
 }
 
-static uint32_t do_tri(uint8_t *vram, const blit_job *j, bool draw, uint32_t *rows)
+static uint32_t do_tri(uint8_t *vram, const blit_job *j, bool draw, uint32_t *rows, blit_span_fn emit,
+                       void *ectx)
 {
     surf dst = { vram, NULL, NULL, j->dst & 0x1FFFF, j->dst_stride, (j->format & FMT_8BPP) ? 8 : 4, false };
     int x0 = j->xy[0], y0 = j->xy[1], x1 = j->xy[2], y1 = j->xy[3], x2 = j->xy[4], y2 = j->xy[5];
@@ -485,7 +543,7 @@ static uint32_t do_tri(uint8_t *vram, const blit_job *j, bool draw, uint32_t *ro
     if (x0 >= -8192 && x0 < 8192 && y0 >= -8192 && y0 < 8192 && x1 >= -8192 && x1 < 8192 &&
         y1 >= -8192 && y1 < 8192 && x2 >= -8192 && x2 < 8192 && y2 >= -8192 && y2 < 8192) {
         int vx[3] = { x0, x1, x2 }, vy[3] = { y0, y1, y2 }, bias[3] = { b0, b1, b2 };
-        return tri32(vram, j, draw, &dst, vx, vy, bias, minx, maxx, miny, maxy);
+        return tri32(vram, j, draw, &dst, vx, vy, bias, minx, maxx, miny, maxy, emit, ectx);
     }
     espan e0, e1, e2;
     espan_init(&e0, x1, y1, x2, y2, b0, minx, miny);
@@ -499,6 +557,7 @@ static uint32_t do_tri(uint8_t *vram, const blit_job *j, bool draw, uint32_t *ro
         if (!in || lo > hi) continue;
         int xs = minx + (int)lo, xe = minx + (int)hi + 1;
         count += (uint32_t)(xe - xs);
+        if (emit) emit(ectx, y, xs, xe);
         if (!draw) continue;
         int64_t row = (int64_t)dst.base + (int64_t)y * dst.stride;
         if (no_wrap(row + byte_of(dst.bpp, xs), row + byte_of(dst.bpp, xe - 1)))
@@ -507,6 +566,26 @@ static uint32_t do_tri(uint8_t *vram, const blit_job *j, bool draw, uint32_t *ro
             for (int x = xs; x < xe; x++) put_px(&dst, x, y, j->colour);
     }
     return count;
+}
+
+static uint16_t reg16(const uint8_t *reg, int r) { return (uint16_t)(reg[r] | (reg[r + 1] << 8)); }
+static uint32_t reg24(const uint8_t *reg, int r) { return (uint32_t)(reg[r] | (reg[r + 1] << 8) | (reg[r + 2] << 16)); }
+
+void blit_job_from_regs(const uint8_t reg[0x20], uint8_t ctrl, blit_job *j)
+{
+    j->src = reg24(reg, 0x00);
+    j->dst = reg24(reg, 0x03);
+    j->width = reg16(reg, 0x06);
+    j->height = reg16(reg, 0x08);
+    j->src_stride = reg16(reg, 0x0A);
+    j->dst_stride = reg16(reg, 0x0C);
+    j->colour = reg[0x0E];
+    j->key = reg[0x0F];
+    j->format = reg[0x10];
+    j->op = reg[0x11];
+    j->ctrl = ctrl;
+    for (int i = 0; i < 6; i++) j->xy[i] = (int16_t)reg16(reg, 0x14 + i * 2);
+    j->end = 0;
 }
 
 uint32_t blit_run_job(uint8_t *vram, const blit_job *j, bool draw, blit_cpu_read_fn rd, void *ctx)
@@ -535,9 +614,22 @@ uint32_t blit_run_job(uint8_t *vram, const blit_job *j, bool draw, blit_cpu_read
     }
     case OP_TRI: {                          /* 32 + 1 per row of the clipped box + 1 per pixel */
         uint32_t rows = 0;
-        uint32_t px = do_tri(vram, j, draw, &rows);
+        uint32_t px = do_tri(vram, j, draw, &rows, NULL, NULL);
         return 32 + rows + px;
     }
     default:      return 8;
     }
+}
+
+uint32_t blit_tri_spans(const blit_job *j, blit_span_fn emit, void *ctx)
+{
+    uint32_t rows = 0;
+    uint32_t px = do_tri(NULL, j, false, &rows, emit, ctx);
+    return 32 + rows + px;
+}
+
+void blit_draw_span(uint8_t *vram, const blit_job *j, int y, int xs, int xe)
+{
+    surf dst = { vram, NULL, NULL, j->dst & 0x1FFFF, j->dst_stride, (j->format & FMT_8BPP) ? 8 : 4, false };
+    tri32_row_fill(vram, &dst, y, xs, xe, j->colour);
 }

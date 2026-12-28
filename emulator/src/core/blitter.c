@@ -24,8 +24,6 @@ static uint32_t run_job(machine *m, const blit_job *j, bool draw)
 }
 
 /* ---- registers ------------------------------------------------------------ */
-static uint16_t reg16(const blitter *b, int r) { return (uint16_t)(b->reg[r] | (b->reg[r + 1] << 8)); }
-static uint32_t reg24(const blitter *b, int r) { return (uint32_t)(b->reg[r] | (b->reg[r + 1] << 8) | (b->reg[r + 2] << 16)); }
 
 static void commit_first(machine *m)
 {
@@ -65,18 +63,7 @@ static void go(machine *m, uint8_t ctrl)
         commit_first(m);
     }
     blit_job j;
-    j.src = reg24(b, 0x00);
-    j.dst = reg24(b, 0x03);
-    j.width = reg16(b, 0x06);
-    j.height = reg16(b, 0x08);
-    j.src_stride = reg16(b, 0x0A);
-    j.dst_stride = reg16(b, 0x0C);
-    j.colour = b->reg[0x0E];
-    j.key = b->reg[0x0F];
-    j.format = b->reg[0x10];
-    j.op = b->reg[0x11];
-    j.ctrl = ctrl;
-    for (int i = 0; i < 6; i++) j.xy[i] = (int16_t)reg16(b, 0x14 + i * 2);
+    blit_job_from_regs(b->reg, ctrl, &j);
     uint64_t start = b->count ? b->job[b->count - 1].end : m->now + m->stall;
     j.end = start + run_job(m, &j, false);
     m->prof[PROF_BLIT] += j.end - start;

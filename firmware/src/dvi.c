@@ -40,7 +40,7 @@ static uint32_t line_active[] = {
 
 // ---- line buffers, shared with the renderer on core 1
 
-#define RING 16                                        // logical lines; a power of two
+#define RING 32                                        // logical lines; a power of two
 static uint32_t linebuf[RING][DVI_WIDTH];
 
 static volatile int32_t line_out = -1;                 // logical line being sent, -1 in vblank

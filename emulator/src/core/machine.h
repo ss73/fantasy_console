@@ -289,6 +289,13 @@ void vdp_write(machine *m, uint8_t reg, uint8_t value);
 void vdp_begin_frame(machine *m);
 void vdp_render_line(machine *m, int y);
 /* Draws line y (0-239) as RGB565 from the VDP state alone (vdp_render.c). */
+/* the registers and display list alone (vdp_regs.c); dvi_line is the CPU's position for SCANLINE */
+void vdp_regs_reset(vdp *v);
+uint8_t vdp_reg_read(vdp *v, uint8_t reg, int dvi_line);
+void vdp_reg_write(vdp *v, uint8_t reg, uint8_t value);
+void vdp_port_write(vdp *v, int port, uint8_t value);
+void vdp_dlist_begin(vdp *v);
+void vdp_dlist_line(vdp *v, int y, void (*io_write)(void *ctx, uint8_t reg, uint8_t val), void *ctx);
 void vdp_compose_line(vdp *v, int y, uint16_t *dst);
 /* The same, each pixel's colour in both halves of a word (a doubled pixel). */
 void vdp_compose_line_x2(vdp *v, int y, uint32_t *dst);
@@ -304,6 +311,13 @@ uint64_t blit_next_event(machine *m);
  * rd reads CPU memory for DMA sources (NULL reads 0) */
 typedef uint8_t (*blit_cpu_read_fn)(void *ctx, uint32_t addr24);
 uint32_t blit_run_job(uint8_t *vram, const blit_job *j, bool draw, blit_cpu_read_fn rd, void *ctx);
+void blit_job_from_regs(const uint8_t reg[0x20], uint8_t ctrl, blit_job *j);
+/* A TRI job split in two, for running its rows somewhere else: blit_tri_spans returns the same cost
+ * as blit_run_job and hands over each row's pixels xs..xe-1 (clipped, rows without pixels left out);
+ * blit_draw_span then fills one of them exactly as the job would. */
+typedef void (*blit_span_fn)(void *ctx, int y, int xs, int xe);
+uint32_t blit_tri_spans(const blit_job *j, blit_span_fn emit, void *ctx);
+void blit_draw_span(uint8_t *vram, const blit_job *j, int y, int xs, int xe);   /* what GO snapshots */
 
 void apu_reset(machine *m);
 uint8_t apu_read(machine *m, uint8_t reg);

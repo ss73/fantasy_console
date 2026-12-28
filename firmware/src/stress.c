@@ -9,6 +9,7 @@
 
 #include "dvi.h"
 #include "hardware/structs/m33.h"
+#include "bus.h"
 #include "machine.h"
 #include "pico.h"
 
@@ -20,7 +21,7 @@ extern const uint8_t console_palette[];
 #define VRAM_MAP1   0x09000
 #define VRAM_SPR    0x14000                            // sprite graphics
 
-static vdp v;
+#define v console_vdp                                   // the one VDP state, in bus.c
 static uint32_t rng = 0x12345678;
 static int scene = -1;
 static uint32_t scene_frame, cyc_sum, cyc_max, late0;
@@ -221,6 +222,30 @@ void stress_blit_bench(void (*print)(const char *, uint32_t, uint32_t)) {
     blit_time("TRI blade 4bpp", j, print);
     j.xy[2] = 230; j.xy[3] = 49; j.xy[4] = 210; j.xy[5] = 70;
     blit_time("TRI sliver, no pixels", j, print);
+    {                                                  // 100 teapot-sized triangles: about 10 rows each
+        j.xy[0] = 100; j.xy[1] = 100; j.xy[2] = 112; j.xy[3] = 104; j.xy[4] = 104; j.xy[5] = 110;
+        uint32_t model = blit_run_job(v.vram, &j, false, NULL, NULL);
+        uint32_t t0 = m33_hw->dwt_cyccnt;
+        for (int i = 0; i < 100; i++) blit_run_job(v.vram, &j, true, NULL, NULL);
+        uint32_t t1 = m33_hw->dwt_cyccnt;
+        for (int i = 0; i < 100; i++) blit_run_job(v.vram, &j, false, NULL, NULL);
+        uint32_t t2 = m33_hw->dwt_cyccnt;
+        print("TRI small x100, drawn", t1 - t0, model * 100);
+        print("TRI small x100, costed only", t2 - t1, model * 100);
+        blit_job z = j;                                // where a small job's fixed cost goes
+        z.xy[2] = 100; z.xy[3] = 100; z.xy[4] = 100; z.xy[5] = 100;     // zero area: returns at once
+        t0 = m33_hw->dwt_cyccnt;
+        for (int i = 0; i < 100; i++) blit_run_job(v.vram, &z, false, NULL, NULL);
+        print("TRI zero area x100", m33_hw->dwt_cyccnt - t0, 100);
+        z = j; z.xy[0] = -50; z.xy[2] = -40; z.xy[4] = -45;           // off the left edge: box empty
+        t0 = m33_hw->dwt_cyccnt;
+        for (int i = 0; i < 100; i++) blit_run_job(v.vram, &z, false, NULL, NULL);
+        print("TRI off screen x100", m33_hw->dwt_cyccnt - t0, 100);
+        z = j; z.op = 1; z.format = 0; z.width = 4; z.height = 1;      // the smallest FILL
+        t0 = m33_hw->dwt_cyccnt;
+        for (int i = 0; i < 100; i++) blit_run_job(v.vram, &z, true, NULL, NULL);
+        print("FILL 4x1 x100", m33_hw->dwt_cyccnt - t0, 100);
+    }
     j.op = 4; j.xy[0] = 0; j.xy[1] = 0; j.xy[2] = 319; j.xy[3] = 239;
     blit_time("LINE 320x240 diagonal", j, print);
 }

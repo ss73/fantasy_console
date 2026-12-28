@@ -10,7 +10,7 @@ set(CMAKE_C_STANDARD 11)
 
 pico_sdk_init()
 
-# the emulator's portable core: for now only the VDP line compositor
+# the emulator's portable core: the chips' machine-free parts
 set(CORE ${CMAKE_CURRENT_LIST_DIR}/../emulator/src/core)
 set(ROM ${CMAKE_CURRENT_LIST_DIR}/../emulator/rom)
 
@@ -24,10 +24,14 @@ add_executable(console
     src/stress.c
     src/audio.c
     src/blit.c
+    src/bus.c
+    src/teapot.c
+    src/teapot_geom.c
     src/assets.S
     ${CORE}/vdp_render.c
     ${CORE}/apu_synth.c
     ${CORE}/blit_ops.c
+    ${CORE}/vdp_regs.c
 )
 target_include_directories(console PRIVATE ${CORE})
 # palette.bin and font.bin for .incbin
@@ -35,12 +39,14 @@ set_source_files_properties(src/assets.S PROPERTIES COMPILE_OPTIONS "-Wa,-I${ROM
 # run everything from SRAM: the video code must never wait for flash
 pico_set_binary_type(console copy_to_ram)
 target_compile_options(console PRIVATE -Wall -Wextra -Wno-unused-parameter)
-# what runs: the VDP demo, the DVI test card or the compositor stress test; HDMI audio or plain DVI
+# what runs: the VDP demo, the teapot, the DVI test card or the compositor stress test; HDMI audio or
+# plain DVI
 set(CONSOLE_TESTCARD 0 CACHE STRING "1: show the DVI test card")
 set(CONSOLE_STRESS 0 CACHE STRING "1: run the VDP compositor stress test")
+set(CONSOLE_TEAPOT 0 CACHE STRING "1: the teapot demo, drawn through the chips' registers")
 set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
 target_compile_definitions(console PRIVATE CONSOLE_TESTCARD=${CONSOLE_TESTCARD}
-    CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_HDMI=${CONSOLE_HDMI})
+    CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_TEAPOT=${CONSOLE_TEAPOT} CONSOLE_HDMI=${CONSOLE_HDMI})
 target_link_libraries(console
     pico_stdlib
     pico_multicore

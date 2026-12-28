@@ -8,6 +8,7 @@
 #include "clocks.h"
 #include "dvi.h"
 #include "hardware/structs/m33.h"
+#include "bus.h"
 #include "machine.h"                                   // emulator core: the vdp struct and compositor
 #include "pico.h"
 
@@ -28,7 +29,7 @@ extern const uint8_t console_palette[], console_font[];
 enum { OP_COPY, OP_FILL, OP_KEY, OP_DMA, OP_LINE, OP_TRI };
 enum { FMT_PIXEL = 8 };
 
-static vdp v;
+#define v console_vdp                                   // the one VDP state, in bus.c
 static int back;                                       // the buffer the blitter draws into
 static int16_t sin_q[256];                             // sin x 16384, 256 steps a turn
 static struct { int x, y, dx, dy; } balls[BALLS];

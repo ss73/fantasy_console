@@ -4,20 +4,23 @@
 // housekeeping loop.
 //
 // CMake options: -DCONSOLE_TESTCARD=1 for the DVI test card instead, -DCONSOLE_STRESS=1 for the VDP
-// compositor stress test, and -DCONSOLE_HDMI=0 for plain DVI without audio, for monitors that
-// don't take HDMI.
+// compositor stress test, -DCONSOLE_TEAPOT=1 for the teapot (a program on core 0 drawing through
+// the chips' registers), and -DCONSOLE_HDMI=0 for plain DVI without audio, for monitors that don't
+// take HDMI.
 
 #include <stdio.h>
 
 #include "clocks.h"
 #include "audio.h"
 #include "blit.h"
+#include "bus.h"
 #include "dvi.h"
 #include "hdmi.h"
 #include "hardware/clocks.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "stress.h"
+#include "teapot.h"
 #include "testcard.h"
 #include "vdpdemo.h"
 
@@ -26,6 +29,9 @@
 #endif
 #ifndef CONSOLE_STRESS
 #define CONSOLE_STRESS 0
+#endif
+#ifndef CONSOLE_TEAPOT
+#define CONSOLE_TEAPOT 0
 #endif
 #ifndef CONSOLE_HDMI
 #define CONSOLE_HDMI 1
@@ -55,6 +61,7 @@ static void core1_line(int y, uint32_t *out) {
 static void core1_main(void) {
     if (CONSOLE_TESTCARD) { render_frame = testcard_frame; render_line = testcard_line; }
     else if (CONSOLE_STRESS) { render_frame = stress_frame; render_line = stress_line; }
+    else if (CONSOLE_TEAPOT) { render_frame = teapot_frame; render_line = teapot_line; }
     else { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
     dvi_render_loop(core1_frame, core1_line);
 }
@@ -72,13 +79,20 @@ int main(void) {
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
-    vdpdemo_init();
-    stress_init();
+    // the scenes share the VDP's state: set up only the one that runs
+    bool demo = !CONSOLE_TESTCARD && !CONSOLE_STRESS && !CONSOLE_TEAPOT;
+    if (CONSOLE_STRESS)
+        stress_init();
+    else if (CONSOLE_TEAPOT)
+        bus_init();
+    else
+        vdpdemo_init();
     audio_init();
     if (CONSOLE_HDMI)
         hdmi_init(audio_sample);
-    uint32_t bench[7];
-    vdpdemo_benchmark(bench);
+    uint32_t bench[7] = { 0 };
+    if (demo)
+        vdpdemo_benchmark(bench);
     if (CONSOLE_STRESS)                                // results go to serial: wait for a listener
         while (!stdio_usb_connected())
             sleep_ms(100);
@@ -92,6 +106,8 @@ int main(void) {
     }
     multicore_launch_core1(core1_main);
     dvi_start(DVI_PINS_PICO_DVI_SOCK, CONSOLE_HDMI);
+    if (CONSOLE_TEAPOT)
+        teapot_run();                                  // the program on core 0; prints its own status
 
     uint32_t last = 0;
     int reported = 0;

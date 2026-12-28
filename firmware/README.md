@@ -3,8 +3,9 @@
 Firmware for the main board, a Raspberry Pi Pico 2 (RP2350), as described in
 [`../SPEC.md`](../SPEC.md). It's partway through milestone 1: the clocks,
 HDMI output with audio, the emulator's VDP compositor, blitter and APU mixer
-run on the Pico 2, drawing a demo scene and playing a start-up jingle; the
-65C02 and the other chips come next.
+run on the Pico 2, drawing a demo scene and playing a start-up jingle, and a
+program on core 0 can drive them through the I/O page the way the 65C02 will
+(the teapot demo does); the 65C02 itself and the other chips come next.
 
 ## What it does so far
 
@@ -14,8 +15,8 @@ run on the Pico 2, drawing a demo scene and playing a start-up jingle; the
 - **DVI** (`src/dvi.c`): HSTX's TMDS encoder fed by two chained DMA
   channels, one interrupt per scanline on core 0. The picture is 320×240
   RGB565, every pixel doubled in both directions. Core 1 renders each line
-  ahead of the output into a ring of sixteen line buffers (20 KB), through a
-  callback (`dvi_render_loop`), up to fourteen lines ahead so a heavy line or
+  ahead of the output into a ring of 32 line buffers (40 KB), through a
+  callback (`dvi_render_loop`), up to 30 lines ahead so a heavy line or
   a blit can use time left over by lighter lines. Lines finished too late are counted
   (`dvi_late_lines`). The TMDS pair order is a setting (`dvi_pins_t`);
   `DVI_PINS_PICO_DVI_SOCK` is the Pico DVI Sock's.
@@ -52,7 +53,31 @@ run on the Pico 2, drawing a demo scene and playing a start-up jingle; the
   line that starts after it completes, so no line shows it half done and every
   line matches the emulator. Rows go through `memset`/`memcpy`, `KEY` four
   pixels at a time and triangles as exact spans per row, wherever that gives
-  the same result as the pixel-by-pixel reference.
+  the same result as the pixel-by-pixel reference. When core 0 issues the
+  jobs, costing a `TRI` already finds its spans, so they go to core 1 with
+  the job and core 1 only fills them.
+- **The I/O page** (`src/bus.c`): the spec's raster timing rule between a
+  program on core 0 (C for now, standing in for the 65C02) and the chips on
+  core 1. The program keeps a CPU clock, 4 cycles per access. VDP register
+  and VRAM port writes reach core 1 tagged with their cycle and are applied
+  before the first line that starts at or after it; the blitter's registers
+  stay on core 0, where `GO` costs the job, stalls when two are in flight
+  and queues it for core 1 at its completion cycle; the data port waits for
+  the blitter. Core 1 waits for the program to pass each line's start, so
+  every line shows the state at its CPU cycle, exactly as in the emulator.
+  The register code is `emulator/src/core/vdp_regs.c`, shared with the
+  emulator.
+- **Teapot** (`src/teapot.c`, `cmake -DCONSOLE_TEAPOT=1`): the Utah teapot
+  (FreeGLUT's patch data, MIT licence, in `src/teapot_data.h`), 32 Bézier
+  patches tessellated into 1,024 triangles, turning and flat-shaded with a
+  specular highlight in a 15-shade palette group. The program uses only the
+  I/O page: each frame it flips the double-buffered 4 bpp bitmap, `FILL`s the
+  area the teapot covered in the back buffer, and sends the 400–490 visible
+  triangles back to front (a bucket sort) as blitter `TRI`s, then prints the
+  counts on the text layer over a display-list gradient. About 33,000
+  modelled blitter cycles a frame at 60 frames/s, costing core 1 about
+  300,000 of its cycles, with no late lines. The geometry math is C on
+  core 0 and costs no CPU cycles yet.
 - **Demo scene** (`src/vdpdemo.c`): set up directly in VRAM as a cart would,
   with the kernal's palette and font (`src/assets.S` includes them from
   `emulator/rom`): layer 0 is a double-buffered 4 bpp bitmap the blitter
@@ -163,7 +188,11 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/dvi_timing.h` | 640×480 timing, TMDS control symbols and HSTX commands |
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
 | `src/audio.c` | The APU mixer on core 1, its sample ring and the start-up jingle |
-| `src/blit.c` | The blitter's job queue on core 1 |
+| `src/blit.c` | The blitter's job queue on core 1, and `TRI` spans from core 0 |
+| `src/bus.c` | The I/O page between a program on core 0 and the chips on core 1 |
+| `src/teapot.c` | The teapot demo's program and its timing |
+| `src/teapot_geom.c` | The teapot's tessellation, lighting, culling and sort |
+| `src/teapot_data.h` | The Utah teapot's Bézier patches (FreeGLUT, MIT licence) |
 | `src/vdpdemo.c` | The VDP demo scene and its timing |
 | `src/stress.c` | Worst-case scenes for the compositor, and blitter timings |
 | `src/assets.S` | The kernal's palette and font, from `emulator/rom` |
@@ -171,4 +200,5 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `../emulator/src/core/vdp_render.c` | The VDP line compositor, shared with the emulator |
 | `../emulator/src/core/apu_synth.c` | The APU synth, shared with the emulator |
 | `../emulator/src/core/blit_ops.c` | The blitter's operations, shared with the emulator |
+| `../emulator/src/core/vdp_regs.c` | The VDP's registers, data ports and display list, shared with the emulator |
 | `flash.sh` | Build and flash |

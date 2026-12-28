@@ -16,6 +16,11 @@ typedef struct {
 
 void blit_init(uint8_t *vram);
 bool blit_go(const blit_job *j, uint64_t cycle);    // the CPU's GO at that cycle; false if full
+uint32_t blit_cost(const blit_job *j);              // producer: the cost of the job pushed next
+bool blit_push(const blit_job *j);                  // a job whose end is already set; false if full
+bool blit_next_end(uint64_t *end);                  // core 1: when the oldest job completes
+void blit_run_next(void);                           // core 1: run the oldest job
+void blit_stats_frame(void);                        // core 1, once a frame, when not using blit_frame
 uint64_t blit_vblank_cycle(uint32_t frame);         // the CPU cycle vertical blank starts before a frame
 void blit_frame(uint32_t frame);                    // core 1, vertical blank
 void blit_line(int y);                              // core 1, before drawing line y
