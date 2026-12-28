@@ -305,6 +305,11 @@ void apu_reset(machine *m);
 uint8_t apu_read(machine *m, uint8_t reg);
 void apu_write(machine *m, uint8_t reg, uint8_t value);
 void apu_run_to(machine *m, uint64_t cycle);
+/* the synth alone (apu_synth.c), for hosts that clock it themselves */
+void apu_synth_reset(apu *a);
+int16_t apu_synth_sample(apu *a, bool *half);   /* *half: a PCM FIFO fell below half full */
+uint8_t apu_synth_read(const apu *a, uint8_t reg);
+void apu_synth_write(apu *a, uint8_t reg, uint8_t value);
 
 void mxu_reset(machine *m);
 uint8_t mxu_read(machine *m, uint8_t reg);

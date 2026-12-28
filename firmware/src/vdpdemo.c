@@ -163,6 +163,15 @@ void vdpdemo_benchmark(uint32_t *out) {
     v.dc_ctrl = 0x0F;
 }
 
+void vdpdemo_caption(const char *s) {
+    char buf[39];
+    int n = 0;
+    for (; s[n] && n < 38; n++) buf[n] = s[n];
+    while (n < 38) buf[n++] = ' ';                     // clear what a longer caption left
+    buf[38] = 0;
+    text(1, 6, 15, buf);
+}
+
 vdpdemo_stats_t vdpdemo_stats(void) {
     return stats;
 }

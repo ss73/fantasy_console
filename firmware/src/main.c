@@ -1,15 +1,16 @@
 // Pico Retro Console firmware for the main board (Pico 2).
-// Milestone 1: 252 MHz clocks, DVI output, and the emulator's VDP compositor drawing each line on
-// core 1. Core 0 runs the video interrupt and the housekeeping loop.
+// Milestone 1: 252 MHz clocks, HDMI output with audio, and the emulator's VDP compositor and APU
+// mixer on core 1. Core 0 runs the video interrupt, the HDMI data-island builder and the
+// housekeeping loop.
 //
 // CMake options: -DCONSOLE_TESTCARD=1 for the DVI test card instead, -DCONSOLE_STRESS=1 for the VDP
 // compositor stress test, and -DCONSOLE_HDMI=0 for plain DVI without audio, for monitors that
 // don't take HDMI.
 
-#include <math.h>
 #include <stdio.h>
 
 #include "clocks.h"
+#include "audio.h"
 #include "dvi.h"
 #include "hdmi.h"
 #include "hardware/clocks.h"
@@ -29,37 +30,28 @@
 #define CONSOLE_HDMI 1
 #endif
 
-// Test tone at 22,050 Hz: a 440 Hz beep, a second on the left, a second on the right, a second on
-// both, each beep half a second long; played three times after start-up, then silence
-#define TONE_RATE 22050
-static int16_t sine[256];
+// Core 1 runs the renderer chosen below and, after each line, the APU mixer
+static dvi_frame_fn render_frame;
+static dvi_line_fn render_line;
 
-static void tone_init(void) {
-    for (int i = 0; i < 256; i++)
-        sine[i] = (int16_t)lrintf(6000.0f * sinf((float)i * 6.2831853f / 256.0f));
+static void core1_frame(uint32_t frame) {
+    render_frame(frame);
+    audio_frame(frame);
+    if (render_frame == vdpdemo_frame)
+        vdpdemo_caption(audio_caption());
+    audio_fill();
 }
 
-static void tone_sample(int16_t *left, int16_t *right) {
-    static uint32_t t, phase;
-    phase += (uint32_t)(440.0 * 4294967296.0 / TONE_RATE);
-    if (t >= 9 * TONE_RATE) {
-        *left = *right = 0;
-        return;
-    }
-    uint32_t sec = t / TONE_RATE % 3, in_sec = t % TONE_RATE;
-    t++;
-    int16_t v = in_sec < TONE_RATE / 2 ? sine[phase >> 24] : 0;
-    *left = sec != 1 ? v : 0;
-    *right = sec != 0 ? v : 0;
+static void core1_line(int y, uint32_t *out) {
+    render_line(y, out);
+    audio_fill();
 }
 
 static void core1_main(void) {
-    if (CONSOLE_TESTCARD)
-        dvi_render_loop(testcard_frame, testcard_line);
-    else if (CONSOLE_STRESS)
-        dvi_render_loop(stress_frame, stress_line);
-    else
-        dvi_render_loop(vdpdemo_frame, vdpdemo_line);
+    if (CONSOLE_TESTCARD) { render_frame = testcard_frame; render_line = testcard_line; }
+    else if (CONSOLE_STRESS) { render_frame = stress_frame; render_line = stress_line; }
+    else { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
+    dvi_render_loop(core1_frame, core1_line);
 }
 
 int main(void) {
@@ -71,9 +63,9 @@ int main(void) {
 
     vdpdemo_init();
     stress_init();
-    tone_init();
+    audio_init();
     if (CONSOLE_HDMI)
-        hdmi_init(tone_sample);
+        hdmi_init(audio_sample);
     uint32_t bench[7];
     vdpdemo_benchmark(bench);
     if (CONSOLE_STRESS)                                // results go to serial: wait for a listener
@@ -106,11 +98,12 @@ int main(void) {
         gpio_xor_mask(1u << PICO_DEFAULT_LED_PIN);     // heartbeat
         vdpdemo_stats_t s = vdpdemo_stats();
         printf("clk_sys %lu Hz, %lu frames/s; line render max %lu, avg %lu of %lu cycles; %lu late lines; "
-               "%lu lines without audio, %lu cycles a line to build\n",
+               "%lu lines without audio, %lu cycles a line to build; mixer %lu cycles a sample, %lu underruns\n",
                (unsigned long)clock_get_hz(clk_sys), (unsigned long)(f - last),
                (unsigned long)s.line_max, (unsigned long)s.line_avg, (unsigned long)s.budget,
                (unsigned long)dvi_late_lines(), (unsigned long)hdmi_missed_lines(),
-               (unsigned long)hdmi_build_cycles());
+               (unsigned long)hdmi_build_cycles(), (unsigned long)audio_cycles_per_sample(),
+               (unsigned long)audio_underruns());
         last = f;
         printf("one line, cycles: off %lu, on %lu, +L0 %lu, +L1 %lu, +sprites %lu, all %lu\n",
                (unsigned long)bench[0], (unsigned long)bench[1], (unsigned long)bench[2], (unsigned long)bench[3],

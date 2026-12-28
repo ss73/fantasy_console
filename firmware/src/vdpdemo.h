@@ -15,4 +15,5 @@ void vdpdemo_init(void);                       // call before the renderer start
 void vdpdemo_frame(uint32_t frame);            // core 1, vertical blank
 void vdpdemo_line(int y, uint32_t *out);       // core 1, each line
 vdpdemo_stats_t vdpdemo_stats(void);
+void vdpdemo_caption(const char *s);           // core 1: a line of text under the title
 void vdpdemo_benchmark(uint32_t *out);        // 7 timings, see vdpdemo.c

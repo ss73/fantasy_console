@@ -2,9 +2,9 @@
 
 Firmware for the main board, a Raspberry Pi Pico 2 (RP2350), as described in
 [`../SPEC.md`](../SPEC.md). It's partway through milestone 1: the clocks,
-HDMI output with audio and the emulator's VDP compositor run on the Pico 2,
-drawing a demo scene and playing a test tone; the 65C02 and the other chips
-come next.
+HDMI output with audio, the emulator's VDP compositor and its APU mixer run
+on the Pico 2, drawing a demo scene and playing a start-up jingle; the 65C02
+and the other chips come next.
 
 ## What it does so far
 
@@ -32,9 +32,14 @@ come next.
   encoder and its tables sit in core 0's scratch banks, away from the SRAM
   core 1 renders from). Build with `cmake -DCONSOLE_HDMI=0` for plain
   DVI, for monitors that refuse HDMI.
-- **Test tone** (`main.c`): a half-second 440 Hz beep each second, left, then
-  right, then both, three times after start-up, then silence. Checked on a
-  TV: it pans correctly.
+- **APU mixer** (`src/audio.c`): `emulator/src/core/apu_synth.c`, the same
+  synth the emulator uses (4 oscillator voices, 2 PCM FIFO voices, mono at
+  22,050 Hz), runs on core 1 after every line, keeping 160 samples (7 ms)
+  ahead in a ring that the HDMI builder drains. About 450–480 cycles a sample,
+  some 630 of a line's 16,014. Until the 65C02 runs here, a short jingle
+  written straight into the APU's registers plays once at start-up (pulse
+  lead, triangle bass, noise hi-hats and a PCM kick drum), then each part on
+  its own, with a caption on screen saying which.
 - **VDP compositor:** `emulator/src/core/vdp_render.c`, the same file the
   desktop emulator uses, so both draw the same picture. It needs only the VDP's
   state (`vdp_compose_line_x2` writes doubled pixels straight into a DVI line
@@ -52,9 +57,9 @@ come next.
   single-pixel checkerboard, stripes 1, 2 and 4 pixels wide and an orange
   border on the outermost pixels.
 - **Status:** once a second it blinks the LED and prints the measured clocks,
-  frame rate, line render times, late lines, lines sent without audio and
-  the HDMI builder's cycles over the Pico's USB serial port, with a start-up
-  benchmark of each part of one line.
+  frame rate, line render times, late lines, lines sent without audio, the
+  HDMI builder's and the mixer's cycles and audio underruns over the Pico's
+  USB serial port, with a start-up benchmark of each part of one line.
 - **Everything runs from SRAM** (`copy_to_ram`), so video never waits for
   flash.
 
@@ -142,9 +147,11 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/dvi.c` | HSTX and DMA set-up, the scanline interrupt and the renderer loop |
 | `src/dvi_timing.h` | 640×480 timing, TMDS control symbols and HSTX commands |
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
+| `src/audio.c` | The APU mixer on core 1, its sample ring and the start-up jingle |
 | `src/vdpdemo.c` | The VDP demo scene and its timing |
 | `src/stress.c` | Worst-case scenes for the compositor |
 | `src/assets.S` | The kernal's palette and font, from `emulator/rom` |
 | `src/testcard.c` | The test card |
 | `../emulator/src/core/vdp_render.c` | The VDP line compositor, shared with the emulator |
+| `../emulator/src/core/apu_synth.c` | The APU synth, shared with the emulator |
 | `flash.sh` | Build and flash |
