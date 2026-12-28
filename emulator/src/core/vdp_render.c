@@ -303,13 +303,17 @@ static inline int sprite_row4(const uint8_t *src, int bpp, bool flip, int w, int
     return drew;
 }
 
+/* Per-line sprite budget: 128 slots, a sprite 8/16/32/64 pixels wide taking 4/5/7/12 (about its
+ * fixed cost plus its width, measured on the Pico 2), so 32 small sprites or 10 wide ones */
+static const uint8_t slot_cost[4] = { 4, 5, 7, 12 };
+
 /* The sprites on this line, resolved to one colour and depth per pixel (the
  * lowest-numbered sprite wins, and a hidden opaque pixel records a
  * collision). Returns a bit mask of the depths present (bit d), 0 if none;
  * col/dm are valid between *x0 and *x1 only. */
 static int resolve_sprites(vdp *v, int y, uint8_t *col, uint8_t *dm, int *x0, int *x1)
 {
-    int count = 0, pixels = 0, depths = 0;
+    int slots = 0, depths = 0;
     int lo = SCREEN_W, hi = 0;
     bool cleared = false;
     uint8_t coll = 0;
@@ -325,7 +329,7 @@ static int resolve_sprites(vdp *v, int y, uint8_t *col, uint8_t *dm, int *x0, in
         unsigned a6 = (a1 >> 16) & 0xFF, a7 = a1 >> 24;
         int d = (a6 >> 2) & 3, h = 8 << ((a7 >> 2) & 3);
         int w = 8 << (a7 & 3);
-        if (++count > 32 || (pixels += w) > 320) break;   /* per-line limits */
+        if ((slots += slot_cost[a7 & 3]) > 128) break;    /* per-line budget */
         uint32_t a0 = ld32(attr);                           /* bytes 0-3: graphics and X */
         int sx = (int32_t)(a0 << 6) >> 22;                  /* bits 16-25, 10-bit signed */
         if (sx >= SCREEN_W || sx + w <= 0) continue;

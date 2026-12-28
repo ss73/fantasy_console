@@ -92,6 +92,11 @@ The personality layer is a small C interface (`reset`, `run_cycles`, `irq`, `bus
 
 **Determinism.** Chips advance in CPU-cycle time, not wall-clock time. A blit or matrix batch completes after its modelled cycle cost, whatever the real host speed, so the same program produces the same frames on hardware and in the emulator.
 
+**Raster timing.** Raster time is CPU time too. `SCANLINE`, the LINE and VSYNC IRQs and the display list all refer to the CPU's position in the frame (254 cycles per DVI line, 508 per logical line), not to the line HDMI is sending. The screen shows each line exactly as the VDP state stood at the CPU cycle that line starts, so mid-frame changes from a LINE handler or the display list (palette splits, scroll splits, reusing sprite entries further down, as C64 multiplexers do) land on the same line on hardware as in the emulator.
+- **Why it needs a rule.** Core 1 draws up to six lines ahead of the line being sent, to absorb busy lines, so the line on the TV and the line being drawn differ. A raster IRQ taken from either of those instead of from CPU time would put mid-frame changes up to six lines late, differently from one frame to the next.
+- **How (to be settled with the CPU bring-up).** Core 0 runs the CPU slightly ahead of core 1 and passes its writes to VDP state (registers, VRAM ports, the sprite table) to core 1 tagged with their CPU cycle; core 1 applies each one before drawing the first line that starts after it, as it already does for blits. CPU reads of VRAM must see the CPU's own pending writes. The CPU may run at most the ring depth ahead of the line being drawn, and core 1 waits for the CPU to pass a line's start before drawing it. A CPU that falls behind real time makes lines miss their slot, as a compositor overrun does, but never changes what a line should show.
+- The picture reaches the TV up to six lines (about 0.2 ms) after its raster time, which nobody can see.
+
 ## CPU and memory map
 
 The CPU is a WDC 65C02 (including `BBR`/`BBS`/`RMB`/`SMB`, `STP`, `WAI`) at a fixed 8 MHz — 133,350 cycles per 60 Hz frame (525 DVI lines × 254 cycles) — with a 64 KB address space laid out like the Commander X16: fixed RAM, an 8 KB RAM bank window, a 16 KB ROM bank window, and one I/O page.
@@ -216,7 +221,7 @@ The VDP owns 128 KB of VRAM that the CPU reaches only through auto-incrementing 
 | Tile mode | 1, 2, 4 or 8 bpp; 8×8 or 16×16 tiles; maps 32–256 cells per side; 16-bit cells (tile 0–1023, flip H/V, 4-bit palette offset) |
 | Bitmap mode | 320×240 at 4 bpp (37.5 KB) or 8 bpp (75 KB), palette offset |
 | Sprites | 128, attribute table at VRAM `$1FC00` (8 B each); 8–64 px per side; 4 or 8 bpp; flip; palette offset; depth: behind, between or in front of layers |
-| Sprite limits | 32 sprites or 320 sprite pixels per scanline (enough to cover the line), whichever comes first; all 128 can be on screen at once on different lines. Past the limit the lowest-numbered sprites are drawn and the rest dropped on that line. `DC_CTRL` bits 5–7 can limit the table to its first 16–112 entries, which saves the compositor scanning the rest |
+| Sprite limits | A budget of 128 slots per scanline; a sprite 8, 16, 32 or 64 pixels wide takes 4, 5, 7 or 12 slots (its fixed cost plus its width, as measured on the Pico 2). So a line holds 32 small sprites, 10 of the widest (640 pixels, two screen widths), or a mix such as one 64-pixel sprite and 29 small ones. All 128 can be on screen at once on different lines. Past the budget the lowest-numbered sprites are drawn and the rest dropped on that line. `DC_CTRL` bits 5–7 can limit the table to its first 16–112 entries, which saves the compositor scanning the rest |
 | Collision | 4-bit collision mask per sprite; overlap sets a flag and can raise an IRQ |
 | Raster | Readable scanline counter; line-compare IRQ; VSYNC IRQ |
 | Text | The console's own 8×8 arcade-style font in kernal ROM, copied to VRAM at boot for a text layer |

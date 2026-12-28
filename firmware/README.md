@@ -70,27 +70,29 @@ palette, writing the doubled pixels.
 The stress test (`src/stress.c`, `cmake -DCONSOLE_STRESS=1`; results over
 USB serial) runs scenes at the spec's limits live on core 1, with HDMI audio
 on core 0: both layers scrolled to odd offsets, every pixel opaque, random
-flips, and 32 sprites or 320 sprite pixels on a line at every depth.
+flips, and a full sprite budget on every line (128 slots: 4 for an 8-pixel
+sprite, 12 for a 64-pixel one) at every depth.
 
 | Scene | Worst line, cycles |
 | --- | --- |
-| 2 layers, 8 bpp, 8×8 tiles | 6,800 |
-| 2 layers, 8 bpp, 16×16 tiles | 6,600 |
-| 2 layers, 4 bpp, 8×8 tiles | 9,700 |
-| 2 layers, 8 bpp bitmaps | 4,800 |
-| 32 sprites 8×64, 8 bpp | 11,400 |
-| 5 sprites 64×64, 8 bpp (the whole line) | 8,100 |
-| 32 sprites 8×64, 4 bpp, flipped | 12,100 |
-| 8 bpp 8×8 layers + 32 sprites | 17,300 (over) |
-| 8 bpp 8×8 layers + 5 sprites 64×64 | 14,000 |
-| 8 bpp 16×16 layers + 32 4 bpp sprites | 17,600 (over) |
+| 2 layers, 8 bpp, 8×8 tiles | 6,700 |
+| 2 layers, 8 bpp, 16×16 tiles | 6,500 |
+| 2 layers, 4 bpp, 8×8 tiles | 9,600 |
+| 2 layers, 8 bpp bitmaps | 4,700 |
+| 32 sprites 8 wide | 11,000 |
+| 10 sprites 64 wide (640 pixels) | 11,800 |
+| 1 sprite 64 + 29 sprites 8 wide | 11,400 |
+| 8 bpp 8×8 layers + 32 sprites 8 wide | 17,000 (over) |
+| 8 bpp 8×8 layers + 10 sprites 64 wide | 17,700 (over) |
+| 8 bpp 8×8 layers + 1 sprite 64 + 29 sprites 8 wide | 17,300 (over) |
+| 8 bpp 16×16 layers + 32 4 bpp flipped sprites | 17,100 (over) |
 
-Sprites cost about 170 cycles each plus about 8–12 per pixel, so wide sprites
-are cheap and many small ones are not. Scanning the sprite table costs about
-20 cycles per entry; `DC_CTRL` bits 5–7 limit it to the entries a game uses
-(the 32-sprite scene drops to 16,200 with 64 in use). Only lines with 32 small
-sprites over two scrolling 8 bpp layers go over, and the eight-line ring
-absorbs short runs of them. The demo scene's busiest line is about 13,000.
+Sprites cost about 170 cycles each plus about 8–12 per pixel, and the slot
+costs follow that, so any mix that fills the budget costs about the same.
+Scanning the sprite table costs about 20 cycles per entry; `DC_CTRL` bits 5–7
+limit it to the entries a game uses. Only a full sprite budget over two
+scrolling 8 bpp layers goes over, and the eight-line ring absorbs short runs
+of such lines. The demo scene's busiest line is about 13,000.
 
 Changes to `vdp_render.c` are checked by the emulator's screenshot tests
 (`make test` in `emulator/`), which must still pass.

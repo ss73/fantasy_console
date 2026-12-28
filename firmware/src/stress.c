@@ -1,6 +1,6 @@
 // Worst-case scenes for the VDP compositor, at the spec's limits: both layers at 8 bpp, scrolled to
 // odd offsets so every line starts and ends on part of a tile, every pixel opaque, random flips,
-// and 32 sprites or 320 sprite pixels on a line at every depth. Each scene runs live on core 1 for
+// and a full per-line sprite budget at every depth. Each scene runs live on core 1 for
 // STRESS_FRAMES frames (with HDMI audio on core 0, as in a game) and records its worst line.
 
 #include "stress.h"
@@ -31,12 +31,13 @@ static const char *const names[STRESS_SCENES] = {
     "2 layers 8bpp 16x16 tiles, scrolled, flipped",
     "2 layers 4bpp 8x8 tiles, scrolled, flipped",
     "2 layers 8bpp bitmaps",
-    "32 sprites 8x64 8bpp per line, no layers",
-    "5 sprites 64x64 8bpp per line, no layers",
-    "32 sprites 8x64 4bpp flipped per line, no layers",
-    "8bpp 8x8 layers + 32 8bpp sprites per line",
-    "8bpp 8x8 layers + 5 64x64 8bpp sprites per line",
-    "8bpp 16x16 layers + 32 4bpp sprites per line",
+    "32 sprites 8 wide per line, no layers",
+    "10 sprites 64 wide per line, no layers",
+    "1 sprite 64 + 29 sprites 8 wide per line, no layers",
+    "8bpp 8x8 layers + 32 sprites 8 wide",
+    "8bpp 8x8 layers + 10 sprites 64 wide",
+    "8bpp 8x8 layers + 1 sprite 64 + 29 sprites 8 wide",
+    "8bpp 16x16 layers + 32 4bpp flipped sprites 8 wide",
 };
 
 static uint32_t rnd(void) {
@@ -82,23 +83,23 @@ static void bitmap_layers(void) {
     }
 }
 
-// sprites of w x h at the given bpp, packed so that every line in bands of h lines has 32 sprites
-// or 320 sprite pixels (the per-line limit); they overlap, run off both edges and use all three depths
-static void sprites(int w, int h, int bpp, bool flip) {
-    int per_line = 320 / w < 32 ? 320 / w : 32;
-    noise(VRAM_SPR, (uint32_t)(w * h * bpp / 8), bpp);
+// 64-line-tall sprites at the given bpp, `big` 64 wide and `small` 8 wide on every line of each
+// band, which fills the per-line budget (12 slots for a 64-wide sprite, 4 for an 8-wide one, 128 in
+// all); they overlap, run off both edges and use all three depths
+static void sprites(int big, int small, int bpp, bool flip) {
+    const int h = 64, n = big + small;
+    noise(VRAM_SPR, 64 * 64 * bpp / 8, bpp);                               // shared by both sizes
     uint16_t gfx = (uint16_t)(VRAM_SPR / 32 | (bpp == 8 ? 0x8000 : 0));
-    int ws = w == 8 ? 0 : w == 16 ? 1 : w == 32 ? 2 : 3, hs = h == 8 ? 0 : h == 16 ? 1 : h == 32 ? 2 : 3;
     for (int i = 0; i < 128; i++) {
         uint8_t *a = &v.vram[VDP_SPRITE_ADDR + i * 8];
-        int band = i / per_line, k = i % per_line;
-        int x = k * (SCREEN_W + w) / per_line - w / 2, y = 20 + band * (h + 16);
+        int band = i / n, k = i % n, w = k < big ? 64 : 8;
+        int x = k * (SCREEN_W + 32) / n - 16, y = 20 + band * (h + 16);
         bool on = band < 3 && y + h <= SCREEN_H;
         a[0] = (uint8_t)gfx; a[1] = (uint8_t)(gfx >> 8);
         a[2] = (uint8_t)x; a[3] = (uint8_t)((x >> 8) & 3);
         a[4] = (uint8_t)y; a[5] = (uint8_t)((y >> 8) & 3);
         a[6] = (uint8_t)(on ? (1 + k % 3) << 2 | (flip ? k & 3 : 0) | 0x10 : 0);
-        a[7] = (uint8_t)(ws | hs << 2 | (k & 15) << 4);
+        a[7] = (uint8_t)((w == 64 ? 3 : 0) | 3 << 2 | (k & 15) << 4);
     }
 }
 
@@ -111,12 +112,13 @@ static void setup(int s) {
     case 1: tile_layers(8, 16); break;
     case 2: tile_layers(4, 8); break;
     case 3: bitmap_layers(); break;
-    case 4: v.dc_ctrl = 0x09; sprites(8, 64, 8, false); break;
-    case 5: v.dc_ctrl = 0x09; sprites(64, 64, 8, false); break;
-    case 6: v.dc_ctrl = 0x09; sprites(8, 64, 4, true); break;
-    case 7: v.dc_ctrl = 0x0F; tile_layers(8, 8); sprites(8, 64, 8, true); break;
-    case 8: v.dc_ctrl = 0x0F; tile_layers(8, 8); sprites(64, 64, 8, true); break;
-    case 9: v.dc_ctrl = 0x0F; tile_layers(8, 16); sprites(8, 64, 4, true); break;
+    case 4: v.dc_ctrl = 0x09; sprites(0, 32, 8, false); break;
+    case 5: v.dc_ctrl = 0x09; sprites(10, 0, 8, false); break;
+    case 6: v.dc_ctrl = 0x09; sprites(1, 29, 8, false); break;
+    case 7: v.dc_ctrl = 0x0F; tile_layers(8, 8); sprites(0, 32, 8, true); break;
+    case 8: v.dc_ctrl = 0x0F; tile_layers(8, 8); sprites(10, 0, 8, true); break;
+    case 9: v.dc_ctrl = 0x0F; tile_layers(8, 8); sprites(1, 29, 8, true); break;
+    case 10: v.dc_ctrl = 0x0F; tile_layers(8, 16); sprites(0, 32, 4, true); break;
     }
 }
 

@@ -4,7 +4,7 @@
 
 // Worst-case scenes for the VDP compositor (build with -DCONSOLE_STRESS=1); see stress.c.
 
-#define STRESS_SCENES 10
+#define STRESS_SCENES 11
 
 typedef struct {
     const char *name;
