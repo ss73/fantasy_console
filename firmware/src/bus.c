@@ -81,6 +81,7 @@ static uint32_t run_sample, run_count;
 static uint32_t run_left;                              // core 1: bytes left in the run it is applying
 static volatile uint64_t cpu_pos = UINT64_MAX;         // core 0: every write up to here is queued
 static volatile uint64_t core1_pos;                    // core 1: the start of the line it draws next
+static volatile bool free_run;                         // core 1 doesn't wait for the program (Lua)
 static uint64_t audio_origin;                          // the CPU cycle of sample 0
 
 // core 0's side
@@ -451,6 +452,14 @@ void bus_wait_core1(uint64_t t) {
     idle += m33_hw->dwt_cyccnt - t0;
 }
 
+void bus_free_run(bool on) {
+    free_run = on;
+}
+
+uint64_t bus_core1_pos(void) {
+    return rd64(&core1_pos);
+}
+
 bool bus_apu_idle(void) {
     return apu_head == apu_tail;
 }
@@ -475,40 +484,52 @@ static void dlist_io(void *ctx, uint8_t reg, uint8_t val) {
         vdp_reg_write(&console_vdp, reg - 0x20, val);
 }
 
-// Applies writes and runs blits in cycle order up to cycle b. Only safe up to where the program
-// has published: everything it wrote before then is already queued.
-static void apply_upto(uint64_t b) {
-    for (;;) {
-        uint64_t ec = UINT64_MAX, be = UINT64_MAX;
-        if (ev_tail != ev_head) {
-            __dmb();
-            ec = events[ev_tail & (EVENTS - 1)].cycle;
-        }
-        blit_next_end(&be);
-        if (ec < b && ec <= be) {                      // a write first when both are due together
-            event_t *e = &events[ev_tail & (EVENTS - 1)];
-            if (e->reg == EV_BLIT)
-                blit_run_next();
-            else if (e->reg == EV_VDP_RESET)
-                vdp_regs_reset(&console_vdp);
-            else if (e->reg & EV_READ)
-                (void)vdp_reg_read(&console_vdp, e->reg & 0x1F, 0);
-            else
-                vdp_reg_write(&console_vdp, e->reg, e->val);
-            __dmb();
-            ev_tail++;
-        } else if (be <= b) {
-            blit_run_next();
-        } else {
-            break;
-        }
+// Applies the next write or runs the next blit due before cycle b, in cycle order; false if there is
+// none, or it is a blit and blits may not run now. Only safe up to where the program has published:
+// everything it wrote before then is already queued.
+static bool apply_step(uint64_t b, bool blits) {
+    uint64_t ec = UINT64_MAX, be = UINT64_MAX;
+    if (ev_tail != ev_head) {
+        __dmb();
+        ec = events[ev_tail & (EVENTS - 1)].cycle;
     }
+    blit_next_end(&be);
+    if (ec < b && ec <= be) {                          // a write first when both are due together
+        event_t *e = &events[ev_tail & (EVENTS - 1)];
+        if (e->reg == EV_BLIT) {
+            if (!blits)
+                return false;
+            blit_run_next();
+        } else if (e->reg == EV_VDP_RESET) {
+            vdp_regs_reset(&console_vdp);
+        } else if (e->reg & EV_READ) {
+            (void)vdp_reg_read(&console_vdp, e->reg & 0x1F, 0);
+        } else {
+            vdp_reg_write(&console_vdp, e->reg, e->val);
+        }
+        __dmb();
+        ev_tail++;
+        return true;
+    }
+    if (be <= b && blits) {
+        blit_run_next();
+        return true;
+    }
+    return false;
+}
+
+// Everything due before cycle b. In Lua mode the blits wait for bus_idle, and what follows one in
+// the queue waits with it: a frame's drawing never delays the lines being sent
+static void apply_upto(uint64_t b) {
+    bool blits = !free_run;
+    while (apply_step(b, blits))
+        ;
 }
 
 static void apply_until(uint64_t t) {
     wr64(&core1_pos, t);
     uint64_t p = rd64(&cpu_pos);
-    if (p < t) {                                       // wait for the program to pass this line,
+    if (p < t && !free_run) {                          // wait for the program to pass this line,
         waits++;                                       // doing what it has already passed meanwhile,
         do {                                           // which may be what it waits for (a full queue)
             apply_upto(p);
@@ -527,6 +548,14 @@ void bus_frame(uint32_t f) {
     console_vdp.collisions = 0;
 }
 
+// Core 1, waiting for the output in Lua mode: the next write or blit due before line y (the next
+// frame's first for y = DVI_HEIGHT), one at a time, so that the renderer goes on as soon as the
+// output has room for a line
+void bus_idle(int y) {
+    if (free_run)
+        (void)apply_step(y >= DVI_HEIGHT ? line_cycle(frame + 1, 0) : line_cycle(frame, y), true);
+}
+
 void bus_line(int y) {
     apply_until(line_cycle(frame, y));
     if (console_vdp.dc_ctrl & 0x10)
@@ -534,7 +563,7 @@ void bus_line(int y) {
 }
 
 bool bus_apu_ready(uint64_t cycle) {
-    return rd64(&cpu_pos) >= cycle;
+    return free_run || rd64(&cpu_pos) >= cycle;
 }
 
 bool bus_apu_next(uint32_t sample, uint8_t *reg, uint8_t *val) {

@@ -2,8 +2,9 @@
    only runs at start-up or rarely stays in flash and runs through the XIP cache, leaving SRAM for
    the machine's RAM banks and ROM copies. It comes before .text, so these sections are taken here:
    functions marked COLD (fast.h), the USB stack, stdio and printf, the SDK's clock, timer and
-   start-up code, and the soft float and double library. Anything the video, the chips or the CPU
-   run stays in SRAM.
+   start-up code, the soft float and double library, the C library but memcpy, memset and memmove,
+   and Lua with its cart runtime (code and
+   constants). Anything the video, the chips or the CPU run stays in SRAM.
 
    Defines the following symbols for use by code:
     __logical_binary_start
@@ -46,6 +47,12 @@ SECTIONS
         *libc_a-*printf*(.text*)
         *libc_a-mallocr*(.text*)
         *libc_a-freer*(.text*)
+        EXCLUDE_FILE(*libc_a-memcpy.o *libc_a-memset.o *libc_a-memmove.o) *libg.a:*(.text*)
+        *libgcc.a:unwind-arm.o(.text*)
+        *libgcc.a:pr-support.o(.text*)
+        *libgcc.a:libunwind.o(.text*)
+        *liblua.a:*(.text* .rodata*)
+        *luacart.c.o(.text* .rodata*)
         . = ALIGN(4);
     } > TEXT_STORE
 }

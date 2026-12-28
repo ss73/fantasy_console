@@ -17,6 +17,29 @@
 #include "lualib.h"
 #include "luacart.h"
 
+/* The firmware (MACHINE_CHIPS_EXTERNAL) keeps VRAM with its video core and gives Lua a heap of its
+ * own; the emulator reaches m->vdp directly and uses the C library's. Drawing straight into VRAM
+ * first waits for every write and blit before it to land (luacart_vram_sync). */
+#ifdef MACHINE_CHIPS_EXTERNAL
+uint8_t *luacart_vram(machine *m);
+void luacart_vram_sync(machine *m);
+void *luacart_realloc(void *p, size_t n);
+void luacart_free(void *p);
+#define VRAM(m) luacart_vram(m)
+#else
+#define VRAM(m) ((m)->vdp.vram)
+static void luacart_vram_sync(machine *m) { blit_flush(m); }
+#define luacart_realloc realloc
+#define luacart_free free
+#endif
+
+/* layer 0's and the display's registers on the I/O page */
+#define IO_DC_CTRL   0x28
+#define IO_BORDER    0x29
+#define IO_L0_CONFIG 0x34
+#define IO_L0_TILES  0x36
+#define IO_L0_PAL    0x37
+
 extern const unsigned char font_8x8[1024];
 extern const unsigned char palette_rgb565[512];
 
@@ -49,11 +72,11 @@ static void *alloc(void *ud, void *ptr, size_t osize, size_t nsize)
     if (!ptr) osize = 0;
     if (nsize == 0) {
         c->heap -= osize;
-        free(ptr);
+        luacart_free(ptr);
         return NULL;
     }
     if (c->heap - osize + nsize > HEAP_LIMIT) return NULL;     /* Lua raises "not enough memory" */
-    void *p = realloc(ptr, nsize);
+    void *p = luacart_realloc(ptr, nsize);
     if (p) c->heap = c->heap - osize + nsize;
     return p;
 }
@@ -98,12 +121,12 @@ static uint32_t vaddr(lua_State *L, int arg)
     return (uint32_t)a;
 }
 
-static int l_vpeek(lua_State *L) { lua_pushinteger(L, cart_of(L)->m->vdp.vram[vaddr(L, 1)]); return 1; }
+static int l_vpeek(lua_State *L) { lua_pushinteger(L, VRAM(cart_of(L)->m)[vaddr(L, 1)]); return 1; }
 static int l_vpoke(lua_State *L)
 {
     luacart *c = cart_of(L);
-    blit_flush(c->m);                               /* never write under a running blit */
-    c->m->vdp.vram[vaddr(L, 1)] = (uint8_t)luaL_checkinteger(L, 2);
+    luacart_vram_sync(c->m);                        /* never write under a running blit */
+    VRAM(c->m)[vaddr(L, 1)] = (uint8_t)luaL_checkinteger(L, 2);
     return 0;
 }
 static int l_vcopy(lua_State *L)
@@ -112,8 +135,8 @@ static int l_vcopy(lua_State *L)
     uint32_t dst = vaddr(L, 1), src = vaddr(L, 2);
     lua_Integer n = luaL_checkinteger(L, 3);
     luaL_argcheck(L, n >= 0 && dst + n <= VRAM_SIZE && src + n <= VRAM_SIZE, 3, "VRAM range out of bounds");
-    blit_flush(c->m);
-    memmove(&c->m->vdp.vram[dst], &c->m->vdp.vram[src], (size_t)n);
+    luacart_vram_sync(c->m);
+    memmove(&VRAM(c->m)[dst], &VRAM(c->m)[src], (size_t)n);
     return 0;
 }
 
@@ -127,9 +150,9 @@ static int l_vload(lua_State *L)
     uint32_t size = 0;
     int h = m->host.asset_open ? m->host.asset_open(m->host.ctx, name, &size) : -1;
     if (h < 0) return luaL_error(L, "asset %s not found", name);
-    blit_flush(m);
+    luacart_vram_sync(m);
     uint32_t n = size > VRAM_SIZE - dst ? VRAM_SIZE - dst : size;
-    n = m->host.asset_read(m->host.ctx, h, 0, &m->vdp.vram[dst], n);
+    n = m->host.asset_read(m->host.ctx, h, 0, &VRAM(m)[dst], n);
     if (m->host.asset_close) m->host.asset_close(m->host.ctx, h);
     lua_pushinteger(L, n);
     return 1;
@@ -223,8 +246,8 @@ static int l_text(lua_State *L)
     size_t len;
     const char *s = luaL_checklstring(L, 1, &len);
     int x0 = (int)luaL_checkinteger(L, 2), y = (int)luaL_checkinteger(L, 3), col = colour_arg(L, 4);
-    blit_flush(c->m);                               /* blits issued before the text land first */
-    uint8_t *vram = c->m->vdp.vram;
+    luacart_vram_sync(c->m);                        /* blits issued before the text land first */
+    uint8_t *vram = VRAM(c->m);
     uint32_t base = back_addr(c);
     for (size_t i = 0; i < len; i++) {
         unsigned ch = (unsigned char)s[i];
@@ -252,8 +275,8 @@ static int l_pal(lua_State *L)
     luaL_argcheck(L, i >= 0 && i < 256, 1, "palette index is 0-255");
     int r = (int)luaL_checkinteger(L, 2), g = (int)luaL_checkinteger(L, 3), b = (int)luaL_checkinteger(L, 4);
     uint16_t v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3));
-    c->m->vdp.vram[0x1FA00 + i * 2] = (uint8_t)v;
-    c->m->vdp.vram[0x1FA00 + i * 2 + 1] = (uint8_t)(v >> 8);
+    VRAM(c->m)[0x1FA00 + i * 2] = (uint8_t)v;
+    VRAM(c->m)[0x1FA00 + i * 2 + 1] = (uint8_t)(v >> 8);
     return 0;
 }
 
@@ -266,7 +289,7 @@ static int l_spr(lua_State *L)
     luacart *c = cart_of(L);
     lua_Integer n = luaL_checkinteger(L, 1);
     luaL_argcheck(L, n >= 0 && n < 128, 1, "sprite is 0-127");
-    uint8_t *a = &c->m->vdp.vram[0x1FC00 + n * 8];
+    uint8_t *a = &VRAM(c->m)[0x1FC00 + n * 8];
     if (lua_isnoneornil(L, 2)) { a[6] = 0; return 0; }
     uint32_t gfx = (SPRITE_GFX + (uint32_t)luaL_checkinteger(L, 2) * 128) / 32;
     int x = (int)luaL_checkinteger(L, 3), y = (int)luaL_checkinteger(L, 4);
@@ -295,7 +318,7 @@ static int l_sprdef(lua_State *L)
             int hi = 0, lo = 0;
             if (row && (int)strlen(row) > x) { char ch = row[x]; hi = ch >= 'a' ? ch - 'a' + 10 : ch >= 'A' ? ch - 'A' + 10 : ch == '.' ? 0 : ch - '0'; }
             if (row && (int)strlen(row) > x + 1) { char ch = row[x + 1]; lo = ch >= 'a' ? ch - 'a' + 10 : ch >= 'A' ? ch - 'A' + 10 : ch == '.' ? 0 : ch - '0'; }
-            c->m->vdp.vram[base + (uint32_t)y * 8 + (uint32_t)x / 2] = (uint8_t)(((hi & 15) << 4) | (lo & 15));
+            VRAM(c->m)[base + (uint32_t)y * 8 + (uint32_t)x / 2] = (uint8_t)(((hi & 15) << 4) | (lo & 15));
         }
         lua_pop(L, 1);
     }
@@ -364,8 +387,8 @@ static void show_error(luacart *c)
 {
     /* red text on the front buffer, so the message stays on screen */
     machine *m = c->m;
-    blit_flush(m);
-    uint8_t *vram = m->vdp.vram;
+    luacart_vram_sync(m);
+    uint8_t *vram = VRAM(m);
     uint32_t front = c->back ? BUF0 : BUF1;
     memset(&vram[front], 0x00, 38400);
     vram[0x1FA00 + 2 * 2] = 0x00; vram[0x1FA00 + 2 * 2 + 1] = 0xF8;     /* colour 2: red */
@@ -383,7 +406,7 @@ static void show_error(luacart *c)
                 }
         col++;
     }
-    m->vdp.layer[0].tile_base = (uint8_t)(front / 512);
+    machine_io_write_internal(m, IO_L0_TILES, (uint8_t)(front / 512));
 }
 
 static bool call(luacart *c, const char *fn)
@@ -406,7 +429,7 @@ static void frame_hook(machine *m, void *ctx)
     luacart *c = ctx;
     if (c->failed) return;
     blit_flush(m);                              /* the finished frame is complete */
-    m->vdp.layer[0].tile_base = (uint8_t)((c->back ? BUF1 : BUF0) / 512);   /* show it */
+    machine_io_write_internal(m, IO_L0_TILES, (uint8_t)((c->back ? BUF1 : BUF0) / 512));   /* show it */
     c->back ^= 1;
     c->pad_prev = c->pad_now;
     c->pad_now = m->in.pad[0];
@@ -415,24 +438,26 @@ static void frame_hook(machine *m, void *ctx)
 
 static void setup_display(machine *m)
 {
-    memcpy(&m->vdp.vram[0x1FA00], palette_rgb565, 512);
-    memset(&m->vdp.vram[0x1FC00], 0, 1024);     /* no sprites */
-    memset(m->vdp.vram, 0, 2 * 38400);          /* both bitmaps */
-    vdp_layer *l = &m->vdp.layer[0];
-    l->config = 0x05;                           /* bitmap, 4 bpp */
-    l->tile_base = 0;
-    l->pal_ofs = 0;
-    m->vdp.border = 0;
-    m->vdp.dc_ctrl = 0x01 | 0x02 | 0x08;        /* display, layer 0, sprites */
+    luacart_vram_sync(m);
+    uint8_t *vram = VRAM(m);
+    memcpy(&vram[0x1FA00], palette_rgb565, 512);
+    memset(&vram[0x1FC00], 0, 1024);            /* no sprites */
+    memset(vram, 0, 2 * 38400);                 /* both bitmaps */
+    machine_io_write_internal(m, IO_L0_CONFIG, 0x05);   /* bitmap, 4 bpp */
+    machine_io_write_internal(m, IO_L0_TILES, 0);
+    machine_io_write_internal(m, IO_L0_PAL, 0);
+    machine_io_write_internal(m, IO_BORDER, 0);
+    machine_io_write_internal(m, IO_DC_CTRL, 0x01 | 0x02 | 0x08);   /* display, layer 0, sprites */
 }
 
 luacart *luacart_start(machine *m, const char *source, size_t len, const char *name, char *err, size_t errlen)
 {
-    luacart *c = calloc(1, sizeof *c);
+    luacart *c = luacart_realloc(NULL, sizeof *c);
     if (!c) { snprintf(err, errlen, "out of memory"); return NULL; }
+    memset(c, 0, sizeof *c);
     c->m = m;
     c->L = lua_newstate(alloc, c);
-    if (!c->L) { free(c); snprintf(err, errlen, "cannot create the Lua state"); return NULL; }
+    if (!c->L) { luacart_free(c); snprintf(err, errlen, "cannot create the Lua state"); return NULL; }
     lua_State *L = c->L;
     *(luacart **)lua_getextraspace(L) = c;
 
@@ -494,5 +519,5 @@ void luacart_stop(luacart *c)
     if (!c) return;
     if (c->m->frame_hook_ctx == c) { c->m->frame_hook = NULL; c->m->frame_hook_ctx = NULL; }
     lua_close(c->L);
-    free(c);
+    luacart_free(c);
 }

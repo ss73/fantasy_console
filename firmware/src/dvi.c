@@ -47,6 +47,7 @@ static uint32_t line_active[] = {
 static uint32_t linebuf[RING][DVI_WIDTH];
 
 static volatile int32_t line_out = -1;                 // logical line being sent, -1 in vblank
+static dvi_idle_fn idle_fn;
 static volatile uint32_t frames;
 static volatile uint32_t late;                         // lines not ready before the output reached them
 
@@ -164,11 +165,16 @@ uint32_t dvi_late_lines(void) {
     return late;
 }
 
+void dvi_set_idle(dvi_idle_fn fn) {
+    idle_fn = fn;
+}
+
 void dvi_render_loop(dvi_frame_fn frame_fn, dvi_line_fn line_fn) {
     uint32_t seen = frames;
     for (;;) {
         while (frames == seen)                         // wait for the next vertical blank
-            tight_loop_contents();
+            if (idle_fn)
+                idle_fn(DVI_HEIGHT);
         seen = frames;
         frame_fn(seen);
         for (int y = 0; y < DVI_HEIGHT; y++) {
@@ -179,7 +185,8 @@ void dvi_render_loop(dvi_frame_fn frame_fn, dvi_line_fn line_fn) {
             // the buffer two lines back may still be in flight (each line is sent twice and the
             // DMA reloads one transfer ahead), so stay at most two lines ahead of the output
             while (y > line_out + RING - 2)
-                tight_loop_contents();
+                if (idle_fn)
+                    idle_fn(y);
             line_fn(y, linebuf[y & (RING - 1)]);
             if (line_out >= y && frames == seen)        // the output already started sending it
                 late++;

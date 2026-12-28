@@ -48,7 +48,8 @@ set(CONSOLE_SID_FILE ${CMAKE_CURRENT_LIST_DIR}/sid/console_test.sid CACHE FILEPA
 set(CONSOLE_MACHINE 0 CACHE STRING "1: the 65C02 console: kernal, BASIC and the demo carts, with a launcher")
 # the emulator's build has the ROMs and carts: make -C ../emulator
 set(CONSOLE_EMU_BUILD ${CMAKE_CURRENT_LIST_DIR}/../emulator/build CACHE PATH "The emulator's build directory")
-set(CONSOLE_CARTS hello brk tune bobs cube stackfall term CACHE STRING "The carts in flash, from CONSOLE_EMU_BUILD")
+set(CONSOLE_CARTS hello brk tune bobs cube stackfall term borough lamplighter ramparts stars CACHE STRING
+    "The carts in flash, from CONSOLE_EMU_BUILD")
 set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
 # the XIP cache as 16 KB of SRAM on its own port (hdmi.c), except in the 65C02 console: it keeps its
 # cold code in flash (ld/), which needs the cache to run at a reasonable speed
@@ -79,7 +80,7 @@ if(CONSOLE_SID)
         OBJECT_DEPENDS ${CONSOLE_SID_FILE})
 endif()
 if(CONSOLE_MACHINE)
-    # the ROMs and carts stay in flash (.flashdata); the kernal and the ROM banks in use are copied in
+    # the ROMs and carts stay in flash (.flashdata); the kernal is copied in, the CPU reads the rest there
     set(ROMS_S ${CMAKE_CURRENT_BINARY_DIR}/console_roms.S)
     set(ROMS_DEPS "")
     set(S "    .section .flashdata.console_roms,\"a\"\n")
@@ -106,10 +107,24 @@ if(CONSOLE_MACHINE)
     target_sources(console PRIVATE src/console.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
         ${CORE}/mxu.c ${CORE}/modem.c)
     # the machine without the VDP and APU state core 1 keeps, its RAM only up to the I/O page; the
-    # queues between the cores smaller, to fit RAM banks and ROM copies
+    # queues between the cores smaller, to fit the RAM banks and the kernal's copy
     target_compile_definitions(console PRIVATE MACHINE_CHIPS_EXTERNAL MACHINE_NO_FB
         MACHINE_RAM_SIZE=0x9F00 EVENTS=256 APU_EVENTS=256 BLIT_QUEUE=64 BLIT_SPANS=16 DVI_RING=16)   # (jobs from console.c carry no spans)
     set_source_files_properties(${CORE}/mxu.c PROPERTIES COMPILE_OPTIONS -Os)   # 21 KB at -O2
+    # Lua carts: the emulator's Lua 5.4 and luacart.c, in flash (ld/), the heap in lheap.c
+    set(LUA ${CMAKE_CURRENT_LIST_DIR}/../emulator/third_party/lua)
+    add_library(lua STATIC)
+    foreach(F lapi lcode lctype ldebug ldo ldump lfunc lgc llex lmem lobject lopcodes lparser lstate
+              lstring ltable ltm lundump lvm lzio lauxlib lbaselib lcorolib lmathlib lstrlib ltablib
+              lutf8lib)
+        target_sources(lua PRIVATE ${LUA}/${F}.c)
+    endforeach()
+    target_compile_options(lua PRIVATE -O2 -w)
+    target_sources(console PRIVATE src/lheap.c ../emulator/src/emu/luacart.c)
+    target_include_directories(console PRIVATE ${LUA} ../emulator/src/emu)
+    set_source_files_properties(../emulator/src/emu/luacart.c PROPERTIES
+        COMPILE_DEFINITIONS "font_8x8=console_font;palette_rgb565=console_palette")
+    target_link_libraries(console lua)
 endif()
 # the emulator's output ring is not used here (core 1 has its own)
 target_compile_definitions(console PRIVATE APU_OUT_SIZE=1)

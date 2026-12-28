@@ -50,6 +50,11 @@ void bus_quiesce(void);                     // wait until core 1 has applied eve
 void bus_idle_until(uint64_t cycle);        // nothing until then: core 1 may go on meanwhile, unheld
 void bus_apu_write(uint8_t reg, uint8_t val);
 void bus_apu_write_at(uint32_t sample, uint8_t reg, uint8_t val);   // ...the sample it reaches known
+// Lua runs in real time: core 1 then stops waiting for the program's clock (video and audio alike)
+// and applies writes as their times come; core 1's position is the program's idea of now
+void bus_free_run(bool on);
+uint64_t bus_core1_pos(void);
+void bus_idle(int y);                       // core 1: work ahead while it waits for the output
 void bus_blit_commit(const blit_job *j);    // a job completes now: core 1 runs it at this point
 void bus_blit_drain(void);                  // wait until core 1 has run every committed job
 uint8_t bus_vram_read(uint32_t addr);       // VRAM as the CPU sees it, its pending writes included

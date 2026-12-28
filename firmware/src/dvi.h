@@ -35,6 +35,11 @@ typedef void (*dvi_frame_fn)(uint32_t frame);
 // without, it is plain DVI, for monitors that don't take HDMI.
 void dvi_start(dvi_pins_t pins, bool hdmi);
 
+// Called on core 1 while the renderer waits for the output: next_line is the line it renders next,
+// DVI_HEIGHT for the next frame's first
+typedef void (*dvi_idle_fn)(int next_line);
+void dvi_set_idle(dvi_idle_fn fn);
+
 // Runs the renderer loop on the calling core (core 1); never returns.
 void dvi_render_loop(dvi_frame_fn frame, dvi_line_fn line);
 
