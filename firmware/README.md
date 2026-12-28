@@ -2,9 +2,9 @@
 
 Firmware for the main board, a Raspberry Pi Pico 2 (RP2350), as described in
 [`../SPEC.md`](../SPEC.md). It's partway through milestone 1: the clocks,
-HDMI output with audio, the emulator's VDP compositor and its APU mixer run
-on the Pico 2, drawing a demo scene and playing a start-up jingle; the 65C02
-and the other chips come next.
+HDMI output with audio, the emulator's VDP compositor, blitter and APU mixer
+run on the Pico 2, drawing a demo scene and playing a start-up jingle; the
+65C02 and the other chips come next.
 
 ## What it does so far
 
@@ -14,9 +14,9 @@ and the other chips come next.
 - **DVI** (`src/dvi.c`): HSTX's TMDS encoder fed by two chained DMA
   channels, one interrupt per scanline on core 0. The picture is 320×240
   RGB565, every pixel doubled in both directions. Core 1 renders each line
-  ahead of the output into a ring of eight line buffers (10 KB), through a
-  callback (`dvi_render_loop`), up to six lines ahead so a heavy line can use
-  time left over by lighter ones. Lines finished too late are counted
+  ahead of the output into a ring of sixteen line buffers (20 KB), through a
+  callback (`dvi_render_loop`), up to fourteen lines ahead so a heavy line or
+  a blit can use time left over by lighter lines. Lines finished too late are counted
   (`dvi_late_lines`). The TMDS pair order is a setting (`dvi_pins_t`);
   `DVI_PINS_PICO_DVI_SOCK` is the Pico DVI Sock's.
 - **HDMI audio** (`src/hdmi.c`): each line's sync pulse carries a data
@@ -46,12 +46,21 @@ and the other chips come next.
   buffer) and paints back to front onto one line of colour indices: backdrop,
   sprites behind layer 0, layer 0, sprites between the layers, layer 1,
   sprites in front, then the palette lookup.
+- **Blitter** (`src/blit.c`): `emulator/src/core/blit_ops.c`, the same
+  operations the emulator runs, costed by the same model. Each job carries the
+  CPU cycle of its GO; core 1 runs the whole job just before drawing the first
+  line that starts after it completes, so no line shows it half done and every
+  line matches the emulator. Rows go through `memset`/`memcpy`, `KEY` four
+  pixels at a time and triangles as exact spans per row, wherever that gives
+  the same result as the pixel-by-pixel reference.
 - **Demo scene** (`src/vdpdemo.c`): set up directly in VRAM as a cart would,
   with the kernal's palette and font (`src/assets.S` includes them from
-  `emulator/rom`): a scrolling 4 bpp tile layer, the kernal's text layer and
+  `emulator/rom`): layer 0 is a double-buffered 4 bpp bitmap the blitter
+  redraws every frame (bands, a pinwheel of 12 triangles, a turning
+  heptagon of lines and 6 keyed bobs), over it the kernal's text layer, and
   12 bouncing sprites, half in front of the text and half between the layers.
-  Each line is timed with the M33's cycle counter and the results shown on
-  screen.
+  Each line and blit is timed with the M33's cycle counter and the results
+  shown on screen.
 - **Test card** (`src/testcard.c`, `cmake -DCONSOLE_TESTCARD=1`):
   colour bars with a moving square, red, green, blue and grey ramps, a
   single-pixel checkerboard, stripes 1, 2 and 4 pixels wide and an orange
@@ -96,8 +105,14 @@ Sprites cost about 170 cycles each plus about 8–12 per pixel, and the slot
 costs follow that, so any mix that fills the budget costs about the same.
 Scanning the sprite table costs about 20 cycles per entry; `DC_CTRL` bits 5–7
 limit it to the entries a game uses. Only a full sprite budget over two
-scrolling 8 bpp layers goes over, and the eight-line ring absorbs short runs
-of such lines. The demo scene's busiest line is about 13,000.
+scrolling 8 bpp layers goes over, and the line ring absorbs short runs
+of such lines. The demo scene's busiest line is about 12,500.
+
+The demo's blits come to about 31,600 modelled CPU cycles a frame and cost
+core 1 about 278,000 of its cycles, roughly 9 per modelled cycle, with no late
+lines. Alone (the stress build prints these), core 1 takes per modelled cycle
+about 2 for `COPY`, 3–5 for `FILL`, 4–8 for `KEY`, 2–5 for `TRI` and about
+23 for `LINE`.
 
 Changes to `vdp_render.c` are checked by the emulator's screenshot tests
 (`make test` in `emulator/`), which must still pass.
@@ -148,10 +163,12 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/dvi_timing.h` | 640×480 timing, TMDS control symbols and HSTX commands |
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
 | `src/audio.c` | The APU mixer on core 1, its sample ring and the start-up jingle |
+| `src/blit.c` | The blitter's job queue on core 1 |
 | `src/vdpdemo.c` | The VDP demo scene and its timing |
-| `src/stress.c` | Worst-case scenes for the compositor |
+| `src/stress.c` | Worst-case scenes for the compositor, and blitter timings |
 | `src/assets.S` | The kernal's palette and font, from `emulator/rom` |
 | `src/testcard.c` | The test card |
 | `../emulator/src/core/vdp_render.c` | The VDP line compositor, shared with the emulator |
 | `../emulator/src/core/apu_synth.c` | The APU synth, shared with the emulator |
+| `../emulator/src/core/blit_ops.c` | The blitter's operations, shared with the emulator |
 | `flash.sh` | Build and flash |

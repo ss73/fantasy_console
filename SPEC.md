@@ -93,9 +93,9 @@ The personality layer is a small C interface (`reset`, `run_cycles`, `irq`, `bus
 **Determinism.** Chips advance in CPU-cycle time, not wall-clock time. A blit or matrix batch completes after its modelled cycle cost, whatever the real host speed, so the same program produces the same frames on hardware and in the emulator.
 
 **Raster timing.** Raster time is CPU time too. `SCANLINE`, the LINE and VSYNC IRQs and the display list all refer to the CPU's position in the frame (254 cycles per DVI line, 508 per logical line), not to the line HDMI is sending. The screen shows each line exactly as the VDP state stood at the CPU cycle that line starts, so mid-frame changes from a LINE handler or the display list (palette splits, scroll splits, reusing sprite entries further down, as C64 multiplexers do) land on the same line on hardware as in the emulator.
-- **Why it needs a rule.** Core 1 draws up to six lines ahead of the line being sent, to absorb busy lines, so the line on the TV and the line being drawn differ. A raster IRQ taken from either of those instead of from CPU time would put mid-frame changes up to six lines late, differently from one frame to the next.
+- **Why it needs a rule.** Core 1 draws up to fourteen lines ahead of the line being sent, to absorb busy lines and blits, so the line on the TV and the line being drawn differ. A raster IRQ taken from either of those instead of from CPU time would put mid-frame changes up to fourteen lines late, differently from one frame to the next.
 - **How (to be settled with the CPU bring-up).** Core 0 runs the CPU slightly ahead of core 1 and passes its writes to VDP state (registers, VRAM ports, the sprite table) to core 1 tagged with their CPU cycle; core 1 applies each one before drawing the first line that starts after it, as it already does for blits. CPU reads of VRAM must see the CPU's own pending writes. The CPU may run at most the ring depth ahead of the line being drawn, and core 1 waits for the CPU to pass a line's start before drawing it. A CPU that falls behind real time makes lines miss their slot, as a compositor overrun does, but never changes what a line should show.
-- The picture reaches the TV up to six lines (about 0.2 ms) after its raster time, which nobody can see.
+- The picture reaches the TV up to fourteen lines (about 0.9 ms) after its raster time, which nobody can see.
 
 ## CPU and memory map
 
@@ -242,10 +242,12 @@ The blitter is a VRAM rectangle and primitive engine with six operations; the CP
 | `FILL` | Rectangle filled with one colour | 8 + 1 per 4 bytes |
 | `KEY` | Copy skipping a transparent colour (software sprites, masked tiles) | 8 + 1 per pixel |
 | `DMA` | CPU RAM or a RAM bank → VRAM rectangle | 8 + 1 per byte |
-| `LINE` | Bresenham line, one colour, clipped | 16 + 1 per pixel |
-| `TRI` | Flat-filled triangle, one colour, clipped (pairs with the MXU for 3D) | 32 + 1 per pixel |
+| `LINE` | Bresenham line, one colour, clipped | 16 + 1 per point, clipped points included |
+| `TRI` | Flat-filled triangle, one colour, clipped (pairs with the MXU for 3D) | 32 + 1 per row + 1 per pixel |
 
 A full-screen 8 bpp clear is 76,800 bytes = 19,208 cycles, about 14% of a frame.
+
+`LINE` and `TRI` pay for work that draws nothing, since core 1 does it anyway: a line costs one cycle for every point from end to end, on screen or not, and a triangle one cycle for each row of its bounding box after clipping, even rows a thin triangle leaves empty. A 100-pixel line is 117 cycles wherever it lies; a full-screen triangle pays 240 for its rows on top of its pixels. Without this, a stream of cheap off-screen lines or slivers would cost core 1 far more time than the CPU is charged.
 
 - **Formats.** 4 bpp or 8 bpp, matching the target layer; colour key and fill colour are palette indices.
 - **Pixel mode.** With `FORMAT` bit 3 set, `COPY`, `FILL`, `KEY` and `DMA` take pixel coordinates instead of byte addresses: `SRC` and `DST` are the origins of the source and target bitmaps (strides as usual), `X0`/`Y0` is the signed destination position, `X1`/`Y1` the source offset and `X2`/`Y2` the target's size for clipping. At 4 bpp the blitter shifts nibbles itself, so a blit can start at any pixel, sit partly off any edge and be cut from anywhere in a sheet. Cost: 1 extra cycle per row when source and destination start on different nibbles; clipped pixels cost nothing. Byte addressing (bit 3 clear) stays the default.

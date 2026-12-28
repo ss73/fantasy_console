@@ -23,9 +23,11 @@ add_executable(console
     src/vdpdemo.c
     src/stress.c
     src/audio.c
+    src/blit.c
     src/assets.S
     ${CORE}/vdp_render.c
     ${CORE}/apu_synth.c
+    ${CORE}/blit_ops.c
 )
 target_include_directories(console PRIVATE ${CORE})
 # palette.bin and font.bin for .incbin

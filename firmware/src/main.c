@@ -11,6 +11,7 @@
 
 #include "clocks.h"
 #include "audio.h"
+#include "blit.h"
 #include "dvi.h"
 #include "hdmi.h"
 #include "hardware/clocks.h"
@@ -35,6 +36,8 @@ static dvi_frame_fn render_frame;
 static dvi_line_fn render_line;
 
 static void core1_frame(uint32_t frame) {
+    if (render_frame == vdpdemo_frame)
+        blit_frame(frame);
     render_frame(frame);
     audio_frame(frame);
     if (render_frame == vdpdemo_frame)
@@ -43,6 +46,8 @@ static void core1_frame(uint32_t frame) {
 }
 
 static void core1_line(int y, uint32_t *out) {
+    if (render_line == vdpdemo_line)
+        blit_line(y);
     render_line(y, out);
     audio_fill();
 }
@@ -52,6 +57,12 @@ static void core1_main(void) {
     else if (CONSOLE_STRESS) { render_frame = stress_frame; render_line = stress_line; }
     else { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
     dvi_render_loop(core1_frame, core1_line);
+}
+
+static void print_blit(const char *name, uint32_t host, uint32_t model) {
+    printf("%-28s %8lu host cycles, modelled %7lu CPU cycles: %lu.%lu host cycles per CPU cycle\n", name,
+           (unsigned long)host, (unsigned long)model, (unsigned long)(host / model),
+           (unsigned long)(host * 10 / model % 10));
 }
 
 int main(void) {
@@ -74,6 +85,7 @@ int main(void) {
     if (CONSOLE_STRESS) {
         uint32_t t[STRESS_SCENES];
         stress_bench(t);
+        stress_blit_bench(print_blit);
         printf("one line alone on core 0:");
         for (int i = 0; i < STRESS_SCENES; i++) printf(" %lu", (unsigned long)t[i]);
         printf("\n");
@@ -105,6 +117,13 @@ int main(void) {
                (unsigned long)hdmi_build_cycles(), (unsigned long)audio_cycles_per_sample(),
                (unsigned long)audio_underruns());
         last = f;
+        blit_stats_t b = blit_stats();
+        printf("blitter: %lu jobs/s, %lu CPU cycles a frame modelled, %lu core 1 cycles a frame, "
+               "longest job %lu\n", (unsigned long)b.jobs, (unsigned long)b.modelled, (unsigned long)b.host,
+               (unsigned long)b.burst);
+        printf("  by op, core 1 cycles a frame: copy %lu fill %lu key %lu dma %lu line %lu tri %lu\n",
+               (unsigned long)b.op_host[0], (unsigned long)b.op_host[1], (unsigned long)b.op_host[2],
+               (unsigned long)b.op_host[3], (unsigned long)b.op_host[4], (unsigned long)b.op_host[5]);
         printf("one line, cycles: off %lu, on %lu, +L0 %lu, +L1 %lu, +sprites %lu, all %lu\n",
                (unsigned long)bench[0], (unsigned long)bench[1], (unsigned long)bench[2], (unsigned long)bench[3],
                (unsigned long)bench[4], (unsigned long)bench[5]);

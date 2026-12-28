@@ -300,6 +300,10 @@ void blit_write(machine *m, uint8_t reg, uint8_t value);
 void blit_update(machine *m);           /* commit jobs that have completed */
 void blit_flush(machine *m);            /* stall the CPU until all jobs finish */
 uint64_t blit_next_event(machine *m);
+/* the operations alone (blit_ops.c): the job's cost in CPU cycles, and with draw its pixels;
+ * rd reads CPU memory for DMA sources (NULL reads 0) */
+typedef uint8_t (*blit_cpu_read_fn)(void *ctx, uint32_t addr24);
+uint32_t blit_run_job(uint8_t *vram, const blit_job *j, bool draw, blit_cpu_read_fn rd, void *ctx);
 
 void apu_reset(machine *m);
 uint8_t apu_read(machine *m, uint8_t reg);

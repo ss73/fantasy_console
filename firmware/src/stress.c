@@ -182,6 +182,49 @@ void stress_bench(uint32_t *out) {
     }
 }
 
+// Worst-case blitter jobs, each timed alone on the calling core (host cycles) next to its modelled
+// cost (CPU cycles at 8 MHz)
+static void blit_time(const char *name, blit_job j, void (*print)(const char *, uint32_t, uint32_t)) {
+    noise(0x00000, 0x13000, 8);                        // a busy source and destination
+    uint32_t model = blit_run_job(v.vram, &j, false, NULL, NULL);
+    uint32_t t0 = m33_hw->dwt_cyccnt;
+    blit_run_job(v.vram, &j, true, NULL, NULL);
+    print(name, m33_hw->dwt_cyccnt - t0, model);
+}
+
+void stress_blit_bench(void (*print)(const char *, uint32_t, uint32_t)) {
+    m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;
+    m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
+    blit_job j;
+    memset(&j, 0, sizeof j);
+    j.op = 1; j.format = 1; j.width = 320; j.height = 240; j.dst_stride = 320; j.colour = 7;
+    blit_time("FILL 320x240 8bpp", j, print);
+    j.format = 0; j.dst_stride = 160;
+    blit_time("FILL 320x240 4bpp", j, print);
+    j.op = 0; j.format = 1; j.src = 0x13000; j.dst = 0; j.width = 160; j.height = 120;
+    j.src_stride = 160; j.dst_stride = 320;
+    blit_time("COPY 160x120 8bpp", j, print);
+    j.op = 2; j.key = 0;
+    blit_time("KEY 160x120 8bpp", j, print);
+    j.format = 1 | 2;
+    blit_time("KEY 160x120 8bpp flipped", j, print);
+    j.op = 2; j.format = 8; j.src = 0x13000; j.dst = 0; j.width = 64; j.height = 64;
+    j.src_stride = 32; j.dst_stride = 160; j.xy[0] = 33; j.xy[1] = 20; j.xy[2] = 0; j.xy[3] = 0;
+    j.xy[4] = 320; j.xy[5] = 240;
+    blit_time("KEY 64x64 4bpp bob, odd x", j, print);
+    memset(&j, 0, sizeof j);
+    j.op = 5; j.format = 1; j.width = 320; j.height = 240; j.dst_stride = 320; j.colour = 9;
+    j.xy[0] = 10; j.xy[1] = 5; j.xy[2] = 310; j.xy[3] = 120; j.xy[4] = 40; j.xy[5] = 235;
+    blit_time("TRI large 8bpp", j, print);
+    j.format = 0; j.dst_stride = 160;
+    j.xy[0] = 160; j.xy[1] = 120; j.xy[2] = 260; j.xy[3] = 120; j.xy[4] = 237; j.xy[5] = 148;
+    blit_time("TRI blade 4bpp", j, print);
+    j.xy[2] = 230; j.xy[3] = 49; j.xy[4] = 210; j.xy[5] = 70;
+    blit_time("TRI sliver, no pixels", j, print);
+    j.op = 4; j.xy[0] = 0; j.xy[1] = 0; j.xy[2] = 319; j.xy[3] = 239;
+    blit_time("LINE 320x240 diagonal", j, print);
+}
+
 bool stress_result(int i, stress_result_t *r) {
     *r = *(stress_result_t *)&results[i];
     return r->name != NULL;
