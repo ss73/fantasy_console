@@ -258,8 +258,8 @@ static void page_video(machine *m, canvas c)
 {
     vdp *v = &m->vdp;
     heading(c, 1, 3, "VDP");
-    text(c, 1, 4, C_TEXT, "DC_CTRL %02X  BORDER %02X  LINE_CMP %d  DLIST $%05X", v->dc_ctrl, v->border,
-         v->line_cmp, v->dlist_base * 4);
+    text(c, 1, 4, C_TEXT, "DC_CTRL %02X  BORDER %02X  LINE_CMP %d  DLIST $%05X  SPRITES IN USE %d", v->dc_ctrl,
+         v->border, v->line_cmp, v->dlist_base * 4, (v->dc_ctrl >> 5) ? (v->dc_ctrl >> 5) * 16 : 128);
     text(c, 1, 5, C_TEXT, "ADDR0 $%05X  ADDR1 $%05X", v->addr[0], v->addr[1]);
     for (int i = 0; i < 2; i++) {
         vdp_layer *l = &v->layer[i];

@@ -122,7 +122,7 @@ void vdp_write(machine *m, uint8_t r, uint8_t val)
         blit_flush(m);
         vdp_data_write(m, r >> 2, val);
         break;
-    case 0x8: v->dc_ctrl = val & 0x1F; break;
+    case 0x8: v->dc_ctrl = val; break;
     case 0x9: v->border = val; break;
     case 0xA: v->line_cmp = (uint16_t)((v->line_cmp & 0xFF00) | val); break;
     case 0xB: v->line_cmp = (uint16_t)((v->line_cmp & 0x00FF) | (val << 8)); break;

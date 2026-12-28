@@ -21,6 +21,7 @@ add_executable(console
     src/hdmi.c
     src/testcard.c
     src/vdpdemo.c
+    src/stress.c
     src/assets.S
     ${CORE}/vdp_render.c
 )
@@ -30,6 +31,12 @@ set_source_files_properties(src/assets.S PROPERTIES COMPILE_OPTIONS "-Wa,-I${ROM
 # run everything from SRAM: the video code must never wait for flash
 pico_set_binary_type(console copy_to_ram)
 target_compile_options(console PRIVATE -Wall -Wextra -Wno-unused-parameter)
+# what runs: the VDP demo, the DVI test card or the compositor stress test; HDMI audio or plain DVI
+set(CONSOLE_TESTCARD 0 CACHE STRING "1: show the DVI test card")
+set(CONSOLE_STRESS 0 CACHE STRING "1: run the VDP compositor stress test")
+set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
+target_compile_definitions(console PRIVATE CONSOLE_TESTCARD=${CONSOLE_TESTCARD}
+    CONSOLE_STRESS=${CONSOLE_STRESS} CONSOLE_HDMI=${CONSOLE_HDMI})
 target_link_libraries(console
     pico_stdlib
     pico_multicore

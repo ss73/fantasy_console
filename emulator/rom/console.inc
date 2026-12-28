@@ -128,6 +128,7 @@ DC_L0           = $02
 DC_L1           = $04
 DC_SPRITES      = $08
 DC_DLIST        = $10
+DC_SPR_IN_USE   = $20         ; x n: only the first 16 x n sprite entries (0 = all 128)
 
 VRAM_FONT       = $1F000
 VRAM_DLIST      = $1F800

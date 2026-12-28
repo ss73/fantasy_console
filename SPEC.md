@@ -216,7 +216,7 @@ The VDP owns 128 KB of VRAM that the CPU reaches only through auto-incrementing 
 | Tile mode | 1, 2, 4 or 8 bpp; 8×8 or 16×16 tiles; maps 32–256 cells per side; 16-bit cells (tile 0–1023, flip H/V, 4-bit palette offset) |
 | Bitmap mode | 320×240 at 4 bpp (37.5 KB) or 8 bpp (75 KB), palette offset |
 | Sprites | 128, attribute table at VRAM `$1FC00` (8 B each); 8–64 px per side; 4 or 8 bpp; flip; palette offset; depth: behind, between or in front of layers |
-| Sprite limits | 64 sprites or 512 sprite pixels per scanline, whichever comes first |
+| Sprite limits | 32 sprites or 320 sprite pixels per scanline (enough to cover the line), whichever comes first; all 128 can be on screen at once on different lines. Past the limit the lowest-numbered sprites are drawn and the rest dropped on that line. `DC_CTRL` bits 5–7 can limit the table to its first 16–112 entries, which saves the compositor scanning the rest |
 | Collision | 4-bit collision mask per sprite; overlap sets a flag and can raise an IRQ |
 | Raster | Readable scanline counter; line-compare IRQ; VSYNC IRQ |
 | Text | The console's own 8×8 arcade-style font in kernal ROM, copied to VRAM at boot for a text layer |
@@ -841,7 +841,7 @@ Every chip register in the I/O page at `$9F00`–`$9FFF`, plus the VRAM-resident
 | `$9F23` | `DATA0` | R/W | VRAM byte at `ADDR0`, then step |
 | `$9F24`–`$9F26` | `ADDR1` | R/W | As `ADDR0` |
 | `$9F27` | `DATA1` | R/W | As `DATA0`, for `ADDR1` |
-| `$9F28` | `DC_CTRL` | R/W | bit 0 display on, 1 layer 0, 2 layer 1, 3 sprites, 4 display list |
+| `$9F28` | `DC_CTRL` | R/W | bit 0 display on, 1 layer 0, 2 layer 1, 3 sprites, 4 display list; bits 5–7 sprites in use: 0 = all 128 entries, n = the first 16 × n (the rest are ignored and cost nothing) |
 | `$9F29` | `BORDER` | R/W | Border palette index |
 | `$9F2A`–`$9F2B` | `LINE_CMP` | R/W | Scanline 0–239 that raises the LINE IRQ |
 | `$9F2C`–`$9F2D` | `SCANLINE` | R | Current scanline; `$9F2D` bit 7 = in vblank |

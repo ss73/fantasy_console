@@ -30,10 +30,11 @@ come next.
   interrupt on core 0, below the video one and above USB, builds each line's
   command list 16 lines ahead: about 1,270 of the 8,000 cycles per line (the
   encoder and its tables sit in core 0's scratch banks, away from the SRAM
-  core 1 renders from). Build with `-DCONSOLE_HDMI=0` for plain DVI, for
-  monitors that refuse HDMI.
+  core 1 renders from). Build with `cmake -DCONSOLE_HDMI=0` for plain
+  DVI, for monitors that refuse HDMI.
 - **Test tone** (`main.c`): a half-second 440 Hz beep each second, left, then
-  right, then both. Checked on a TV: it pans correctly.
+  right, then both, three times after start-up, then silence. Checked on a
+  TV: it pans correctly.
 - **VDP compositor:** `emulator/src/core/vdp_render.c`, the same file the
   desktop emulator uses, so both draw the same picture. It needs only the VDP's
   state (`vdp_compose_line_x2` writes doubled pixels straight into a DVI line
@@ -46,7 +47,7 @@ come next.
   12 bouncing sprites, half in front of the text and half between the layers.
   Each line is timed with the M33's cycle counter and the results shown on
   screen.
-- **Test card** (`src/testcard.c`, build with `-DCONSOLE_TESTCARD=1`):
+- **Test card** (`src/testcard.c`, `cmake -DCONSOLE_TESTCARD=1`):
   colour bars with a moving square, red, green, blue and grey ramps, a
   single-pixel checkerboard, stripes 1, 2 and 4 pixels wide and an orange
   border on the outermost pixels.
@@ -59,21 +60,37 @@ come next.
 
 ## Compositor timing
 
-A logical line spans two DVI lines: 16,014 cycles at 252 MHz. On the demo
-scene:
+A logical line spans two DVI lines: 16,014 cycles at 252 MHz. The compositor
+draws each layer into its own line buffer, a tile row or four pixels at a
+time (the M33's byte-wise SIMD instructions find the transparent bytes),
+resolves the line's sprites into a colour and a depth/collision byte per
+pixel, then one pass picks the topmost of the six planes and looks up the
+palette, writing the doubled pixels.
 
-| | Cycles per line |
+The stress test (`src/stress.c`, `cmake -DCONSOLE_STRESS=1`; results over
+USB serial) runs scenes at the spec's limits live on core 1, with HDMI audio
+on core 0: both layers scrolled to odd offsets, every pixel opaque, random
+flips, and 32 sprites or 320 sprite pixels on a line at every depth.
+
+| Scene | Worst line, cycles |
 | --- | --- |
-| Average | about 12,300 |
-| Busiest lines (text and several sprites) | about 20,000 |
-| Late lines | none |
+| 2 layers, 8 bpp, 8×8 tiles | 6,800 |
+| 2 layers, 8 bpp, 16×16 tiles | 6,600 |
+| 2 layers, 4 bpp, 8×8 tiles | 9,700 |
+| 2 layers, 8 bpp bitmaps | 4,800 |
+| 32 sprites 8×64, 8 bpp | 11,400 |
+| 5 sprites 64×64, 8 bpp (the whole line) | 8,100 |
+| 32 sprites 8×64, 4 bpp, flipped | 12,100 |
+| 8 bpp 8×8 layers + 32 sprites | 17,300 (over) |
+| 8 bpp 8×8 layers + 5 sprites 64×64 | 14,000 |
+| 8 bpp 16×16 layers + 32 4 bpp sprites | 17,600 (over) |
 
-One line on its own: backdrop and palette lookup about 1,300 cycles, the
-scrolling 4 bpp layer about 4,700, the text layer about 3,000, a few sprites
-about 1,500. The spec puts the blitter and the audio mixer on core 1 as well,
-so the compositor will need more work once they run there: four pixels at a
-time with word operations, and sorting sprites into lines once a frame rather
-than scanning all 128 on every line.
+Sprites cost about 170 cycles each plus about 8–12 per pixel, so wide sprites
+are cheap and many small ones are not. Scanning the sprite table costs about
+20 cycles per entry; `DC_CTRL` bits 5–7 limit it to the entries a game uses
+(the 32-sprite scene drops to 16,200 with 64 in use). Only lines with 32 small
+sprites over two scrolling 8 bpp layers go over, and the eight-line ring
+absorbs short runs of them. The demo scene's busiest line is about 13,000.
 
 Changes to `vdp_render.c` are checked by the emulator's screenshot tests
 (`make test` in `emulator/`), which must still pass.
@@ -124,6 +141,7 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/dvi_timing.h` | 640×480 timing, TMDS control symbols and HSTX commands |
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
 | `src/vdpdemo.c` | The VDP demo scene and its timing |
+| `src/stress.c` | Worst-case scenes for the compositor |
 | `src/assets.S` | The kernal's palette and font, from `emulator/rom` |
 | `src/testcard.c` | The test card |
 | `../emulator/src/core/vdp_render.c` | The VDP line compositor, shared with the emulator |
