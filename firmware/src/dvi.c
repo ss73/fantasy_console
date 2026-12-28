@@ -4,6 +4,8 @@
 
 #include "dvi.h"
 
+#include <stddef.h>
+
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
@@ -12,34 +14,8 @@
 #include "hardware/structs/hstx_fifo.h"
 #include "pico/stdlib.h"
 
-// ---- 640x480 at 60 Hz (CEA-861 VIC 1), 25.2 MHz pixel clock, negative syncs
-
-#define H_FRONT  16
-#define H_SYNC   96
-#define H_BACK   48
-#define H_ACTIVE 640
-#define V_FRONT  10
-#define V_SYNC   2
-#define V_BACK   33
-#define V_ACTIVE 480
-#define V_TOTAL  (V_FRONT + V_SYNC + V_BACK + V_ACTIVE)
-#define V_START  (V_FRONT + V_SYNC + V_BACK)            // first active line
-
-// TMDS control symbols: the two bits are (VSYNC, HSYNC) on lane 0; lanes 1 and 2 carry 00.
-// With negative syncs, a pulse is 0 and idle is 1.
-#define TMDS_CTRL_00 0x354u
-#define TMDS_CTRL_01 0x0abu
-#define TMDS_CTRL_10 0x154u
-#define TMDS_CTRL_11 0x2abu
-#define SYNC(c) ((c) | (TMDS_CTRL_00 << 10) | (TMDS_CTRL_00 << 20))
-#define SYNC_V0_H0 SYNC(TMDS_CTRL_00)
-#define SYNC_V0_H1 SYNC(TMDS_CTRL_01)
-#define SYNC_V1_H0 SYNC(TMDS_CTRL_10)
-#define SYNC_V1_H1 SYNC(TMDS_CTRL_11)
-
-#define CMD_RAW_REPEAT (0x1u << 12)
-#define CMD_TMDS       (0x2u << 12)
-#define CMD_NOP        (0xfu << 12)
+#include "dvi_timing.h"
+#include "hdmi.h"
 
 // Command lists, padded with NOPs to at least the HSTX FIFO's depth so the DMA interrupts don't
 // come too close together
@@ -76,7 +52,9 @@ static volatile uint32_t late;                         // lines not ready before
 static uint dma_ping, dma_pong;
 static bool pong;
 static uint v_line = 2;                                // a ping and a pong are queued at the start
+static uint32_t abs_line = 2;                          // the same, counted from start-up (for HDMI)
 static bool cmdlist_posted;                            // active lines take a command list, then pixels
+static bool hdmi_on;
 
 static void __scratch_x("dvi") dma_irq(void) {
     uint ch_num = pong ? dma_pong : dma_ping;
@@ -84,16 +62,23 @@ static void __scratch_x("dvi") dma_irq(void) {
     dma_hw->intr = 1u << ch_num;
     pong = !pong;
 
-    if (v_line >= V_FRONT && v_line < V_FRONT + V_SYNC) {
-        ch->read_addr = (uintptr_t)line_vsync_on;
-        ch->transfer_count = count_of(line_vsync_on);
-    } else if (v_line < V_START) {
-        ch->read_addr = (uintptr_t)line_vsync_off;
-        ch->transfer_count = count_of(line_vsync_off);
-    } else if (!cmdlist_posted) {
-        ch->read_addr = (uintptr_t)line_active;
-        ch->transfer_count = count_of(line_active);
-        cmdlist_posted = true;
+    if (!cmdlist_posted) {
+        bool vsync = v_line >= V_FRONT && v_line < V_FRONT + V_SYNC;
+        bool active = v_line >= V_START;
+        const uint32_t *list = NULL;
+        uint32_t n = 0;
+        if (hdmi_on) {
+            list = hdmi_line(abs_line, &n);
+            hdmi_kick(abs_line);
+        }
+        if (!list) {
+            if (vsync)        { list = line_vsync_on;  n = count_of(line_vsync_on); }
+            else if (!active) { list = line_vsync_off; n = count_of(line_vsync_off); }
+            else              { list = line_active;    n = count_of(line_active); }
+        }
+        ch->read_addr = (uintptr_t)list;
+        ch->transfer_count = n;
+        cmdlist_posted = active;                       // active lines take their pixels next
     } else {
         int y = (int)(v_line - V_START) >> 1;          // each logical line is sent twice
         ch->read_addr = (uintptr_t)linebuf[y & (RING - 1)];
@@ -102,8 +87,8 @@ static void __scratch_x("dvi") dma_irq(void) {
         cmdlist_posted = false;
     }
     if (!cmdlist_posted) {
-        v_line++;
-        if (v_line == V_TOTAL) {
+        abs_line++;
+        if (++v_line == V_TOTAL) {
             v_line = 0;
             line_out = -1;
             frames++;
@@ -118,7 +103,8 @@ static void dma_setup(uint ch, uint chain_to) {
     dma_channel_configure(ch, &c, &hstx_fifo_hw->fifo, line_vsync_off, count_of(line_vsync_off), false);
 }
 
-void dvi_start(dvi_pins_t pins) {
+void dvi_start(dvi_pins_t pins, bool hdmi) {
+    hdmi_on = hdmi;
     // TMDS encoder: RGB565 from the low half of the shift register. Each lane takes the top
     // NBITS+1 bits of the byte the data is rotated into: red 15:11 -> 7:3, green 10:5 -> 7:2,
     // blue 4:0 -> 7:3.

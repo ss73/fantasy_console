@@ -18,6 +18,7 @@ add_executable(console
     src/main.c
     src/clocks.c
     src/dvi.c
+    src/hdmi.c
     src/testcard.c
     src/vdpdemo.c
     src/assets.S

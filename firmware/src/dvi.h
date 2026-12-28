@@ -1,4 +1,5 @@
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 // DVI output through HSTX: 640x480 at 60 Hz, showing a 320x240 picture with every pixel doubled
@@ -29,8 +30,10 @@ typedef void (*dvi_line_fn)(int y, uint32_t *out);
 // Called once per frame on core 1 during vertical blanking, before line 0 is rendered.
 typedef void (*dvi_frame_fn)(uint32_t frame);
 
-// Sets up HSTX, DMA and the interrupt on the calling core (core 0) and starts the output.
-void dvi_start(dvi_pins_t pins);
+// Sets up HSTX, DMA and the interrupt on the calling core (core 0) and starts the output. With
+// hdmi, each line's blanking carries the data islands from hdmi.c (call hdmi_init first);
+// without, it is plain DVI, for monitors that don't take HDMI.
+void dvi_start(dvi_pins_t pins, bool hdmi);
 
 // Runs the renderer loop on the calling core (core 1); never returns.
 void dvi_render_loop(dvi_frame_fn frame, dvi_line_fn line);
