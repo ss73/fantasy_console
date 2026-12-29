@@ -491,11 +491,15 @@ A cart is one `.cart` file holding two kinds of content: ROM banks (up to 2 MB) 
 | --- | --- | --- |
 | Firmware A | 512 KB | Runtime, chips, both personalities, kernal and monitor ROM banks |
 | Firmware B | 512 KB | Second firmware partition for safe updates (see System menu and firmware updates) |
-| Cart slot | 2 MB | ROM banks of the loaded 6502 cart (up to 128 × 16 KB); rewritten only when a different cart loads |
+| Cart slot | 2 MB | The running SD cart's file, copied from the card (a 4 KB header, then the file); rewritten only when a different cart loads |
 | Built-in carts | 512 KB | LittleFS volume with demo carts and the launcher's assets |
 | Save data | 512 KB | Per-cart saves, wear-levelled by LittleFS |
 
 **microSD.** SPI mode, FAT32 via FatFs. Carts in `/carts`, saves in `/saves`, BASIC and machine-code programs (`.prg`, `.bas`) in `/basic`. Carts read only their own assets and their own save file through the storage mailbox; BASIC, and programs started from it, can read and write `/basic`. There is no other file system access.
+
+- **Carts run from the card.** The launcher lists the `.cart` files in `/carts` by title (the card is mounted, and the folders made if missing, each time it opens). Starting one copies the file into flash's cart slot, where the CPU reads its ROM banks and the runtime its chunks and assets as for a cart built into the firmware; the slot's header records the file's name, size and date, and a cart already there is not copied again. The copy is only a cache: a cart is started only once its file is found on the card, and while it runs the console asks the card for its status once a second (CMD13) and returns to the launcher when it has been taken out, as a cartridge would. Copying runs at about 100 KB/s (a 157 KB cart in under 2 s, with a progress line); flash is erased and written a 4 KB sector at a time with only the video's interrupts (which run from SRAM) left on, so the picture and sound go on. A cart larger than the slot is refused for now; reading `ADAT` from the card instead is the next step.
+- **Carts in the firmware.** The firmware can still hold carts of its own (`CONSOLE_CARTS`, none by default); the launcher lists them before the card's.
+- **Copying carts to the card over USB.** In the launcher, Ctrl-U on the USB serial port starts an upload to `/carts`: `NAME\nSIZE\n`, answered `OK` or `ERR reason`, then the bytes in 4 KB blocks, each answered `.` once written, and `DONE` at the end. The file is written under a temporary name and replaces the old one only when whole; since the console has no clock, an upload also drops the slot's copy of a cart of that name. `tools/sdput FILE.cart...` does this from the computer (about 100 KB/s).
 
 **Cart file.** A header plus tagged chunks; a loader skips chunks it does not know.
 
@@ -516,7 +520,7 @@ A cart is one `.cart` file holding two kinds of content: ROM banks (up to 2 MB) 
 
 - **Speed (estimate, to measure at milestone 8).** SD over SPI should sustain roughly 1–2 MB/s: an 8 KB RAM bank in a few milliseconds, a full 124 KB VRAM set in under 0.1 s. Fine between levels or rooms, not for per-frame streaming.
 - **Blocking.** A load runs on core 0 and pauses the CPU personality; core 1 keeps video and audio running, so a loading screen or music can play.
-- **Where carts can live.** A cart that fits the 512 KB built-in volume can be installed to flash; larger carts run from microSD, and the launcher marks them as SD-only.
+- **Where carts can live.** On the microSD card, run through flash's cart slot (above). A built-in volume in flash for carts that work without a card is still planned.
 - **PSRAM builds.** With 2 MB of RAM banks, a cart can preload assets at start and copy them to VRAM at memory speed.
 
 **Saves.** Up to 8 KB per cart, written through the storage mailbox (6502) or `save()` (Lua). Saves go to microSD when a card is present. Without one they go to flash; flash is not executable during the write, so the running cart pauses for it while core 1, running from SRAM, keeps video and audio going.

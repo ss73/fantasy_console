@@ -7,11 +7,22 @@
 
 #include "fast.h"
 #include "ff.h"
+#include "hardware/flash.h"
+#include "hardware/irq.h"
+#include "hardware/structs/nvic.h"
+#include "hardware/structs/scb.h"
+#include "hardware/sync.h"
+#include "hardware/xip_cache.h"
 #include "sd.h"
 
 static FATFS fs;
 static bool mounted;
 static char status[80] = "sd: not looked for yet";
+
+static COLD bool is_cart_name(const char *n) {
+    size_t len = strlen(n);                            // not the Mac's ._ files beside each one
+    return n[0] != '.' && len > 5 && !strcasecmp(n + len - 5, ".cart");
+}
 
 static COLD int count_carts(void) {
     DIR d;
@@ -20,16 +31,25 @@ static COLD int count_carts(void) {
     if (f_opendir(&d, "/carts") != FR_OK)
         return -1;
     while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
-        size_t len = strlen(fi.fname);
-        if (!(fi.fattrib & AM_DIR) && len > 5 && !strcasecmp(fi.fname + len - 5, ".cart"))
+        if (!(fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) && is_cart_name(fi.fname))
             n++;
     }
     f_closedir(&d);
     return n;
 }
 
+static COLD void set_status(int carts) {
+    const char *type = fs.fs_type == FS_FAT32 ? "FAT32" : fs.fs_type == FS_FAT16 ? "FAT16" : "FAT12";
+    if (carts < 0)
+        snprintf(status, sizeof status, "sd: %lu MB %s, no /carts folder",
+                 (unsigned long)(sd_blocks() / 2048), type);
+    else
+        snprintf(status, sizeof status, "sd: %lu MB %s, %d carts in /carts",
+                 (unsigned long)(sd_blocks() / 2048), type, carts);
+}
+
 COLD bool storage_mount(void) {
-    if (mounted && sd_ready())
+    if (mounted && sd_alive())                         // still there: not one put in since
         return true;
     mounted = false;
     if (!sd_init()) {
@@ -48,15 +68,17 @@ COLD bool storage_mount(void) {
     static const char *const folders[] = { "/carts", "/saves", "/basic" };   // SPEC.md, Storage
     for (int i = 0; i < 3; i++)
         f_mkdir(folders[i]);                           // FR_EXIST when it is already there
-    int carts = count_carts();
-    const char *type = fs.fs_type == FS_FAT32 ? "FAT32" : fs.fs_type == FS_FAT16 ? "FAT16" : "FAT12";
-    if (carts < 0)
-        snprintf(status, sizeof status, "sd: %lu MB %s, no /carts folder",
-                 (unsigned long)(sd_blocks() / 2048), type);
-    else
-        snprintf(status, sizeof status, "sd: %lu MB %s, %d carts in /carts",
-                 (unsigned long)(sd_blocks() / 2048), type, carts);
+    set_status(count_carts());
     return true;
+}
+
+COLD bool storage_present(void) {
+    if (!mounted || !sd_alive()) {
+        if (mounted)
+            snprintf(status, sizeof status, "sd: no card (taken out)");
+        mounted = false;
+    }
+    return mounted;
 }
 
 bool storage_mounted(void) {
@@ -65,4 +87,209 @@ bool storage_mounted(void) {
 
 const char *storage_status(void) {
     return status;
+}
+
+COLD int storage_list_carts(storage_cart_fn fn, void *ctx) {
+    if (!storage_mounted())
+        return -1;
+    DIR d;
+    FILINFO fi;
+    if (f_opendir(&d, "/carts") != FR_OK)
+        return -1;
+    int n = 0;
+    char path[8 + FF_LFN_BUF + 1];
+    while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+        if ((fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !is_cart_name(fi.fname))
+            continue;                                  // the Mac's ._ files are hidden
+        uint8_t head[48];
+        memset(head, 0, sizeof head);
+        snprintf(path, sizeof path, "/carts/%s", fi.fname);
+        FIL f;
+        UINT got;
+        if (f_open(&f, path, FA_READ) == FR_OK) {
+            f_read(&f, head, sizeof head, &got);
+            f_close(&f);
+        }
+        fn(ctx, fi.fname, (uint32_t)fi.fsize, head);
+        n++;
+    }
+    f_closedir(&d);
+    set_status(n);
+    return n;
+}
+
+COLD bool storage_has_cart(const char *name) {
+    char path[8 + FF_LFN_BUF + 1];
+    FILINFO fi;
+    snprintf(path, sizeof path, "/carts/%s", name);
+    return storage_mounted() && f_stat(path, &fi) == FR_OK && !(fi.fattrib & AM_DIR);
+}
+
+// ---- the cart slot in flash
+
+// After firmware A and B (512 KB each), as in SPEC.md's flash layout: a 4 KB header sector, then
+// the cart file as it is on the card
+#define SLOT_OFS (1024u * 1024u)
+#define SLOT_SIZE (2048u * 1024u)
+#define SLOT_MAX (SLOT_SIZE - FLASH_SECTOR_SIZE)
+#define SLOT_MAGIC 0x544F4C53u                         // "SLOT"
+
+typedef struct {
+    uint32_t magic, size;
+    uint16_t fdate, ftime;
+    char name[FF_LFN_BUF + 1];
+} slot_header;
+
+static const slot_header *slot_head(void) {
+    return (const slot_header *)(XIP_BASE + SLOT_OFS);
+}
+
+extern char __flash_binary_end;
+
+// Erases (data NULL) or programs one 4 KB sector. Flash can't be read meanwhile, so interrupts whose
+// handlers run from flash wait; the video's (DMA IRQ 0 and the HDMI line builder, a user IRQ) run
+// from RAM and go on, and core 1 never reads flash
+static void __not_in_flash_func(flash_sector)(uint32_t ofs, const uint8_t *data, uint32_t keep0,
+                                              uint32_t keep1) {
+    uint32_t on0 = nvic_hw->iser[0], on1 = nvic_hw->iser[1];
+    nvic_hw->icer[0] = on0 & ~keep0;
+    nvic_hw->icer[1] = on1 & ~keep1;
+    __dsb();
+    __isb();
+    if (data)
+        flash_range_program(ofs, data, FLASH_SECTOR_SIZE);
+    else
+        flash_range_erase(ofs, FLASH_SECTOR_SIZE);
+    nvic_hw->iser[0] = on0;
+    nvic_hw->iser[1] = on1;
+}
+
+static COLD void ram_irqs(uint32_t keep[2]) {         // DMA IRQ 0 and user IRQs handled from RAM
+    const uint32_t *vt = (const uint32_t *)scb_hw->vtor;
+    keep[0] = keep[1] = 0;
+    for (uint irq = DMA_IRQ_0; irq < 64; irq = irq == DMA_IRQ_0 ? FIRST_USER_IRQ : irq + 1) {
+        if (irq >= FIRST_USER_IRQ + NUM_USER_IRQS)
+            break;
+        uint32_t h = vt[16 + irq] & ~1u;
+        if (h >= SRAM_BASE && h < SRAM_END)
+            keep[irq / 32] |= 1u << (irq % 32);
+    }
+}
+
+COLD const char *storage_slot_name(void) {
+    return slot_head()->magic == SLOT_MAGIC ? slot_head()->name : "";
+}
+
+COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t *buf,
+                                      void (*progress)(uint32_t done, uint32_t total), bool *copied,
+                                      const char **err) {
+    *copied = false;
+    char path[8 + FF_LFN_BUF + 1];
+    FILINFO fi;
+    snprintf(path, sizeof path, "/carts/%s", name);
+    if (!storage_mount() || f_stat(path, &fi) != FR_OK) {
+        *err = "not on the card";
+        return NULL;
+    }
+    if (fi.fsize > SLOT_MAX) {
+        *err = "larger than flash's 2 MB cart slot";
+        return NULL;
+    }
+    if ((uintptr_t)&__flash_binary_end > XIP_BASE + SLOT_OFS || PICO_FLASH_SIZE_BYTES < SLOT_OFS + SLOT_SIZE) {
+        *err = "no cart slot in this flash";
+        return NULL;
+    }
+    const slot_header *h = slot_head();
+    const uint8_t *data = (const uint8_t *)(XIP_BASE + SLOT_OFS + FLASH_SECTOR_SIZE);
+    *size = (uint32_t)fi.fsize;
+    if (h->magic == SLOT_MAGIC && h->size == fi.fsize && h->fdate == fi.fdate && h->ftime == fi.ftime &&
+        !strcmp(h->name, fi.fname))
+        return data;
+
+    FIL f;
+    if (f_open(&f, path, FA_READ) != FR_OK) {
+        *err = "can't be opened";
+        return NULL;
+    }
+    uint32_t keep[2], stale = 0;
+    ram_irqs(keep);
+    *copied = true;
+    flash_sector(SLOT_OFS, NULL, keep[0], keep[1]);    // no header: the slot holds nothing meanwhile
+    for (uint32_t pos = 0; pos < *size; pos += FLASH_SECTOR_SIZE) {
+        UINT got = 0;
+        uint32_t want = *size - pos < FLASH_SECTOR_SIZE ? *size - pos : FLASH_SECTOR_SIZE;
+        if (f_read(&f, buf, want, &got) != FR_OK || got != want) {
+            f_close(&f);
+            *err = "read error";
+            return NULL;
+        }
+        memset(buf + got, 0xFF, FLASH_SECTOR_SIZE - got);
+        uint32_t ofs = SLOT_OFS + FLASH_SECTOR_SIZE + pos;
+        flash_sector(ofs, NULL, keep[0], keep[1]);
+        flash_sector(ofs, buf, keep[0], keep[1]);
+        if (memcmp((const void *)(XIP_BASE + ofs), buf, FLASH_SECTOR_SIZE)) {
+            stale++;
+            xip_cache_invalidate_all();
+            if (memcmp((const void *)(XIP_BASE + ofs), buf, FLASH_SECTOR_SIZE)) {
+                f_close(&f);
+                *err = "flash write failed";
+                return NULL;
+            }
+        }
+        if (progress)
+            progress(pos + want, *size);
+    }
+    f_close(&f);
+    memset(buf, 0xFF, FLASH_SECTOR_SIZE);              // the header last: the slot is whole
+    slot_header *nh = (slot_header *)buf;
+    nh->magic = SLOT_MAGIC;
+    nh->size = *size;
+    nh->fdate = fi.fdate;
+    nh->ftime = fi.ftime;
+    snprintf(nh->name, sizeof nh->name, "%s", fi.fname);
+    flash_sector(SLOT_OFS, buf, keep[0], keep[1]);
+    if (stale)
+        printf("cart slot: %lu sectors read stale until the cache was invalidated\n", (unsigned long)stale);
+    return data;
+}
+
+COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
+                                  bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
+    if (!is_cart_name(name) || strchr(name, '/') || strchr(name, '\\') || strlen(name) > FF_LFN_BUF - 4)
+        return "not a cart's name (NAME.cart)";
+    if (!storage_mount())
+        return "no card";
+    f_mkdir("/carts");
+    char path[8 + FF_LFN_BUF + 1], tmp[8 + FF_LFN_BUF + 1];
+    snprintf(path, sizeof path, "/carts/%s", name);
+    snprintf(tmp, sizeof tmp, "/carts/%.*s.tmp", (int)strlen(name) - 5, name);
+    FIL f;
+    if (f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        return "can't create the file";
+    const char *err = NULL;
+    for (uint32_t pos = 0; pos < size && !err; pos += FLASH_SECTOR_SIZE) {
+        uint32_t n = size - pos < FLASH_SECTOR_SIZE ? size - pos : FLASH_SECTOR_SIZE;
+        UINT put;
+        if (!fill(buf, n, ctx))
+            err = "transfer stopped";
+        else if (f_write(&f, buf, n, &put) != FR_OK || put != n)
+            err = "write error (card full?)";
+    }
+    if (f_close(&f) != FR_OK && !err)
+        err = "write error";
+    if (err) {
+        f_unlink(tmp);
+        return err;
+    }
+    f_unlink(path);                                    // the old one goes once the new one is whole
+    if (f_rename(tmp, path) != FR_OK)
+        return "can't rename the file";
+    // without a clock every file the console writes has the same date, so a new upload could pass
+    // for the copy of the old one in flash: that copy goes
+    if (slot_head()->magic == SLOT_MAGIC && !strcasecmp(slot_head()->name, name)) {
+        uint32_t keep[2];
+        ram_irqs(keep);
+        flash_sector(SLOT_OFS, NULL, keep[0], keep[1]);
+    }
+    return NULL;
 }

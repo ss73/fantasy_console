@@ -8,5 +8,30 @@
 // is mounted again on the next call.
 bool storage_mount(void);
 bool storage_mounted(void);
+// Asks the card whether it is still there (a few microseconds); false once it has been taken out
+bool storage_present(void);
 // One line on the card for the status output: its size, type and how many carts /carts holds
 const char *storage_status(void);
+
+// The carts in /carts: calls fn for each .cart file with its name, size and first 48 bytes (its
+// HEAD chunk when it is a cart); returns how many, -1 without a card or folder
+typedef void (*storage_cart_fn)(void *ctx, const char *name, uint32_t size, const uint8_t head[48]);
+int storage_list_carts(storage_cart_fn fn, void *ctx);
+// Whether /carts holds NAME
+bool storage_has_cart(const char *name);
+
+// Flash's cart slot (SPEC.md, Storage): the SD cart that runs is copied there and runs from flash
+// like a built-in one. Copies /carts/NAME unless the slot already holds that file (same name, size
+// and date); returns the cart, or NULL with a reason in *err. buf: 4 KB of scratch RAM; progress is
+// called after each 4 KB with the bytes done of the total; *copied says whether it copied.
+const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t *buf,
+                                 void (*progress)(uint32_t done, uint32_t total), bool *copied,
+                                 const char **err);
+// The name of the cart in the slot, "" if none
+const char *storage_slot_name(void);
+
+// Writes /carts/NAME (a .cart) of SIZE bytes, replacing any file of that name once it is whole:
+// fill(buf, n, ctx) supplies the next n bytes (at most 4 KB at a time) and returns false to give up.
+// buf: 4 KB of scratch RAM. NULL when done, else what went wrong.
+const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
+                             bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx);

@@ -20,6 +20,12 @@
 
 static bool ready, block_addr;                         // block_addr: SDHC/SDXC (else byte addresses)
 static uint32_t blocks;
+void (*sd_idle)(void);
+
+static inline void idle(void) {
+    if (sd_idle)
+        sd_idle();
+}
 static uint8_t fail_step, fail_r1;                   // where the last sd_init stopped (sd_fail)
 
 #define FAIL(step, r) do { fail_step = (step); fail_r1 = (r); deselect(); return false; } while (0)
@@ -40,6 +46,7 @@ static COLD bool wait_idle(uint32_t ms) {              // the card holds MISO lo
     do {
         if (xfer(0xFF) == 0xFF)
             return true;
+        idle();
     } while (absolute_time_diff_us(get_absolute_time(), until) > 0);
     return false;
 }
@@ -80,9 +87,11 @@ static COLD uint8_t cmd(uint8_t c, uint32_t arg) {
 static COLD bool read_data(uint8_t *buf, uint32_t len) {   // a data block after its start token
     absolute_time_t until = make_timeout_time_ms(200);
     uint8_t t;
-    while ((t = xfer(0xFF)) == 0xFF)
+    while ((t = xfer(0xFF)) == 0xFF) {
         if (absolute_time_diff_us(get_absolute_time(), until) <= 0)
             return false;
+        idle();
+    }
     if (t != 0xFE)
         return false;
     spi_read_blocking(SD_SPI, 0xFF, buf, len);
@@ -130,9 +139,11 @@ COLD bool sd_init(void) {
         v2 = true;
     }
     absolute_time_t until = make_timeout_time_ms(1000);
-    while ((r = cmd(0x80 | 41, v2 ? 1u << 30 : 0)) != 0)  // ACMD41 (HCS for version 2) until ready
+    while ((r = cmd(0x80 | 41, v2 ? 1u << 30 : 0)) != 0) {  // ACMD41 (HCS for version 2) until ready
         if (r > 1 || absolute_time_diff_us(get_absolute_time(), until) <= 0)
             FAIL(3, r);
+        idle();
+    }
     block_addr = false;
     if (v2 && cmd(58, 0) == 0) {                       // the OCR's CCS bit: block addresses
         uint8_t ocr[4];
@@ -178,6 +189,7 @@ uint32_t sd_blocks(void) {
 COLD bool sd_read(uint32_t block, uint8_t *buf, uint32_t count) {
     if (!ready || !count)
         return false;
+    idle();
     uint32_t a = block_addr ? block : block * 512;
     bool ok;
     if (count == 1) {
@@ -197,6 +209,7 @@ COLD bool sd_read(uint32_t block, uint8_t *buf, uint32_t count) {
 COLD bool sd_write(uint32_t block, const uint8_t *buf, uint32_t count) {
     if (!ready || !count)
         return false;
+    idle();
     uint32_t a = block_addr ? block : block * 512;
     bool ok;
     if (count == 1) {
@@ -212,6 +225,17 @@ COLD bool sd_write(uint32_t block, const uint8_t *buf, uint32_t count) {
     if (!ok)
         ready = false;
     return ok;
+}
+
+COLD bool sd_alive(void) {
+    if (!ready)
+        return false;
+    uint8_t r = cmd(13, 0);                            // SEND_STATUS: R2, two bytes
+    xfer(0xFF);
+    deselect();
+    if (r & 0x80)                                      // no answer: the card is gone
+        ready = false;
+    return ready;
 }
 
 COLD bool sd_sync(void) {

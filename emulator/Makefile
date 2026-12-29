@@ -105,11 +105,14 @@ endif
 LUA_SRC := $(filter-out third_party/lua/lua.c third_party/lua/luac.c,$(wildcard third_party/lua/*.c))
 LUA_OBJ := $(patsubst third_party/lua/%.c,$(BUILD)/lua/%.o,$(LUA_SRC))
 
+# string hashes from a fixed seed rather than the time: a cart allocates the same way on every run
+LUA_SEED := '-Dluai_makeseed(L)=0'
+
 $(BUILD)/lua:
 	mkdir -p $@
 
 $(BUILD)/lua/%.o: third_party/lua/%.c | $(BUILD)/lua
-	$(CC) -O2 -std=gnu99 -w -c $< -o $@
+	$(CC) -O2 -std=gnu99 -w $(LUA_SEED) -c $< -o $@
 
 $(BUILD)/liblua.a: $(LUA_OBJ)
 	ar rcs $@ $^

@@ -36,6 +36,7 @@
 #include <ctype.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "audio.h"
@@ -46,6 +47,8 @@
 #include "hdmi.h"
 #include "lheap.h"
 #include "link.h"
+#include "ff.h"
+#include "sd.h"
 #include "storage.h"
 #include "luacart.h"
 #include "hardware/structs/m33.h"
@@ -80,7 +83,10 @@ static cpu_write_fn machine_write;
 
 static uint8_t kernal[0x4000] __attribute__((aligned(8)));   // the other ROM banks are read from flash
 
+#define SD_CART 1000                                   // `cart` for the SD cart in flash's cart slot
+
 static int cart = -1;                                  // the running cart, -1 for BASIC
+static cart_entry sd_cart;                             // the SD cart, while it runs
 static const uint8_t *cart_rom;                        // its ROM chunk and length
 static uint32_t cart_rom_len;
 static const uint8_t *adir, *adat;                     // its asset directory and data
@@ -98,6 +104,9 @@ static void sync(void) {                               // the bus's clock to the
 static luacart *lua;
 static bool lua_mode;
 static uint8_t lua_extra[6144] __attribute__((aligned(8)));   // from the C library's spare heap
+// The SD cart to start next, by file name: kept in lua_extra, which is free outside Lua carts (the
+// launcher and BASIC choose carts, and a Lua cart's heap goes before it starts)
+#define pending_file ((char *)lua_extra)
 static uint8_t *lua_stack_top;
 
 static inline void lua_clock(void) {
@@ -623,7 +632,14 @@ static COLD int start_program(void *ctx, const char *name) {
             return 0;
         }
     }
-    return -1;
+    size_t n = strlen(name);                           // then /carts on the card, .cart optional
+    if (n == 0 || n > 32 || strchr(name, '/'))
+        return -1;
+    snprintf(pending_file, 40, n > 5 && !strcasecmp(name + n - 5, ".cart") ? "%s" : "%s.cart", name);
+    if (!storage_has_cart(pending_file))
+        return -1;
+    want = SD_CART;
+    return 0;
 }
 
 static void debug_out(void *ctx, uint8_t byte) {
@@ -636,8 +652,12 @@ static uint32_t le32(const uint8_t *p) {
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+static const cart_entry *cart_at(int i) {
+    return i == SD_CART ? &sd_cart : &console_carts[i];
+}
+
 static COLD const char *cart_title(int i, char *buf) {      // HEAD's title, or the file's name
-    const cart_entry *c = &console_carts[i];
+    const cart_entry *c = cart_at(i);
     if (c->size >= 8 + 40 && !memcmp(c->data, "HEAD", 4) && !memcmp(c->data + 8, "RCRT", 4)) {
         memcpy(buf, c->data + 16, 32);
         buf[32] = 0;
@@ -647,11 +667,14 @@ static COLD const char *cart_title(int i, char *buf) {      // HEAD's title, or 
     return c->name;
 }
 
-static COLD int cart_personality(int i) {                 // 0 the 65C02, 1 Lua, -1 not a cart
-    const cart_entry *c = &console_carts[i];
-    if (c->size < 16 || memcmp(c->data, "HEAD", 4) || memcmp(c->data + 8, "RCRT", 4))
+static COLD int head_personality(const uint8_t *d, uint32_t size) {   // 0 the 65C02, 1 Lua, -1 not a cart
+    if (size < 16 || memcmp(d, "HEAD", 4) || memcmp(d + 8, "RCRT", 4))
         return -1;
-    return c->data[8 + 5] <= 1 ? c->data[8 + 5] : -1;
+    return d[8 + 5] <= 1 ? d[8 + 5] : -1;
+}
+
+static COLD int cart_personality(int i) {
+    return head_personality(cart_at(i)->data, cart_at(i)->size);
 }
 
 // The CPU stopped while the launcher shows; it starts again in start()
@@ -664,6 +687,19 @@ static COLD void reset_quietly(void) {
     bus_quiet = true;
     machine_reset(&M);
     bus_quiet = false;
+}
+
+// Slow work on core 0 while the machine stands still (the card, flash): called often meanwhile, it
+// keeps machine time AHEAD_FRAMES ahead of core 1, which so draws on without waiting for core 0
+#define AHEAD_FRAMES 10
+
+static COLD void keep_ahead(void) {
+    uint64_t t = bus_core1_pos() - base + AHEAD_FRAMES * CYCLES_PER_FRAME;
+    if (t > M.now) {
+        M.frame_base = (t / CYCLES_PER_FRAME + 1) * CYCLES_PER_FRAME;
+        M.now = M.frame_base;
+        bus_idle_until(base + M.now);
+    }
 }
 
 // Leaves Lua for machine time again, at the next frame start (the Lua heap goes with the RAM)
@@ -712,7 +748,33 @@ static void lua_hook_on_stack(void *arg) {
 
 #define LOAD_FRAMES 2                                  // frames of machine time a cart takes to load
 
+static COLD void load_progress(uint32_t done, uint32_t total);
+static COLD void launcher_message(const char *msg);
+#define STAGING 0x10000                                // VRAM the launcher leaves free: 4 KB for copying
+
 static COLD void start(int which) {                    // at a frame start
+    if (which == SD_CART) {                            // into flash's cart slot first, if not there yet
+        if (in_launcher)
+            launcher_message("LOADING");
+        keep_ahead();
+        uint32_t size = 0;
+        bool copied;
+        const char *err = "";
+        const uint8_t *d = storage_load_cart(pending_file, &size, &console_vdp.vram[STAGING],
+                                             load_progress, &copied, &err);
+        bus_wait_core1(base + M.now);                  // core 1 catches up: the cart starts in step with it
+        if (copied && save_cart == SD_CART)
+            save_cart = -2;                            // the last save was another SD cart's
+        if (!d) {
+            printf("cart %s: %s\n", pending_file, err);
+            want = -2;
+            return;
+        }
+        printf("cart %s: %s flash\n", pending_file, copied ? "copied to" : "already in");
+        sd_cart.name = storage_slot_name();
+        sd_cart.data = d;
+        sd_cart.size = size;
+    }
     lua_end();
     reset_quietly();
     // loading takes core 0 longer than core 1 can go on without it, so the machine idles meanwhile:
@@ -732,8 +794,8 @@ static COLD void start(int which) {                    // at a frame start
     const uint8_t *code = NULL;
     uint32_t code_len = 0;
     if (which >= 0) {
-        const uint8_t *d = console_carts[which].data;
-        uint32_t n = console_carts[which].size, pos = 0;
+        const uint8_t *d = cart_at(which)->data;
+        uint32_t n = cart_at(which)->size, pos = 0;
         while (pos + 8 <= n) {
             const uint8_t *tag = d + pos, *c = d + pos + 8;
             uint32_t len = le32(d + pos + 4);
@@ -806,8 +868,22 @@ static COLD void start(int which) {                    // at a frame start
 #define TEXTMAP 0x1E000                                // 64 x 32 cells of 2 bytes
 #define FONT 0x1F000
 
-static int sel, entries;                               // entry 0 is BASIC, then the carts
-static int entry_cart[32];
+// The launcher's list, in VRAM it leaves free: BASIC, the built-in carts, then the card's, by title
+#define LIST 0x00000
+#define LIST_MAX 64
+#define ROWS 22                                        // entries on screen at once
+
+typedef struct {
+    int16_t cart;                                      // -1 BASIC, SD_CART, else a built-in cart
+    char title[33];
+    char file[FF_LFN_BUF + 1];                         // an SD cart's file name in /carts
+} launch_entry;
+
+static int sel, entries;
+
+static launch_entry *entry(int i) {
+    return (launch_entry *)&console_vdp.vram[LIST + (uint32_t)i * sizeof(launch_entry)];
+}
 
 static COLD void put_text(int col, int row, uint8_t colour, const char *s) {
     uint8_t *p = &console_vdp.vram[TEXTMAP + (uint32_t)(row * 64 + col) * 2];
@@ -818,27 +894,73 @@ static COLD void put_text(int col, int row, uint8_t colour, const char *s) {
 }
 
 static COLD void draw_launcher(void) {
-    memset(&console_vdp.vram[TEXTMAP + 3 * 128], 0, 26 * 128);
-    for (int i = 0; i < entries; i++) {
-        char buf[40], title[33];
-        const char *name = entry_cart[i] < 0 ? "BASIC" : cart_title(entry_cart[i], title);
-        snprintf(buf, sizeof buf, "%c %s", i == sel ? '>' : ' ', name);
-        put_text(2, 4 + i, i == sel ? 7 : 15, buf);
+    memset(&console_vdp.vram[TEXTMAP + 3 * 128], 0, 23 * 128);   // the list's rows, not the message
+    int top = sel >= ROWS ? sel - ROWS + 1 : 0;
+    for (int i = top; i < entries && i < top + ROWS; i++) {
+        char buf[40];
+        snprintf(buf, sizeof buf, "%c %s", i == sel ? '>' : ' ', entry(i)->title);
+        put_text(2, 4 + i - top, i == sel ? 7 : 15, buf);
     }
 }
 
-#define MOUNT_FRAMES 30                                // machine time the card may take to mount
+static COLD void launcher_message(const char *msg) {        // the line under the list
+    memset(&console_vdp.vram[TEXTMAP + 26 * 128], 0, 128);
+    put_text(2, 26, 1, msg);
+}
+
+static COLD void load_progress(uint32_t done, uint32_t total) {
+    keep_ahead();
+    if (in_launcher) {
+        char buf[24];
+        snprintf(buf, sizeof buf, "LOADING %lu%%", (unsigned long)((uint64_t)done * 100 / total));
+        launcher_message(buf);
+    }
+}
+
+static COLD void add_entry(int cart_index, const char *title, const char *file) {
+    if (entries >= LIST_MAX)
+        return;
+    launch_entry *e = entry(entries++);
+    e->cart = (int16_t)cart_index;
+    snprintf(e->title, sizeof e->title, "%s", title);
+    snprintf(e->file, sizeof e->file, "%s", file);
+}
+
+static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const uint8_t head[48]) {
+    if (head_personality(head, size) < 0)
+        return;
+    char title[33];
+    memcpy(title, head + 16, 32);
+    title[32] = 0;
+    if (!title[0]) {                                   // the file's name without .cart
+        snprintf(title, sizeof title, "%s", name);
+        title[strlen(title) > 5 ? strlen(title) - 5 : 0] = 0;
+    }
+    int first = *(int *)ctx, i = entries;              // in order of title among the card's
+    add_entry(SD_CART, title, name);
+    launch_entry t;
+    for (; i > first && strcasecmp(entry(i - 1)->title, entry(i)->title) > 0; i--) {
+        memcpy(&t, entry(i), sizeof t);
+        memcpy(entry(i), entry(i - 1), sizeof t);
+        memcpy(entry(i - 1), &t, sizeof t);
+    }
+}
 
 static COLD void enter_launcher(void) {                     // at a frame start
     lua_end();
     reset_quietly();                                   // silence, the VDP's registers reset
     M.cpu.stopped = true;
-    // the card: core 0 may take a while over it, so the stopped machine skips ahead meanwhile and
-    // core 1 goes on drawing frames
-    M.frame_base += MOUNT_FRAMES * CYCLES_PER_FRAME;
-    M.now = M.frame_base;
-    bus_idle_until(base + M.now);
+    entries = 0;                                       // the list, with the card's carts
+    add_entry(-1, "BASIC", "");
+    for (int i = 0; console_carts[i].name; i++) {
+        char title[33];
+        if (cart_personality(i) >= 0)
+            add_entry(i, cart_title(i, title), "");
+    }
+    keep_ahead();                                      // the card may take a while (sd_idle)
     storage_mount();
+    int first = entries;
+    storage_list_carts(add_sd_cart, &first);
     in_launcher = true;
     vdp *v = &console_vdp;                             // core 1 has nothing pending: set it up directly
     memcpy(&v->vram[VDP_PALETTE_ADDR], console_palette, 512);
@@ -854,11 +976,8 @@ static COLD void enter_launcher(void) {                     // at a frame start
     put_text(1, 1, 1, "PICO RETRO CONSOLE");
     put_text(1, 27, 12, "UP DOWN, ENTER: START");
     put_text(1, 28, 12, "CTRL-X OR START+SELECT: BACK HERE");
-    entries = 0;
-    entry_cart[entries++] = -1;
-    for (int i = 0; console_carts[i].name && entries < 24; i++)
-        if (cart_personality(i) >= 0)
-            entry_cart[entries++] = i;
+    if (entries == 1)
+        launcher_message(storage_mounted() ? "NO CARTS IN /CARTS ON THE CARD" : "NO SD CARD");
     if (sel >= entries)
         sel = 0;
     draw_launcher();
@@ -948,7 +1067,12 @@ static COLD void hold(uint16_t bit) {
 static COLD void launcher_key(int k) {                      // 'U' 'D' for the arrows
     if (k == 'U' && sel > 0) sel--;
     else if (k == 'D' && sel + 1 < entries) sel++;
-    else if (k == '\r' || k == '\n' || k == 'z' || k == 'x' || k == ' ') { want = entry_cart[sel]; return; }
+    else if (k == '\r' || k == '\n' || k == 'z' || k == 'x' || k == ' ') {
+        want = entry(sel)->cart;
+        if (want == SD_CART)
+            snprintf(pending_file, FF_LFN_BUF + 1, "%s", entry(sel)->file);
+        return;
+    }
     else return;
     draw_launcher();
 }
@@ -1058,6 +1182,78 @@ static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/
         machine_key_event(&M, usage, released);
 }
 
+// Ctrl-U in the launcher: a cart from the computer into /carts on the card (tools/sdput). It sends
+// "NAME\nSIZE\n"; the console answers "OK" or "ERR reason", then takes the bytes in 4 KB blocks,
+// answering "." after writing each, and "DONE" (or "ERR reason") at the end.
+static COLD int get_timed(void) {                     // a byte, or -1 after 2 s without one
+    for (int i = 0; i < 2000; i++) {
+        int ch = getchar_timeout_us(1000);
+        if (ch >= 0)
+            return ch;
+        keep_ahead();
+    }
+    return -1;
+}
+
+static COLD bool get_line(char *buf, int max) {
+    for (int n = 0;;) {
+        int ch = get_timed();
+        if (ch < 0)
+            return false;
+        if (ch == '\n') {
+            buf[n] = 0;
+            return true;
+        }
+        if (ch != '\r' && n < max - 1)
+            buf[n++] = (char)ch;
+    }
+}
+
+static COLD bool fill_from_serial(uint8_t *buf, uint32_t n, void *ctx) {
+    uint32_t *done = ctx;
+    if (*done) {                                       // the block before this one is written
+        printf(".\n");
+        stdio_flush();
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        int ch = get_timed();
+        if (ch < 0)
+            return false;
+        buf[i] = (uint8_t)ch;
+    }
+    *done += n;
+    if (in_launcher) {
+        char msg[32];
+        snprintf(msg, sizeof msg, "RECEIVING %lu KB", (unsigned long)(*done / 1024));
+        launcher_message(msg);
+    }
+    keep_ahead();
+    return true;
+}
+
+static COLD void receive_file(void) {
+    char name[FF_LFN_BUF + 1], size_s[16];
+    keep_ahead();
+    if (!get_line(name, sizeof name) || !get_line(size_s, sizeof size_s)) {
+        printf("ERR no name and size\n");
+        return;
+    }
+    uint32_t size = (uint32_t)strtoul(size_s, NULL, 10), done = 0;
+    if (!size) {
+        printf("ERR empty file\n");
+        return;
+    }
+    printf("OK\n");
+    stdio_flush();
+    const char *err = storage_put_cart(name, size, &console_vdp.vram[STAGING], fill_from_serial, &done);
+    if (err)
+        printf("ERR %s\n", err);
+    else
+        printf("DONE\n");
+    stdio_flush();
+    want = -2;                                         // the launcher again, with the new list
+}
+
 static COLD void poll_keys(void) {
     int ch;
     while ((ch = getchar_timeout_us(0)) >= 0) {
@@ -1068,6 +1264,10 @@ static COLD void poll_keys(void) {
         } else if (esc_state == 2) {
             esc_state = 0;
             arrow((char)ch);
+            continue;
+        }
+        if (ch == 0x15 && in_launcher) {                // Ctrl-U: a cart arrives
+            receive_file();
             continue;
         }
         if (ch == 27) {
@@ -1206,7 +1406,7 @@ static COLD void status(void) {
         printf("console: %s; %lu frames/s, %lu late lines, %lu lines without audio, %lu underruns; "
                "core 0: CPU %lu%%, waiting %lu%%, HDMI builder %lu a line; core 1: mixer %lu a sample, "
                "%lu waits for core 0; longest apply %lu, compose %lu, mix %lu\n",
-               in_launcher ? "launcher" : cart < 0 ? "BASIC" : console_carts[cart].name,
+               in_launcher ? "launcher" : cart < 0 ? "BASIC" : cart_at(cart)->name,
                (unsigned long)(f - last_frame), (unsigned long)dvi_late_lines(),
                (unsigned long)hdmi_missed_lines(), (unsigned long)audio_underruns(),
                (unsigned long)(cpu_host / 2520000), (unsigned long)((idle - last_idle) / 2520000),
@@ -1245,6 +1445,7 @@ COLD void console_init(void) {
     h.return_to_launcher = return_to_launcher;
     h.rom_select = rom_select;
     h.start_program = start_program;
+    sd_idle = keep_ahead;
     machine_init(&M, &h);
     machine_read = M.cpu.read;                         // the I/O page goes through ours first
     machine_write = M.cpu.write;
@@ -1294,6 +1495,18 @@ void console_run(void) {
         if ((int32_t)(dvi_frame_count() - next_status) >= 0) {   // once a second
             next_status = dvi_frame_count() + 60;
             status();
+            // a cart from the card ends when the card comes out, as a cartridge would: its copy in
+            // flash is only a cache
+            if (cart == SD_CART && !in_launcher && want == -3 && !storage_present()) {
+                printf("cart %s: the card was taken out\n", sd_cart.name);
+                want = -2;
+            }
+            // the launcher follows the card: put in, or taken out, the list is read again
+            if (in_launcher && want == -3) {
+                keep_ahead();
+                if (storage_mounted() ? !storage_present() : storage_mount())
+                    want = -2;
+            }
         }
     }
 }

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""sdput: copies carts onto the console's microSD card, through the console's USB serial port.
+
+  tools/sdput FILE.cart...
+
+A running program is left for the launcher first. Each file goes to /carts under its own name,
+replacing any cart of that name once it has arrived whole. Close any terminal (screen) on the port
+first.
+The protocol (firmware/src/console.c, receive_file): Ctrl-U, "NAME\\nSIZE\\n", then the bytes in
+4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between."""
+import os, subprocess, sys, termios, time
+
+BLOCK = 4096
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def open_port():
+    port = subprocess.run([os.path.join(HERE, 'pico-port'), 'Retro Console'],
+                          capture_output=True, text=True).stdout.strip()
+    if not port:
+        sys.exit('sdput: the console is not connected')
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+    attr = termios.tcgetattr(fd)
+    attr[0] = attr[1] = attr[3] = 0
+    attr[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    attr[6][termios.VMIN] = 0
+    attr[6][termios.VTIME] = 1                         # reads return after 0.1 s without data
+    termios.tcsetattr(fd, termios.TCSANOW, attr)
+    return fd
+
+
+class Lines:
+    def __init__(self, fd):
+        self.fd, self.buf = fd, b''
+
+    def expect(self, *words, timeout=10.0):
+        """The first line starting with one of words (status output and the like are skipped)."""
+        end = time.time() + timeout
+        while time.time() < end:
+            while b'\n' in self.buf:
+                line, self.buf = self.buf.split(b'\n', 1)
+                text = line.decode(errors='replace').strip()
+                if text.startswith(words):
+                    return text
+            self.buf += os.read(self.fd, 4096)
+        sys.exit(f'sdput: no answer from the console (is it showing the launcher?)')
+
+
+def put(fd, lines, path):
+    name = os.path.basename(path)
+    data = open(path, 'rb').read()
+    os.write(fd, b'\x15' + f'{name}\n{len(data)}\n'.encode())
+    answer = lines.expect('OK', 'ERR')
+    if answer != 'OK':
+        sys.exit(f'sdput: {name}: {answer[4:]}')
+    t0 = time.time()
+    for pos in range(0, len(data), BLOCK):
+        os.write(fd, data[pos:pos + BLOCK])
+        if pos + BLOCK < len(data):
+            answer = lines.expect('.', 'ERR', timeout=30)
+            if answer != '.':
+                sys.exit(f'sdput: {name}: {answer[4:]}')
+        print(f'\r{name}: {min(pos + BLOCK, len(data)) // 1024} of {len(data) // 1024} KB', end='', flush=True)
+    answer = lines.expect('DONE', 'ERR', timeout=30)
+    if answer != 'DONE':
+        sys.exit(f'\nsdput: {name}: {answer[4:]}')
+    print(f'\r{name}: {len(data) // 1024} KB in {time.time() - t0:.1f} s')
+    time.sleep(1.0)                                    # the launcher comes back with the new list
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    fd = open_port()
+    lines = Lines(fd)
+    os.write(fd, b'\x18')                              # Ctrl-X: to the launcher
+    time.sleep(2.0)
+    termios.tcflush(fd, termios.TCIFLUSH)
+    for path in sys.argv[1:]:
+        put(fd, lines, path)
+
+
+if __name__ == '__main__':
+    main()
