@@ -10,32 +10,20 @@
 #include "machine.h"
 #include "apu_tables.h"
 
-/* Envelope times in milliseconds for nibble values 0-15 (decay and release
- * use three times these values). */
-static const uint16_t attack_ms[16] = {
-    2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000
+/* The envelopes are the SID's envelope generator, as reSID describes it (Dag Lem): an 8-bit
+ * counter stepped once every "rate period" of a 1 MHz clock, the period picked by the nibble.
+ * Attack counts up in a straight line, 2 ms to 8 s from 0 to 255. Decay and release count down
+ * with the same periods, but skip steps as the level falls (every 2nd below 94, 4th below 55, 8th
+ * below 27, 16th below 15, 30th below 7), a rough exponential: a note drops away quickly, then
+ * lingers in a long quiet tail. Their nominal times, to the bottom, come out at about three times
+ * the attack's (6 ms to 24 s). The rate counter is the SID's 15-bit one, which steps the envelope
+ * when it reaches the period exactly: lower the period below where the counter already is and it
+ * runs on round to 32,768 first, up to 33 ms with the envelope standing still. That is the SID's
+ * "ADSR bug", which C64 music leans on (a drum's tail, held, then cut). */
+static const uint16_t rate_period[16] = {
+    9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251
 };
-
-#define ENV_MAX 0xFFFFFFu
-
-/* envelope increment per sample: [0] attack, [1] decay and release */
-static uint32_t env_steps[2][16];
-
-static uint32_t env_step(uint32_t ms)
-{
-    uint32_t samples = ms * APU_RATE / 1000;
-    if (!samples) samples = 1;
-    return ENV_MAX / samples;
-}
-
-static void tables_init(void)
-{
-    if (env_steps[0][0]) return;
-    for (int n = 0; n < 16; n++) {
-        env_steps[0][n] = env_step(attack_ms[n]);
-        env_steps[1][n] = env_step((uint32_t)attack_ms[n] * 3);
-    }
-}
+#define ENV_CYCLES ((uint32_t)(1000000.0 * 65536 / APU_RATE))   /* 1 MHz cycles a sample, 16.16 */
 
 /* The filter: a state-variable filter in its zero-delay-feedback form (Zavalishin, Simper), which
  * stays stable and keeps its tuning right up to the top cutoff. Coefficients change only when the
@@ -79,35 +67,58 @@ void apu_synth_reset(apu *a)
         a->v[i].noise = 0x7FFFF8u;
         a->v[i].pw = 8;             /* WAVE 0's width, 1/32 */
     }
-    tables_init();
     filt_update(a);
 }
 
 static void env_tick(apu_voice *v)
 {
-    uint32_t sustain = (uint32_t)(v->sus_rel >> 4) * 0x111111u;
-    switch (v->env_stage) {
-    case 1: {
-        uint32_t s = env_steps[0][v->atk_dec >> 4];
-        if (v->env + s >= ENV_MAX) { v->env = ENV_MAX; v->env_stage = 2; }
-        else v->env += s;
-        break;
+    /* the counter runs all the time, as the SID's does; holding at the sustain level, or released
+     * all the way, its steps change nothing */
+    uint8_t nib = v->env_stage == 1 ? v->atk_dec >> 4 : (v->env_stage == 2 || v->env_stage == 3) ? v->atk_dec & 15
+                                                                                               : v->sus_rel & 15;
+    uint32_t period = (uint32_t)rate_period[nib] << 16;
+    uint32_t before = v->env_acc;
+    v->env_acc += ENV_CYCLES;
+    for (;;) {                                      /* at most 5 steps a sample (attack 0) */
+        if (before >= period || v->env_acc < period) {   /* not reaching the period from below */
+            if (v->env_acc < (32768u << 16)) return;
+            v->env_acc -= 32768u << 16;             /* round past the top */
+            before = 0;
+            continue;
+        }
+        v->env_acc -= period;
+        before = 0;
+        if (v->env_stage == 0 || v->env_stage == 3) continue;
+        if (v->env_stage == 1) {
+            if (++v->env >= 255) { v->env = 255; v->env_stage = 2; v->env_exp = 0; return; }
+            continue;
+        }
+        uint32_t e = v->env;
+        uint8_t skip = e > 93 ? 1 : e > 54 ? 2 : e > 26 ? 4 : e > 14 ? 8 : e > 6 ? 16 : 30;
+        if (++v->env_exp < skip) continue;
+        v->env_exp = 0;
+        if (v->env_stage == 2 && e <= (uint32_t)(v->sus_rel >> 4) * 17) { v->env_stage = 3; return; }
+        if (e == 0) { v->env_stage = 0; return; }   /* released all the way */
+        v->env = e - 1;
     }
-    case 2: {
-        uint32_t s = env_steps[1][v->atk_dec & 15];
-        if (v->env <= sustain + s) { v->env = sustain; v->env_stage = 3; }
-        else v->env -= s;
-        break;
+}
+
+/* Band-limited steps (PolyBLEP, Valimaki and others): a pulse or sawtooth made of bare jumps at
+ * 22,050 Hz folds every harmonic above 11 kHz back down as inharmonic fizz. Near a jump (within a
+ * sample's travel, dt, of it) this returns the correction that rounds the step off over two
+ * samples, for a jump from -32768 to +32768: t and dt in 65536ths of a cycle. Away from the jumps,
+ * which is nearly always, it costs two comparisons; at them, one division. */
+static __attribute__((noinline)) int32_t blep(uint32_t t, uint32_t dt)
+{
+    if (t < dt) {                                   /* just after the jump */
+        uint32_t x = (t << 16) / dt;                /* 0..65535 */
+        return (int32_t)(2 * x - (x * x >> 16)) / 2 - 32768;
     }
-    case 3: v->env = sustain; break;
-    case 4: {
-        uint32_t s = env_steps[1][v->sus_rel & 15];
-        if (v->env <= s) { v->env = 0; v->env_stage = 0; }
-        else v->env -= s;
-        break;
+    if (65536 - t < dt) {                           /* just before it */
+        uint32_t x = ((65536 - t) << 16) / dt;
+        return 32768 - (int32_t)(2 * x - (x * x >> 16)) / 2;
     }
-    default: break;
-    }
+    return 0;
 }
 
 static int32_t osc_sample(apu *a, int i)
@@ -126,8 +137,10 @@ static int32_t osc_sample(apu *a, int i)
 
     int32_t s;
     switch (v->wave & 3) {
-    case 0: {
-        s = t < (uint32_t)v->pw << 8 ? 32767 : -32768;
+    case 0: {                                       /* up at 0, down at the width */
+        uint32_t w = (uint32_t)v->pw << 8;
+        s = t < w ? 32767 : -32768;
+        if (v->freq && w) s += blep(t, v->freq) - blep((t - w) & 0xFFFF, v->freq);
         break;
     }
     case 1: {
@@ -136,12 +149,14 @@ static int32_t osc_sample(apu *a, int i)
         s = tri;
         break;
     }
-    case 2: s = (int32_t)t - 32768; break;
+    case 2: s = (int32_t)t - 32768 - (v->freq ? blep(t, v->freq) : 0); break;
     default: s = (int32_t)((v->noise >> 7) & 0xFFFF) - 32768; break;
     }
+    if (s > 32767) s = 32767;                       /* (a narrow pulse's two corrections can meet) */
+    if (s < -32768) s = -32768;
     env_tick(v);
-    /* |s| <= 32768 and env >> 8 <= 0xFFFF, so the product fits in 32 bits */
-    return s * (int32_t)(v->env >> 8) / 0xFFFF * v->volume / 63;
+    /* |s| <= 32768 and env <= 255, so the product fits in 32 bits */
+    return s * (int32_t)v->env / 255 * v->volume / 63;
 }
 
 /* One PCM voice's sample; sets *half when its FIFO drops below half full */
@@ -193,6 +208,11 @@ int16_t apu_synth_sample(apu *a, bool *half)
     if (route & 0x20) filt += p5; else mix += p5;
     if (route & 0x3F) mix += filt_sample(a, filt);
     mix = mix / 3 * a->master_vol / 63;
+    /* the C64's output capacitor, as a first-order high-pass at about 14 Hz: a pulse wave's DC,
+     * which shifts as notes start and stop, would otherwise thump */
+    a->dc_y += (mix - a->dc_x) * 256 - (a->dc_y >> 8);
+    a->dc_x = mix;
+    mix = a->dc_y >> 8;
     if (mix > 32767) mix = 32767;
     if (mix < -32768) mix = -32768;
     return (int16_t)mix;

@@ -24,18 +24,43 @@ static COLD bool is_cart_name(const char *n) {     // a cart, or a C64 tune the 
     return n[0] != '.' && ((len > 5 && !strcasecmp(n + len - 5, ".cart")) || (len > 4 && !strcasecmp(n + len - 4, ".sid")));
 }
 
-static COLD int count_carts(void) {
+static COLD bool is_folder_name(const FILINFO *fi) { // a folder of carts, not the Mac's own
+    return (fi->fattrib & AM_DIR) && !(fi->fattrib & (AM_HID | AM_SYS)) && fi->fname[0] != '.' &&
+           strlen(fi->fname) <= FOLDER_MAX;
+}
+
+// The carts in /carts and its folders (a folder's own: in_folder), -1 without /carts
+static COLD int count_carts(const char *in_folder) {
     DIR d;
     FILINFO fi;
+    char path[8 + FOLDER_MAX + 1];
     int n = 0;
-    if (f_opendir(&d, "/carts") != FR_OK)
+    snprintf(path, sizeof path, in_folder ? "/carts/%s" : "/carts", in_folder);
+    if (f_opendir(&d, path) != FR_OK)
         return -1;
     while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
         if (!(fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) && is_cart_name(fi.fname))
             n++;
+        else if (!in_folder && is_folder_name(&fi)) {
+            char name[FOLDER_MAX + 1];
+            snprintf(name, sizeof name, "%.*s", FOLDER_MAX, fi.fname);   // (no longer: is_folder_name)
+            int k = count_carts(name);
+            n += k > 0 ? k : 0;
+        }
     }
     f_closedir(&d);
     return n;
+}
+
+// "/carts/NAME", if NAME is a cart's path inside /carts (perhaps in a folder, one level deep)
+static COLD bool cart_path(char *path, size_t size, const char *name) {
+    const char *slash = strchr(name, '/');
+    if (!is_cart_name(slash ? slash + 1 : name) || strchr(name, '\\') || strstr(name, "..") ||
+        (slash && (slash == name || slash - name > FOLDER_MAX || strchr(slash + 1, '/'))) ||
+        strlen(name) > CART_PATH_MAX)
+        return false;
+    snprintf(path, size, "/carts/%s", name);
+    return true;
 }
 
 static COLD void set_status(int carts) {
@@ -68,7 +93,7 @@ COLD bool storage_mount(void) {
     static const char *const folders[] = { "/carts", "/saves", "/basic" };   // SPEC.md, Storage
     for (int i = 0; i < 3; i++)
         f_mkdir(folders[i]);                           // FR_EXIST when it is already there
-    set_status(count_carts());
+    set_status(count_carts(NULL));
     return true;
 }
 
@@ -89,40 +114,45 @@ const char *storage_status(void) {
     return status;
 }
 
-COLD int storage_list_carts(storage_cart_fn fn, void *ctx) {
-    if (!storage_mounted())
+COLD int storage_list_carts(const char *folder, storage_cart_fn fn, void *ctx) {
+    if (!storage_mounted() || strchr(folder, '/') || strlen(folder) > FOLDER_MAX)
         return -1;
     DIR d;
     FILINFO fi;
-    if (f_opendir(&d, "/carts") != FR_OK)
+    char path[8 + CART_PATH_MAX + 2];
+    snprintf(path, sizeof path, folder[0] ? "/carts/%s" : "/carts", folder);
+    if (f_opendir(&d, path) != FR_OK)
         return -1;
     int n = 0;
-    char path[8 + FF_LFN_BUF + 1];
     while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
-        if ((fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !is_cart_name(fi.fname))
-            continue;                                  // the Mac's ._ files are hidden
         uint8_t head[128];
         memset(head, 0, sizeof head);
-        snprintf(path, sizeof path, "/carts/%s", fi.fname);
+        if (!folder[0] && is_folder_name(&fi)) {
+            fn(ctx, fi.fname, 0, head, true);
+            continue;
+        }
+        if ((fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !is_cart_name(fi.fname))
+            continue;                                  // the Mac's ._ files are hidden
+        snprintf(path, sizeof path, folder[0] ? "/carts/%s/%s" : "/carts/%s%s", folder, fi.fname);
         FIL f;
         UINT got;
         if (f_open(&f, path, FA_READ) == FR_OK) {
             f_read(&f, head, sizeof head, &got);
             f_close(&f);
         }
-        fn(ctx, fi.fname, (uint32_t)fi.fsize, head);
+        fn(ctx, fi.fname, (uint32_t)fi.fsize, head, false);
         n++;
     }
     f_closedir(&d);
-    set_status(n);
+    set_status(count_carts(NULL));
     return n;
 }
 
 COLD bool storage_has_cart(const char *name) {
-    char path[8 + FF_LFN_BUF + 1];
+    char path[8 + CART_PATH_MAX + 1];
     FILINFO fi;
-    snprintf(path, sizeof path, "/carts/%s", name);
-    return storage_mounted() && f_stat(path, &fi) == FR_OK && !(fi.fattrib & AM_DIR);
+    return cart_path(path, sizeof path, name) && storage_mounted() && f_stat(path, &fi) == FR_OK &&
+           !(fi.fattrib & AM_DIR);
 }
 
 // ---- the cart slot in flash
@@ -137,7 +167,7 @@ COLD bool storage_has_cart(const char *name) {
 typedef struct {
     uint32_t magic, size;
     uint16_t fdate, ftime;
-    char name[FF_LFN_BUF + 1];
+    char name[CART_PATH_MAX + 1];                      // its path inside /carts
 } slot_header;
 
 static const slot_header *slot_head(void) {
@@ -184,10 +214,9 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
                                       void (*progress)(uint32_t done, uint32_t total), bool *copied,
                                       const char **err) {
     *copied = false;
-    char path[8 + FF_LFN_BUF + 1];
+    char path[8 + CART_PATH_MAX + 1];
     FILINFO fi;
-    snprintf(path, sizeof path, "/carts/%s", name);
-    if (!storage_mount() || f_stat(path, &fi) != FR_OK) {
+    if (!cart_path(path, sizeof path, name) || !storage_mount() || f_stat(path, &fi) != FR_OK) {
         *err = "not on the card";
         return NULL;
     }
@@ -203,7 +232,7 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
     const uint8_t *data = (const uint8_t *)(XIP_BASE + SLOT_OFS + FLASH_SECTOR_SIZE);
     *size = (uint32_t)fi.fsize;
     if (h->magic == SLOT_MAGIC && h->size == fi.fsize && h->fdate == fi.fdate && h->ftime == fi.ftime &&
-        !strcmp(h->name, fi.fname))
+        !strcmp(h->name, name))
         return data;
 
     FIL f;
@@ -246,7 +275,7 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
     nh->size = *size;
     nh->fdate = fi.fdate;
     nh->ftime = fi.ftime;
-    snprintf(nh->name, sizeof nh->name, "%s", fi.fname);
+    snprintf(nh->name, sizeof nh->name, "%s", name);
     flash_sector(SLOT_OFS, buf, keep[0], keep[1]);
     if (stale)
         printf("cart slot: %lu sectors read stale until the cache was invalidated\n", (unsigned long)stale);
@@ -255,14 +284,18 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
 
 COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                                   bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
-    if (!is_cart_name(name) || strchr(name, '/') || strchr(name, '\\') || strlen(name) > FF_LFN_BUF - 4)
-        return "not a cart's name (NAME.cart)";
+    char path[8 + CART_PATH_MAX + 1], tmp[8 + CART_PATH_MAX + 1];
+    if (!cart_path(path, sizeof path, name))
+        return "not a cart's name (NAME.cart, NAME.sid or FOLDER/NAME.cart)";
     if (!storage_mount())
         return "no card";
     f_mkdir("/carts");
-    char path[8 + FF_LFN_BUF + 1], tmp[8 + FF_LFN_BUF + 1];
-    snprintf(path, sizeof path, "/carts/%s", name);
-    snprintf(tmp, sizeof tmp, "/carts/%.*s.tmp", (int)strlen(name) - 5, name);
+    const char *slash = strchr(name, '/');
+    if (slash) {                                       // its folder, if new
+        snprintf(tmp, sizeof tmp, "/carts/%.*s", (int)(slash - name), name);
+        f_mkdir(tmp);
+    }
+    snprintf(tmp, sizeof tmp, "%.*s.tmp", (int)(strrchr(path, '.') - path), path);
     FIL f;
     if (f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
         return "can't create the file";
@@ -295,6 +328,9 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
 }
 
 static COLD void save_path(char *path, size_t size, const char *cart, const char *ext) {
+    const char *slash = strrchr(cart, '/');            // /saves has no folders
+    if (slash)
+        cart = slash + 1;
     size_t n = strlen(cart);
     if (n > 5 && !strcasecmp(cart + n - 5, ".cart"))
         n -= 5;

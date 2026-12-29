@@ -22,9 +22,12 @@
 #define PANEL_Y     (BAR_H + 8)
 
 /* ---- scanning ------------------------------------------------------------ */
-static int compare(const void *a, const void *b)
+static int compare(const void *a, const void *b)      /* "..", folders, then by title */
 {
     const launcher_entry *x = a, *y = b;
+    bool xu = !strcmp(x->file, ".."), yu = !strcmp(y->file, "..");
+    if (xu != yu) return xu ? -1 : 1;
+    if (x->folder != y->folder) return x->folder ? -1 : 1;
     for (int i = 0;; i++) {
         int cx = tolower((unsigned char)x->title[i]), cy = tolower((unsigned char)y->title[i]);
         if (cx != cy || !cx) return cx - cy;
@@ -75,37 +78,60 @@ static void read_cart_info(launcher_entry *e, const char *path)
     fclose(f);
 }
 
+static launcher_entry *add(launcher *l, int *cap, const char *file)
+{
+    if (l->count == *cap) {
+        *cap = *cap ? *cap * 2 : 32;
+        launcher_entry *n = realloc(l->items, (size_t)*cap * sizeof *n);
+        if (!n) return NULL;
+        l->items = n;
+    }
+    launcher_entry *e = &l->items[l->count++];
+    memset(e, 0, sizeof *e);
+    snprintf(e->file, sizeof e->file, "%s", file);
+    return e;
+}
+
 int launcher_open(launcher *l, const char *dir)
 {
     launcher_close(l);
-    snprintf(l->dir, sizeof l->dir, "%s", dir);
-    size_t len = strlen(l->dir);
-    while (len > 1 && l->dir[len - 1] == '/') l->dir[--len] = 0;
-
-    DIR *d = opendir(l->dir);
+    char want[sizeof l->dir];
+    snprintf(want, sizeof want, "%s", dir);
+    size_t len = strlen(want);
+    while (len > 1 && want[len - 1] == '/') want[--len] = 0;
+    DIR *d = opendir(want);
     if (!d) return -1;
+    snprintf(l->dir, sizeof l->dir, "%s", want);
+    size_t rl = strlen(l->root);                /* one of the first folder's folders, or a new one */
+    bool inner = rl && !strncmp(l->dir, l->root, rl) && l->dir[rl] == '/' && !strchr(l->dir + rl + 1, '/');
+    if (!inner) snprintf(l->root, sizeof l->root, "%s", l->dir);
     int cap = 0;
+    launcher_entry *e;
+    if (inner && (e = add(l, &cap, "..")) != NULL) {
+        e->folder = true;
+        snprintf(e->title, sizeof e->title, "..");
+    }
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.' || strlen(de->d_name) >= sizeof l->items[0].file) continue;
+        char path[1400];
+        snprintf(path, sizeof path, "%s/%s", l->dir, de->d_name);
+        struct stat st;
+        if (stat(path, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (inner || strlen(de->d_name) > 31) continue;     /* one level, as on the card */
+            if ((e = add(l, &cap, de->d_name)) == NULL) break;
+            e->folder = true;
+            snprintf(e->title, sizeof e->title, "%.31s/", de->d_name);
+            continue;
+        }
         const char *dot = strrchr(de->d_name, '.');
-        if (de->d_name[0] == '.' || !dot) continue;
+        if (!dot) continue;
         bool cart = !strcmp(dot, ".cart") || !strcmp(dot, ".sid"), prg = !strcmp(dot, ".prg");
         if (!cart && !prg) continue;
-        if (strlen(de->d_name) >= sizeof l->items[0].file) continue;
-        if (l->count == cap) {
-            cap = cap ? cap * 2 : 32;
-            launcher_entry *n = realloc(l->items, (size_t)cap * sizeof *n);
-            if (!n) break;
-            l->items = n;
-        }
-        launcher_entry *e = &l->items[l->count++];
-        memset(e, 0, sizeof *e);
-        strcpy(e->file, de->d_name);
+        if ((e = add(l, &cap, de->d_name)) == NULL) break;
         e->prg = prg;
-        char path[1400];
-        snprintf(path, sizeof path, "%s/%s", l->dir, e->file);
-        struct stat st;
-        e->size = stat(path, &st) == 0 ? (long)st.st_size : 0;
+        e->size = (long)st.st_size;
         read_cart_info(e, path);
     }
     closedir(d);
@@ -128,10 +154,26 @@ void launcher_path(const launcher *l, int i, char *out, size_t n)
     snprintf(out, n, "%s/%s", l->dir, l->items[i].file);
 }
 
+/* Back out of a folder, to the entry for it */
+static void go_back(launcher *l)
+{
+    char from[256];
+    const char *slash = strrchr(l->dir, '/');
+    snprintf(from, sizeof from, "%s", slash ? slash + 1 : l->dir);
+    char up[sizeof l->root];
+    snprintf(up, sizeof up, "%s", l->root);
+    if (launcher_open(l, up) < 0) return;
+    for (int i = 0; i < l->count; i++)
+        if (l->items[i].folder && !strcmp(l->items[i].file, from)) l->sel = i;
+    if (l->sel >= LIST_ROWS) l->top = l->sel - LIST_ROWS + 1;
+}
+
 /* ---- input ----------------------------------------------------------------- */
 int launcher_update(launcher *l, uint16_t pad)
 {
     uint16_t pressed = ui_pad_pressed(&l->pad, pad);
+    bool inner = strcmp(l->dir, l->root) != 0;
+    if (inner && (pressed & PAD_B)) { go_back(l); return -1; }
     if (!l->count) return -1;
 
     int move = 0;
@@ -147,7 +189,14 @@ int launcher_update(launcher *l, uint16_t pad)
     if (l->sel < l->top) l->top = l->sel;
     if (l->sel >= l->top + LIST_ROWS) l->top = l->sel - LIST_ROWS + 1;
 
-    if (pressed & (PAD_A | PAD_START)) return l->sel;
+    if (pressed & (PAD_A | PAD_START)) {
+        const launcher_entry *e = &l->items[l->sel];
+        if (!e->folder) return l->sel;
+        if (!strcmp(e->file, "..")) { go_back(l); return -1; }
+        char path[1400];
+        launcher_path(l, l->sel, path, sizeof path);
+        launcher_open(l, path);
+    }
     return -1;
 }
 
@@ -178,6 +227,10 @@ static void draw_panel(const launcher_entry *e, ui_fb fb)
         ui_text_at(fb, x, y + line * LINE_DY, buf, UI_TEXT);
         t += take;
     }
+    if (e->folder) {
+        ui_text_at(fb, x, y + 3 * LINE_DY + 5, strcmp(e->file, "..") ? "FOLDER" : "BACK", UI_DIM);
+        return;
+    }
     char info[40];
     if (e->size >= 10 * 1024) snprintf(info, sizeof info, "%s %ldK", e->prg ? "PROGRAM" : "CART", e->size / 1024);
     else snprintf(info, sizeof info, "%s %ldB", e->prg ? "PROGRAM" : "CART", e->size);
@@ -191,7 +244,9 @@ void launcher_draw(const launcher *l, ui_fb fb)
     ui_fill(fb, 0, 0, SCREEN_W, BAR_H, UI_BAR);
     ui_text_at(fb, 8, 4, "PICO RETRO CONSOLE", UI_TEXT);
     char line[64];
-    snprintf(line, sizeof line, "%d CART%s", l->count, l->count == 1 ? "" : "S");
+    int carts = 0;
+    for (int i = 0; i < l->count; i++) carts += !l->items[i].folder;
+    snprintf(line, sizeof line, "%d CART%s", carts, carts == 1 ? "" : "S");
     ui_text_at(fb, SCREEN_W - 8 - 8 * (int)strlen(line), 4, line, UI_DIM);
 
     /* folder, trimmed from the left to fit */
@@ -200,7 +255,7 @@ void launcher_draw(const launcher *l, ui_fb fb)
     if (dl > 38) dir += dl - 38;
     ui_text_at(fb, 8, 4 + LINE_DY, dir, UI_DIM);
 
-    if (!l->count) ui_text_at(fb, 8, LIST_Y + LIST_DY, "NO .CART OR .PRG FILES HERE.", UI_TEXT);
+    if (!l->count) ui_text_at(fb, 8, LIST_Y + LIST_DY, "NO CARTS HERE.", UI_TEXT);
     for (int r = 0; r < LIST_ROWS && l->top + r < l->count; r++) {
         int i = l->top + r;
         bool sel = i == l->sel;
@@ -214,6 +269,7 @@ void launcher_draw(const launcher *l, ui_fb fb)
     if (l->count) draw_panel(&l->items[l->sel], fb);
 
     ui_fill(fb, 0, SCREEN_H - BAR_H, SCREEN_W, BAR_H, UI_BAR);
-    ui_text_at(fb, 8, SCREEN_H - BAR_H + 4, "UP/DOWN CHOOSE   A OR START RUN", UI_TEXT);
+    ui_text_at(fb, 8, SCREEN_H - BAR_H + 4, strcmp(l->dir, l->root) ? "UP/DOWN CHOOSE  A RUN  B BACK" :
+               "UP/DOWN CHOOSE   A OR START RUN", UI_TEXT);
     ui_text_at(fb, 8, SCREEN_H - BAR_H + 4 + LINE_DY, "KEYS: ARROWS, X OR RETURN. F1 RETURNS", UI_DIM);
 }

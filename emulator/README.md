@@ -21,7 +21,9 @@ make test                  # CPU test suites, MXU checks, smoke tests
 `fcemu` loads `.cart` files, `.prg` programs (2-byte load address, BASIC `SYS`
 stub honoured) and raw ROM images (loaded from ROM bank 3). With no file it
 starts BASIC (`MON` opens the monitor). Given a folder it opens the launcher,
-which lists the carts and programs there with their cover images. You can
+which lists the carts, tunes and programs there with their cover images, and
+the folders in it (one level down, as on the console's card: A opens one, B
+goes back). You can
 also drop a file or a folder on the window. `--basic-dir DIR` sets the folder
 BASIC's `LOAD`, `SAVE` and `DIR` use (default: `basic/` next to the program,
 or in the current folder).

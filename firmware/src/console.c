@@ -648,9 +648,10 @@ static COLD int start_program(void *ctx, const char *name) {
         }
     }
     size_t n = strlen(name);                           // then /carts on the card, .cart optional
-    if (n == 0 || n > 32 || strchr(name, '/'))
+    if (n == 0 || n > CART_PATH_MAX - 5)               // (FOLDER/NAME for one in a folder)
         return -1;
-    snprintf(pending_file, 40, n > 5 && !strcasecmp(name + n - 5, ".cart") ? "%s" : "%s.cart", name);
+    bool ext = (n > 5 && !strcasecmp(name + n - 5, ".cart")) || (n > 4 && !strcasecmp(name + n - 4, ".sid"));
+    snprintf(pending_file, CART_PATH_MAX + 1, ext ? "%s" : "%s.cart", name);
     if (!storage_has_cart(pending_file))
         return -1;
     want = SD_CART;
@@ -924,13 +925,18 @@ static COLD void start(int which) {                    // at a frame start
 #define LIST_MAX 64
 #define ROWS 22                                        // entries on screen at once
 
+#define FOLDER_ENTRY (-4)                              // `cart` for a folder of /carts
+#define BACK_ENTRY (-5)                                // and for the way back out of one
+
 typedef struct {
     int16_t cart;                                      // -1 BASIC, SD_CART, else a built-in cart
     char title[33];
-    char file[FF_LFN_BUF + 1];                         // an SD cart's file name in /carts
+    char file[CART_PATH_MAX + 1];                      // an SD cart's path in /carts, or a folder's
 } launch_entry;
 
 static int sel, entries;
+static char folder[FOLDER_MAX + 1];                    // the folder of /carts shown, "" for the top
+static int16_t outer_sel;                              // the selection outside it
 
 static COLD launch_entry *entry(int i) {
     return (launch_entry *)&console_vdp.vram[LIST + (uint32_t)i * sizeof(launch_entry)];
@@ -977,13 +983,26 @@ static COLD void add_entry(int cart_index, const char *title, const char *file) 
     snprintf(e->file, sizeof e->file, "%s", file);
 }
 
-static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const uint8_t head[128]) {
-    if (head_personality(head, size) < 0)
-        return;
-    char title[33];
-    if (!sidcart_title(head, size < 128 ? size : 128, title)) {
-        memcpy(title, head + 16, 32);
-        title[32] = 0;
+static COLD bool entry_before(const launch_entry *a, const launch_entry *b) {   // folders first
+    if ((a->cart == FOLDER_ENTRY) != (b->cart == FOLDER_ENTRY))
+        return a->cart == FOLDER_ENTRY;
+    return strcasecmp(a->title, b->title) < 0;
+}
+
+static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const uint8_t head[128],
+                             bool is_folder) {
+    char title[33], file[CART_PATH_MAX + 1];
+    if (is_folder) {                                   // a folder: its name, and a slash
+        snprintf(title, sizeof title, "%s/", name);
+        snprintf(file, sizeof file, "%s", name);
+    } else {
+        if (head_personality(head, size) < 0)
+            return;
+        snprintf(file, sizeof file, folder[0] ? "%s/%s" : "%s%s", folder, name);
+        if (!sidcart_title(head, size < 128 ? size : 128, title)) {
+            memcpy(title, head + 16, 32);
+            title[32] = 0;
+        }
     }
     if (!title[0]) {                                   // the file's name without .cart or .sid
         snprintf(title, sizeof title, "%s", name);
@@ -992,9 +1011,9 @@ static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const u
             *dot = 0;
     }
     int first = *(int *)ctx, i = entries;              // in order of title among the card's
-    add_entry(SD_CART, title, name);
+    add_entry(is_folder ? FOLDER_ENTRY : SD_CART, title, file);
     launch_entry t;
-    for (; i > first && strcasecmp(entry(i - 1)->title, entry(i)->title) > 0; i--) {
+    for (; i > first && entry_before(entry(i), entry(i - 1)); i--) {
         memcpy(&t, entry(i), sizeof t);
         memcpy(entry(i), entry(i - 1), sizeof t);
         memcpy(entry(i - 1), &t, sizeof t);
@@ -1006,17 +1025,26 @@ static COLD void enter_launcher(void) {                     // at a frame start
     sid_end();
     reset_quietly();                                   // silence, the VDP's registers reset
     M.cpu.stopped = true;
-    entries = 0;                                       // the list, with the card's carts
-    add_entry(-1, "BASIC", "");
-    for (int i = 0; console_carts[i].name; i++) {
-        char title[33];
-        if (cart_personality(i) >= 0)
-            add_entry(i, cart_title(i, title), "");
-    }
     keep_ahead();                                      // the card may take a while (sd_idle)
     storage_mount();
-    int first = entries;
-    storage_list_carts(add_sd_cart, &first);
+    for (;;) {                                         // the list, with the card's carts
+        entries = 0;
+        if (folder[0]) {                               // a folder: its carts, and the way back
+            add_entry(BACK_ENTRY, "..", "");
+        } else {
+            add_entry(-1, "BASIC", "");
+            for (int i = 0; console_carts[i].name; i++) {
+                char title[33];
+                if (cart_personality(i) >= 0)
+                    add_entry(i, cart_title(i, title), "");
+            }
+        }
+        int first = entries;
+        if (storage_list_carts(folder, add_sd_cart, &first) >= 0 || !folder[0])
+            break;
+        folder[0] = 0;                                 // the folder has gone (or the card)
+        sel = outer_sel;
+    }
     in_launcher = true;
     vdp *v = &console_vdp;                             // core 1 has nothing pending: set it up directly
     memcpy(&v->vram[VDP_PALETTE_ADDR], console_palette, 512);
@@ -1030,10 +1058,16 @@ static COLD void enter_launcher(void) {                     // at a frame start
     v->border = 0;
     v->dc_ctrl = 0x05;                                 // display and layer 1
     put_text(1, 1, 1, "PICO RETRO CONSOLE");
-    put_text(1, 27, 12, "UP DOWN, ENTER: START");
+    if (folder[0]) {
+        char path[8 + FOLDER_MAX + 1];
+        snprintf(path, sizeof path, "/CARTS/%s", folder);
+        put_text(1, 2, 12, path);
+    }
+    put_text(1, 27, 12, folder[0] ? "UP DOWN, ENTER: START   ESC: BACK" : "UP DOWN, ENTER: START");
     put_text(1, 28, 12, "CTRL-X OR START+SELECT: BACK HERE");
     if (entries == 1)
-        launcher_message(storage_mounted() ? "NO CARTS IN /CARTS ON THE CARD" : "NO SD CARD");
+        launcher_message(folder[0] ? "NO CARTS IN THIS FOLDER" :
+                         storage_mounted() ? "NO CARTS IN /CARTS ON THE CARD" : "NO SD CARD");
     if (sel >= entries)
         sel = 0;
     draw_launcher();
@@ -1120,13 +1154,29 @@ static COLD void hold(uint16_t bit) {
     }
 }
 
-static COLD void launcher_key(int k) {                      // 'U' 'D' for the arrows
+static COLD void launcher_key(int k) {                      // 'U' 'D' for the arrows, 'B' back
     if (k == 'U' && sel > 0) sel--;
     else if (k == 'D' && sel + 1 < entries) sel++;
-    else if (k == '\r' || k == '\n' || k == 'z' || k == 'x' || k == ' ') {
-        want = entry(sel)->cart;
-        if (want == SD_CART)
-            snprintf(pending_file, FF_LFN_BUF + 1, "%s", entry(sel)->file);
+    else if (k == '\r' || k == '\n' || k == 'x' || k == ' ') {
+        int c = entry(sel)->cart;
+        if (c == BACK_ENTRY) {
+            launcher_key('B');
+        } else if (c == FOLDER_ENTRY) {                // into a folder: the list is read again
+            snprintf(folder, sizeof folder, "%.*s", FOLDER_MAX, entry(sel)->file);
+            outer_sel = (int16_t)sel;
+            sel = 0;
+            want = -2;
+        } else {
+            want = c;
+            if (want == SD_CART)
+                snprintf(pending_file, CART_PATH_MAX + 1, "%s", entry(sel)->file);
+        }
+        return;
+    }
+    else if ((k == 'B' || k == 27 || k == 8 || k == 127 || k == 'z') && folder[0]) {
+        folder[0] = 0;                                 // back out, to the folder as it was chosen
+        sel = outer_sel;
+        want = -2;
         return;
     }
     else return;
@@ -1288,7 +1338,7 @@ static COLD bool fill_from_serial(uint8_t *buf, uint32_t n, void *ctx) {
 }
 
 static COLD void receive_file(void) {
-    char name[FF_LFN_BUF + 1], size_s[16];
+    char name[CART_PATH_MAX + 1], size_s[16];
     keep_ahead();
     if (!get_line(name, sizeof name) || !get_line(size_s, sizeof size_s)) {
         printf("ERR no name and size\n");
@@ -1358,7 +1408,8 @@ static COLD void poll_keys(void) {
     if (in_launcher) {
         if (down & PAD_UP) launcher_key('U');
         if (down & PAD_DOWN) launcher_key('D');
-        if (down & (PAD_A | PAD_B | PAD_START)) launcher_key('\r');
+        if (down & (PAD_A | PAD_START)) launcher_key('\r');
+        if (down & PAD_B) launcher_key('B');
     }
     if (!in_launcher && (both & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
         if (++menu_held == 60)                         // held for a second

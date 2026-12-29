@@ -140,7 +140,9 @@ typedef struct apu_voice {
     uint32_t noise;
     bool msb_prev;
     int env_stage;              /* 0 off, 1 attack, 2 decay, 3 sustain, 4 release */
-    uint32_t env;               /* 0 .. 0xFFFFFF */
+    uint32_t env;               /* 0 .. 255, the SID's envelope counter */
+    uint32_t env_acc;           /* 1 MHz cycles towards its next step, 16.16 */
+    uint8_t env_exp;            /* steps skipped so far by decay's and release's slowing */
     /* PCM state */
     int8_t fifo[APU_PCM_FIFO];
     uint16_t fifo_head, fifo_count, fifo_play;
@@ -156,6 +158,7 @@ typedef struct apu {
     uint8_t filt_mode, filt_route;
     int32_t f_a1, f_a2, f_a3, f_k;
     int32_t f_ic1, f_ic2;
+    int32_t dc_x, dc_y;         /* the output's DC blocker: last input, last output << 8 */
     uint64_t samples_done;      /* total samples generated since reset */
     int16_t out[APU_OUT_SIZE];  /* ring buffer drained by the host */
     uint32_t out_head, out_count;

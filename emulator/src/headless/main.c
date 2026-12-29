@@ -179,8 +179,9 @@ int main(int argc, char **argv)
             pads_left = *end == '*' ? (int)strtol(end + 1, &end, 10) : 1;
             pads = *end == ',' ? end + 1 : end;
         }
-        if (pads_left > 0) { machine_set_pad(m, 0, pads_now); pads_left--; }
-        else machine_set_pad(m, 0, pad1);
+        uint16_t pad_now = pad1;
+        if (pads_left > 0) { pad_now = pads_now; pads_left--; }
+        machine_set_pad(m, 0, pad_now);
         if (pause) {
             pause--;
         } else if (type && f >= 10 && type[typed] == '~') {
@@ -209,7 +210,14 @@ int main(int argc, char **argv)
                 if (emu_load_program(m, &host, path, err, sizeof err)) { fprintf(stderr, "fcrun: %s\n", err); return 1; }
                 in_launcher = false;
             } else {
-                launcher_update(&menu, pad1);
+                int chosen = launcher_update(&menu, pad_now);
+                if (chosen >= 0 && pick < 0) {  /* chosen with --pads */
+                    char path[1400];
+                    launcher_path(&menu, chosen, path, sizeof path);
+                    if (emu_load_program(m, &host, path, err, sizeof err)) { fprintf(stderr, "fcrun: %s\n", err); return 1; }
+                    in_launcher = false;
+                    continue;
+                }
                 launcher_draw(&menu, m->fb);
                 continue;
             }

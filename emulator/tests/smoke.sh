@@ -37,6 +37,13 @@ run() {   # name, then fcrun arguments
     ( cd "$OUT" && "$RUN_ABS" --quiet carts --frames 25 --pad1 20 --png launcher.png 2>/dev/null )  # Down held
     echo "launcher $(shasum -a 256 "$OUT/launcher.png" | cut -d' ' -f1)"
     run launcher-pick "$OUT/carts" --pick 3 --frames 40
+    # a folder in the launcher's: A opens it (".." first, then its carts), B goes back to it
+    rm -rf "$OUT/folders" && mkdir -p "$OUT/folders/tunes"
+    cp $BUILD/hello.cart "$OUT/folders/" && cp $BUILD/tune.cart ../firmware/sid/console_test.sid "$OUT/folders/tunes/"
+    ( cd "$OUT" && "$RUN_ABS" --quiet folders --frames 40 --pads "0*15,100*3" --png launcher-in.png 2>/dev/null )
+    echo "launcher-in $(shasum -a 256 "$OUT/launcher-in.png" | cut -d' ' -f1)"
+    ( cd "$OUT" && "$RUN_ABS" --quiet folders --frames 60 --pads "0*15,100*3,0*10,1*3" --png launcher-out.png 2>/dev/null )
+    echo "launcher-out $(shasum -a 256 "$OUT/launcher-out.png" | cut -d' ' -f1)"
     run menu $BUILD/bobs.cart --frames 90 --menu 50 --pad1 20   # system menu, Down held
     # monitor: BRK from a cart, write and dump memory, disassemble the cart
     run monitor $BUILD/brk.cart --pad1 100 --frames 420 --type ": 0400 48 49 21${NL}M 0400 0417${NL}M 9EF8 9F07${NL}D C000${NL}"

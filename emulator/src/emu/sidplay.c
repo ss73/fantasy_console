@@ -64,13 +64,13 @@ static void set_pw(sidplay *s, int sv, bool force) {
 static void set_ctrl(sidplay *s, int sv) {
     uint8_t c = s->sid[sv * 7 + 4], w = c >> 4;        // waveforms: tri 1, saw 2, pulse 4, noise 8
     uint8_t wave = (w & 8) ? 3 : (w & 2) ? 2 : (w & 1) ? 1 : 0;
-    uint8_t vol = 48;                                  // headroom for three voices and resonance
+    uint8_t vol = 40;                                  // headroom for three voices and resonance
     if (!w || (c & 8))
         vol = 0;                                       // no waveform, or the test bit: silent
     else if (w & 8)
-        vol = (w & 7) ? 0 : 48;                        // noise with anything else locks up: silent
+        vol = (w & 7) ? 0 : 40;                        // noise with anything else locks up: silent
     else if (w & (w - 1))
-        vol = 30;                                      // combined: one part, quieter
+        vol = 25;                                      // combined: one part, quieter
     if (sv == 2 && (s->sid[0x18] & 0x80) && !(s->sid[0x17] & 4))
         vol = 0;                                       // 3OFF: voice 3 cut unless it is filtered
     if (wave != s->apu_wave[sv]) {

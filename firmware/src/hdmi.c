@@ -341,7 +341,7 @@ static void FAST_CODE build_irq_handler(void) {
     }
 }
 
-void hdmi_init(hdmi_sample_fn src) {
+COLD void hdmi_init(hdmi_sample_fn src) {        // once, at start-up: from flash
     source = src;
     bch_init();
     encode_init();

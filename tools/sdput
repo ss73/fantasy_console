@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """sdput: copies carts onto the console's microSD card, through the console's USB serial port.
 
-  tools/sdput FILE.cart...
+  tools/sdput [--to FOLDER] FILE...
 
-A running program is left for the launcher first. Each file goes to /carts under its own name,
-replacing any cart of that name once it has arrived whole. Close any terminal (screen) on the port
-first.
+A running program is left for the launcher first. Each file (a .cart or a .sid) goes to /carts, or
+to /carts/FOLDER (made if it isn't there), under its own name, replacing any cart of that name once
+it has arrived whole. Close any terminal (screen) on the port first.
 The protocol (firmware/src/console.c, receive_file): Ctrl-U, "NAME\\nSIZE\\n", then the bytes in
 4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between."""
 import os, subprocess, sys, termios, time
@@ -46,8 +46,10 @@ class Lines:
         sys.exit(f'sdput: no answer from the console (is it showing the launcher?)')
 
 
-def put(fd, lines, path):
+def put(fd, lines, path, folder):
     name = os.path.basename(path)
+    if folder:
+        name = f'{folder}/{name}'
     data = open(path, 'rb').read()
     os.write(fd, b'\x15' + f'{name}\n{len(data)}\n'.encode())
     answer = lines.expect('OK', 'ERR')
@@ -69,15 +71,20 @@ def put(fd, lines, path):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args, folder = sys.argv[1:], ''
+    if args[:1] == ['--to'] and len(args) >= 2:
+        folder, args = args[1].strip('/'), args[2:]
+        if '/' in folder or not folder or len(folder) > 31:
+            sys.exit('sdput: a folder is one name of up to 31 characters, inside /carts')
+    if not args:
         sys.exit(__doc__)
     fd = open_port()
     lines = Lines(fd)
     os.write(fd, b'\x18')                              # Ctrl-X: to the launcher
     time.sleep(2.0)
     termios.tcflush(fd, termios.TCIFLUSH)
-    for path in sys.argv[1:]:
-        put(fd, lines, path)
+    for path in args:
+        put(fd, lines, path, folder)
 
 
 if __name__ == '__main__':
