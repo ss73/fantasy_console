@@ -597,22 +597,36 @@ static COLD void asset_close(void *ctx, int h) {
         assets[h].open = false;
 }
 
-// The last save, while its cart runs: it stays in the machine's own save buffer, which the machine
-// loads into and stores from, so there is no second copy (RAM is short)
+// Saves: /saves/CART.sav on the card (storage.c), else only in RAM until the power goes. A 65C02
+// cart's save stays in the machine's own save buffer, which the machine loads into and stores from,
+// so there is no second copy (RAM is short): read from the card when the cart starts, and written
+// back at the frame start after the cart stores it (save_dirty), as the card takes milliseconds the
+// picture can't wait for mid-instruction. A Lua cart's frames don't hold core 1 up, so its saves go
+// to the card at once, from and into its own buffers.
 static uint32_t save_len;
 static int save_cart = -2;
+static bool save_dirty;
+static const cart_entry *cart_at(int i);
 
 static COLD uint32_t save_load(void *ctx, uint8_t *dst, uint32_t max) {
-    if (save_cart != cart || dst != M.st.save_buf)
+    if (lua_mode) {
+        int n = cart >= 0 ? storage_read_save(cart_at(cart)->name, dst, max) : -1;
+        if (n >= 0)
+            return (uint32_t)n;
+    }
+    if (save_cart != cart || (!lua_mode && dst != M.st.save_buf))
         return 0;
-    return save_len < max ? save_len : max;
+    return save_len < max ? save_len : max;            // in RAM: a 65C02 cart's, without a card
 }
 
 static COLD int save_store(void *ctx, const uint8_t *src, uint32_t len) {
+    if (lua_mode)
+        return cart >= 0 && storage_write_save(cart_at(cart)->name, src, len) ? 0 : -1;
     if (src != M.st.save_buf)
         return -1;
     save_len = len;
     save_cart = cart;
+    save_dirty = true;
     return 0;
 }
 
@@ -652,7 +666,7 @@ static uint32_t le32(const uint8_t *p) {
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-static const cart_entry *cart_at(int i) {
+static COLD const cart_entry *cart_at(int i) {      // (declared with the saves)
     return i == SD_CART ? &sd_cart : &console_carts[i];
 }
 
@@ -694,6 +708,8 @@ static COLD void reset_quietly(void) {
 #define AHEAD_FRAMES 10
 
 static COLD void keep_ahead(void) {
+    if (lua_mode)                                      // core 1 doesn't wait for Lua anyway
+        return;
     uint64_t t = bus_core1_pos() - base + AHEAD_FRAMES * CYCLES_PER_FRAME;
     if (t > M.now) {
         M.frame_base = (t / CYCLES_PER_FRAME + 1) * CYCLES_PER_FRAME;
@@ -857,6 +873,14 @@ static COLD void start(int which) {                    // at a frame start
             printf("lua: %s started, heap %lu bytes\n", lua_boot.name, (unsigned long)lheap_used());
         return;
     }
+    if (which >= 0) {                                  // its save, if the card holds one
+        keep_ahead();
+        int n = storage_read_save(cart_at(which)->name, M.st.save_buf, sizeof M.st.save_buf);
+        if (n >= 0) {
+            save_len = (uint32_t)n;
+            save_cart = which;
+        }
+    }
     memcpy(kernal, rom_kernal, sizeof kernal);         // a Lua cart may have used it
     M.ram[0x0204] = boot;
     M.ram[0x0205] = M.ram[0x0206] = 0;
@@ -881,7 +905,7 @@ typedef struct {
 
 static int sel, entries;
 
-static launch_entry *entry(int i) {
+static COLD launch_entry *entry(int i) {
     return (launch_entry *)&console_vdp.vram[LIST + (uint32_t)i * sizeof(launch_entry)];
 }
 
@@ -1456,6 +1480,13 @@ COLD void console_init(void) {
     unmap_banks();
 }
 
+static COLD void write_save(void) {             // a 65C02 cart's save, to the card: the cart pauses
+    save_dirty = false;                                // meanwhile, video and sound go on
+    keep_ahead();
+    if (!storage_write_save(cart_at(save_cart)->name, M.st.save_buf, save_len))
+        printf("save: no card, kept until the power goes\n");
+}
+
 void console_run(void) {
     m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;             // core 0's cycle counter
     m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
@@ -1469,6 +1500,8 @@ void console_run(void) {
     for (;;) {
         frames++;
         poll_keys();
+        if (save_dirty)
+            write_save();
         if (want != -3) {
             int w = want;
             want = -3;

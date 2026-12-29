@@ -35,3 +35,8 @@ const char *storage_slot_name(void);
 // buf: 4 KB of scratch RAM. NULL when done, else what went wrong.
 const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                              bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx);
+
+// A cart's save, /saves/CART.sav (CART: its file name without .cart). Reading returns the bytes
+// read (0 for no save), -1 without a card; writing replaces the file once the new one is whole.
+int storage_read_save(const char *cart, uint8_t *buf, uint32_t max);
+bool storage_write_save(const char *cart, const uint8_t *buf, uint32_t len);

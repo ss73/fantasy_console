@@ -293,3 +293,48 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
     }
     return NULL;
 }
+
+static COLD void save_path(char *path, size_t size, const char *cart, const char *ext) {
+    size_t n = strlen(cart);
+    if (n > 5 && !strcasecmp(cart + n - 5, ".cart"))
+        n -= 5;
+    snprintf(path, size, "/saves/%.*s%s", (int)n, cart, ext);
+}
+
+COLD int storage_read_save(const char *cart, uint8_t *buf, uint32_t max) {
+    if (!storage_mount())
+        return -1;
+    char path[8 + FF_LFN_BUF + 1];
+    save_path(path, sizeof path, cart, ".sav");
+    FIL f;
+    UINT got = 0;
+    if (f_open(&f, path, FA_READ) != FR_OK)
+        return 0;
+    if (f_read(&f, buf, max, &got) != FR_OK)
+        got = 0;
+    f_close(&f);
+    return (int)got;
+}
+
+COLD bool storage_write_save(const char *cart, const uint8_t *buf, uint32_t len) {
+    if (!storage_mount())
+        return false;
+    char path[8 + FF_LFN_BUF + 1], tmp[8 + FF_LFN_BUF + 1];
+    save_path(path, sizeof path, cart, ".sav");
+    save_path(tmp, sizeof tmp, cart, ".tmp");
+    f_mkdir("/saves");
+    FIL f;
+    UINT put = 0;
+    if (f_open(&f, tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+        return false;
+    bool ok = f_write(&f, buf, len, &put) == FR_OK && put == len;
+    ok = f_close(&f) == FR_OK && ok;
+    if (!ok) {
+        f_unlink(tmp);
+        return false;
+    }
+    f_unlink(path);
+    ok = f_rename(tmp, path) == FR_OK;
+    printf("save: %s, %u bytes%s\n", path, (unsigned)len, ok ? "" : ", not written");
+    return ok;
+}

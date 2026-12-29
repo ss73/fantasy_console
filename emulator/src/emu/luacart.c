@@ -204,6 +204,36 @@ static int l_vload(lua_State *L)
     return 1;
 }
 
+/* ---- saves ------------------------------------------------------------------------- */
+#define SAVE_MAX 8192
+
+/* save(string): keeps the cart's save, up to 8 KB (on the console in /saves on the card); returns
+ * whether it was kept */
+static int l_save(lua_State *L)
+{
+    machine *m = cart_of(L)->m;
+    size_t n;
+    const char *s = luaL_checklstring(L, 1, &n);
+    luaL_argcheck(L, n <= SAVE_MAX, 1, "a save holds 8 KB at most");
+    lua_pushboolean(L, m->host.save_store && m->host.save_store(m->host.ctx, (const uint8_t *)s, (uint32_t)n) == 0);
+    return 1;
+}
+
+/* saved(): the cart's save as a string, or nil if it has none */
+static int l_saved(lua_State *L)
+{
+    machine *m = cart_of(L)->m;
+    luaL_Buffer b;
+    uint8_t *p = (uint8_t *)luaL_buffinitsize(L, &b, SAVE_MAX);
+    uint32_t n = m->host.save_load ? m->host.save_load(m->host.ctx, p, SAVE_MAX) : 0;
+    if (n == 0) {
+        lua_pushnil(L);
+        return 1;
+    }
+    luaL_pushresultsize(&b, n);
+    return 1;
+}
+
 /* ---- drawing with the blitter --------------------------------------------------- */
 static void breg(machine *m, int r, uint32_t v, int bytes)
 {
@@ -588,6 +618,7 @@ luacart *luacart_start(machine *m, const char *source, size_t len, const char *n
     static const luaL_Reg api[] = {
         { "peek", l_peek }, { "poke", l_poke }, { "peek16", l_peek16 }, { "poke16", l_poke16 },
         { "vpeek", l_vpeek }, { "vpoke", l_vpoke }, { "vcopy", l_vcopy }, { "vload", l_vload },
+        { "save", l_save }, { "saved", l_saved },
         { "cls", l_cls }, { "rect", l_rect }, { "line", l_line }, { "tri", l_tri }, { "text", l_text },
         { "pal", l_pal }, { "spr", l_spr }, { "sprdef", l_sprdef },
         { "btn", l_btn }, { "btnp", l_btnp }, { "sound", l_sound }, { "quiet", l_quiet }, { "frame", l_frame },
