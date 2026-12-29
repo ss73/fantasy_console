@@ -854,9 +854,17 @@ static COLD void enter_launcher(void) {                     // at a frame start
 
 // ---- keys over USB serial
 
-#define HOLD 10                                        // frames a pad button stays down after its key
+// A terminal sends no key releases: a key held sends one character, then after a pause (its repeat
+// delay) a stream of them. So a key's first character is a short press; a second one soon after is
+// the terminal repeating it, and the button then stays down while the characters keep coming,
+// bridging the gaps between them (measured, as the repeat rate is the terminal's).
+#define TAP 5                                          // frames a key's first character holds its button
+#define REPEAT_WITHIN 60                               // its next character this soon: the key is held
+#define GAP_MARGIN 3                                   // frames added to the longest gap between repeats
 
-static uint32_t pad_until[16];
+static uint32_t pad_until[16], pad_last[16];
+static uint8_t pad_gap[16] = { 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6 };
+static bool pad_repeating[16];
 static int esc_state;
 static uint32_t esc_frame, frames;
 
@@ -910,9 +918,19 @@ static COLD void press(uint8_t usage, bool shift) {         // a key down and up
 }
 
 static COLD void hold(uint16_t bit) {
-    for (int b = 0; b < 12; b++)
-        if (bit & (1u << b))
-            pad_until[b] = frames + HOLD;
+    for (int b = 0; b < 12; b++) {
+        if (!(bit & (1u << b)))
+            continue;
+        uint32_t since = frames - pad_last[b];
+        if (pad_repeating[b]) {                        // a repeat: how far apart they come
+            if (since > pad_gap[b] && since < 30)
+                pad_gap[b] = (uint8_t)since;
+        } else if (pad_last[b] && since <= REPEAT_WITHIN) {
+            pad_repeating[b] = true;                   // the first repeat: the key is being held
+        }
+        pad_last[b] = frames ? frames : 1;
+        pad_until[b] = frames + (pad_repeating[b] ? pad_gap[b] + GAP_MARGIN : TAP);
+    }
 }
 
 static COLD void launcher_key(int k) {                      // 'U' 'D' for the arrows
@@ -1042,9 +1060,12 @@ static COLD void poll_keys(void) {
         key(27);
     }
     uint16_t pad = 0;
-    for (int b = 0; b < 12; b++)
+    for (int b = 0; b < 12; b++) {
         if (pad_until[b] > frames)
             pad |= (uint16_t)(1u << b);
+        else
+            pad_repeating[b] = false;                  // released: the next character is a new press
+    }
     machine_set_pad(&M, 0, in_launcher ? 0 : pad);
     if (!in_launcher && (pad & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
         for (int b = 0; b < 12; b++)
