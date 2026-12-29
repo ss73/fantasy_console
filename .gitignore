@@ -18,4 +18,5 @@ __pycache__/
 
 # Pico firmware build output
 firmware/build/
+iocontroller/build/
 firmware/sid/build/

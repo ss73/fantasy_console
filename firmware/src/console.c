@@ -28,6 +28,8 @@
 // Keys come over USB serial: arrows, Z X A S Q W, Enter and Space are the first pad (as the
 // emulator's keyboard: B A Y X L R, Start and Select), and every key also goes to the keyboard
 // FIFO as USB HID presses and releases. Ctrl-X, or Start with Select, returns to the launcher.
+// The I/O controller's pads (link.c) fill both slots, the first along with the serial keys; on
+// them Start with Select is held for a second.
 
 #include "console.h"
 
@@ -43,6 +45,7 @@
 #include "fast.h"
 #include "hdmi.h"
 #include "lheap.h"
+#include "link.h"
 #include "luacart.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
@@ -1036,6 +1039,11 @@ static COLD void key(int ch) {
     press(u, shift);
 }
 
+static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/O controller
+    if (!in_launcher)
+        machine_key_event(&M, usage, released);
+}
+
 static COLD void poll_keys(void) {
     int ch;
     while ((ch = getchar_timeout_us(0)) >= 0) {
@@ -1066,12 +1074,30 @@ static COLD void poll_keys(void) {
         else
             pad_repeating[b] = false;                  // released: the next character is a new press
     }
-    machine_set_pad(&M, 0, in_launcher ? 0 : pad);
     if (!in_launcher && (pad & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
         for (int b = 0; b < 12; b++)
             pad_until[b] = 0;
         want = -2;
     }
+    // the I/O controller's pads
+    static uint16_t link_prev;
+    static uint32_t menu_held;
+    const link_state *ls = link_poll(link_key);
+    uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
+    link_prev = both;
+    if (in_launcher) {
+        if (down & PAD_UP) launcher_key('U');
+        if (down & PAD_DOWN) launcher_key('D');
+        if (down & (PAD_A | PAD_B | PAD_START)) launcher_key('\r');
+    }
+    if (!in_launcher && (both & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
+        if (++menu_held == 60)                         // held for a second
+            want = -2;
+    } else {
+        menu_held = 0;
+    }
+    machine_set_pad(&M, 0, in_launcher ? 0 : pad | ls->pad[0]);
+    machine_set_pad(&M, 1, in_launcher ? 0 : ls->pad[1]);
 }
 
 // ---- the frame loop
@@ -1172,6 +1198,15 @@ static COLD void status(void) {
                (unsigned long)(cpu_host / 2520000), (unsigned long)((idle - last_idle) / 2520000),
                (unsigned long)hdmi_build_cycles(), (unsigned long)audio_cycles_per_sample(),
                (unsigned long)(waits - last_waits), (unsigned long)apply_peak, (unsigned long)compose_peak, (unsigned long)audio_fill_max());
+    if (show_status) {
+        const link_state *ls = link_poll(NULL);
+        if (ls->alive)
+            printf("link: I/O controller v%u, pads %03x %03x (ports with a pad: %u%u), %lu bad packets\n",
+                   ls->version, ls->pad[0], ls->pad[1], ls->present & 1, (ls->present >> 1) & 1,
+                   (unsigned long)link_bad_packets());
+        else
+            printf("link: no I/O controller\n");
+    }
     if (show_status && lua_mode)
         printf("lua: heap %lu bytes, core 0 in Lua %lu%%\n", (unsigned long)lheap_used(),
                (unsigned long)(lua_host / 2520000));
@@ -1184,6 +1219,7 @@ static COLD void status(void) {
 
 COLD void console_init(void) {
     dvi_set_idle(bus_idle);
+    link_init();
     host_if h = { 0 };
     h.debug_out = debug_out;
     h.asset_open = asset_open;

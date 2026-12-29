@@ -1,0 +1,49 @@
+; Reads both SNES ports at once. CLOCK (side-set) and LATCH (set) are shared; the two DATA lines
+; are read together by IN, two bits a sample (port 1 in the lower bit). The program runs at
+; 0.5 MHz, 2 us a cycle: a 12 us LATCH pulse, then 17 bits at about 19 kHz (CLOCK 26 us low and
+; 26 us high, which leaves the level shifter's pull-ups time for clean edges), about 0.9 ms.
+;
+; Each word written to the TX FIFO starts a read. Two words come back: the first 16 samples
+; (autopushed, sample i in bits 2i and 2i+1) and the 17th in bits 30 and 31. Lines are low when
+; a button is pressed; the 17th bit reads low when a pad is plugged in (its shift register's
+; serial input is tied low) and high in an empty port (the DATA pull-up).
+
+.program snes
+.side_set 1
+.wrap_target
+    pull block          side 1          ; wait for the CPU's go
+    set pins, 1         side 1 [5]      ; LATCH high: the pad takes its buttons
+    set pins, 0         side 1 [5]      ; LATCH low: DATA shows B
+    set x, 15           side 1
+bit:
+    in pins, 2          side 1          ; both DATA lines, CLOCK high
+    nop                 side 0 [12]     ; CLOCK low
+    jmp x-- bit         side 1 [12]     ; CLOCK rising: the pads shift out the next button
+    in pins, 2          side 1          ; the 17th bit
+    push block          side 1
+.wrap
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void snes_program_init(PIO pio, uint sm, uint offset, uint clock_pin, uint latch_pin,
+                                     uint data_pin) {
+    pio_sm_config c = snes_program_get_default_config(offset);
+    sm_config_set_sideset_pins(&c, clock_pin);
+    sm_config_set_set_pins(&c, latch_pin, 1);
+    sm_config_set_in_pins(&c, data_pin);
+    sm_config_set_in_shift(&c, true, true, 32);         // shift right, autopush at 32 bits
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / 500000.0f);
+    pio_gpio_init(pio, clock_pin);
+    pio_gpio_init(pio, latch_pin);
+    pio_gpio_init(pio, data_pin);
+    pio_gpio_init(pio, data_pin + 1);
+    gpio_pull_up(data_pin);
+    gpio_pull_up(data_pin + 1);
+    pio_sm_set_pins_with_mask(pio, sm, 1u << clock_pin, (1u << clock_pin) | (1u << latch_pin));
+    pio_sm_set_pindirs_with_mask(pio, sm, (1u << clock_pin) | (1u << latch_pin),
+                                 (1u << clock_pin) | (1u << latch_pin) | (3u << data_pin));
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

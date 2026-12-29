@@ -1,0 +1,85 @@
+// The link to the I/O controller (link.h)
+
+#include "link.h"
+
+#include "hardware/dma.h"
+#include "hardware/gpio.h"
+#include "hardware/uart.h"
+#include "pico/platform.h"
+#include "pico/time.h"
+
+#include "../../common/link.h"
+
+#define LINK_UART uart1
+#define LINK_TX 4
+#define LINK_RX 5
+#define RING_BITS 8                                    // 256 bytes: several frames of traffic
+#define SILENT_US 100000                               // no packet this long: the controller is gone
+
+// in scratch X, which has room, so the Lua heap keeps every byte of main RAM it had
+static uint8_t __scratch_x("link") ring[1u << RING_BITS] __attribute__((aligned(1u << RING_BITS)));
+static int dma_ch = -1;
+static uint32_t rd;                                    // bytes read so far (mod the ring)
+static link_rx __scratch_x("link") rx;
+static link_state st;
+static uint64_t last_packet;
+
+void link_init(void) {
+    uart_init(LINK_UART, LINK_BAUD);
+    gpio_set_function(LINK_TX, GPIO_FUNC_UART);
+    gpio_set_function(LINK_RX, GPIO_FUNC_UART);
+    gpio_pull_up(LINK_RX);                             // idle high with no controller wired
+    uart_set_fifo_enabled(LINK_UART, true);
+    dma_ch = dma_claim_unused_channel(true);
+    dma_channel_config c = dma_channel_get_default_config((uint)dma_ch);
+    channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
+    channel_config_set_read_increment(&c, false);
+    channel_config_set_write_increment(&c, true);
+    channel_config_set_ring(&c, true, RING_BITS);      // wrap the write address
+    channel_config_set_dreq(&c, uart_get_dreq(LINK_UART, false));
+    dma_channel_configure((uint)dma_ch, &c, ring, &uart_get_hw(LINK_UART)->dr,
+                          dma_encode_endless_transfer_count(), true);
+}
+
+static void packet(void (*key)(uint8_t, bool)) {
+    last_packet = time_us_64();
+    st.alive = true;
+    switch (rx.type) {
+    case LINK_PADS:
+        if (rx.len >= 5) {
+            st.pad[0] = (uint16_t)(rx.data[0] | rx.data[1] << 8);
+            st.pad[1] = (uint16_t)(rx.data[2] | rx.data[3] << 8);
+            st.present = rx.data[4];
+        }
+        break;
+    case LINK_KEY:
+        if (rx.len >= 2 && key)
+            key(rx.data[0], rx.data[1] & 1);
+        break;
+    case LINK_CTRL:
+        if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
+            st.version = rx.data[2];
+        break;
+    }
+}
+
+const link_state *link_poll(void (*key)(uint8_t usage, bool released)) {
+    if (dma_ch < 0)
+        return &st;
+    uint32_t wr = (uint32_t)((uintptr_t)dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring);
+    while (rd != wr) {
+        if (link_feed(&rx, ring[rd]))
+            packet(key);
+        rd = (rd + 1) & ((1u << RING_BITS) - 1);
+    }
+    if (st.alive && time_us_64() - last_packet > SILENT_US) {
+        st.alive = false;                              // never a stuck button
+        st.pad[0] = st.pad[1] = 0;
+        st.present = 0;
+    }
+    return &st;
+}
+
+uint32_t link_bad_packets(void) {
+    return rx.bad;
+}

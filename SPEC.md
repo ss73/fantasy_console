@@ -418,18 +418,18 @@ The USB-A socket gets 5 V through a 500 mA polyfuse, 22 Ω series resistors on D
 
 **USB risks for the milestone 3 spike.** PIO-USB is used in shipping products, but less widely than a hardware host: it must be tested with a hub, a low-speed keyboard and mouse behind it, a single-dongle wireless set and a USB pad, all at once and alongside Wi-Fi and Bluetooth traffic. Fitting all three stacks in 520 KB of RAM is the other thing the spike confirms.
 
-**Link protocol.** UART at 3 Mbaud (about 300 KB/s), framed packets with type, length and CRC.
+**Link protocol.** UART at 3 Mbaud (about 300 KB/s), framed packets with type, length and CRC: a sync byte `$A5`, the type, the payload length (0–255), the payload, then a CRC-8 (polynomial `$07`, initial value 0) over type, length and payload. A receiver that loses its place looks for the next sync byte, and the CRC drops whatever it picked up meanwhile. Both firmwares share the definitions in [`common/link.h`](common/link.h).
 
 | Packet | Direction | Contents |
 | --- | --- | --- |
-| `PADS` | I/O → Pico 2 | Both slots, 16 bits each; on change and at least every 1 ms |
-| `KEY` | I/O → Pico 2 | HID key code + released flag |
-| `MOUSE` | I/O → Pico 2 | Movement, buttons, wheel |
+| `PADS` (`$01`) | I/O → Pico 2 | Both slots, 16 bits each, then a byte of which slots have a pad; on change (pads are read every 1 ms) and at least every 8 ms |
+| `KEY` (`$02`) | I/O → Pico 2 | HID key code + released flag |
+| `MOUSE` (`$03`) | I/O → Pico 2 | Movement, buttons, wheel |
 | `MODEM` | Both | Modem data and status |
 | `FILE` | Both | Cart push and firmware transfer, in chunks |
-| `CTRL` | Both | Keyboard LEDs, menu requests, pairing and Wi-Fi setup; I/O controller heartbeat every 500 ms |
+| `CTRL` (`$10`) | Both | A subtype, then its data: keyboard LEDs, menu requests, pairing and Wi-Fi setup; `HELLO` (`$01`: protocol and firmware version), the I/O controller's heartbeat, every 500 ms |
 
-On the Pico 2, a DMA ring buffer receives the link and core 0 drains it between CPU bursts, so link traffic never touches core 1's real-time work.
+On the Pico 2, a DMA ring buffer receives the link and core 0 drains it between CPU bursts, so link traffic never touches core 1's real-time work. If no packet arrives for 100 ms, both slots read as released, so a pulled cable never leaves a button stuck.
 
 **Latency.** SNES pads under 2 ms to the registers; USB devices add their 1–10 ms polling interval, Bluetooth devices about 7.5–15 ms.
 

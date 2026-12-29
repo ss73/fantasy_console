@@ -14,7 +14,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ninja -C "$HERE/build"
 
 if [ ! -d /Volumes/RP2350 ]; then
-    port="$(ls /dev/cu.usbmodem* 2>/dev/null | head -1 || true)"
+    # the console by its USB name ("Pico" before it had one), never the I/O controller
+    port="$("$HERE/../tools/pico-port" "Retro Console" "Pico")"
     if [ -n "$port" ]; then
         echo "rebooting $port into BOOTSEL"
         stty -f "$port" 1200 || true

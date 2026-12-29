@@ -1,0 +1,88 @@
+// The link between the console (Pico 2) and the I/O controller (Pico 2 W): a UART at 3 Mbaud
+// carrying framed packets, shared by both firmwares.
+//
+// A packet is SYNC, type, payload length (0-255), the payload, then a CRC-8 (polynomial 0x07,
+// initial value 0) over the type, length and payload. A receiver that loses its place looks for
+// the next SYNC; the CRC throws away what it picked up meanwhile.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define LINK_BAUD 3000000
+#define LINK_SYNC 0xA5
+#define LINK_MAX 255
+
+enum {
+    LINK_PADS = 0x01,       // I/O -> console: slot 1 and 2 buttons (16 bits each, SNES order, 1 =
+                            // pressed), then a byte: bit 0 slot 1 has a pad, bit 1 slot 2
+    LINK_KEY = 0x02,        // I/O -> console: HID usage, then flags: bit 0 released
+    LINK_MOUSE = 0x03,      // I/O -> console: X and Y movement (signed 16 bits), buttons, wheel
+    LINK_CTRL = 0x10,       // both ways: a subtype byte, then its data
+};
+
+enum {
+    LINK_CTRL_HELLO = 0x01, // I/O -> console every 500 ms: protocol version, firmware version
+};
+
+#define LINK_VERSION 1
+
+static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
+    crc ^= b;
+    for (int i = 0; i < 8; i++)
+        crc = (uint8_t)(crc & 0x80 ? (crc << 1) ^ 0x07 : crc << 1);
+    return crc;
+}
+
+// Writes a packet into out (len + 4 bytes); returns its size
+static inline int link_encode(uint8_t *out, uint8_t type, const uint8_t *payload, uint8_t len) {
+    uint8_t crc = link_crc8(link_crc8(0, type), len);
+    out[0] = LINK_SYNC;
+    out[1] = type;
+    out[2] = len;
+    for (int i = 0; i < len; i++) {
+        out[3 + i] = payload[i];
+        crc = link_crc8(crc, payload[i]);
+    }
+    out[3 + len] = crc;
+    return len + 4;
+}
+
+// A receiver: feed it bytes; it returns true when a whole, checked packet is in type, len, data
+typedef struct {
+    uint8_t state, type, len, pos, crc;
+    uint8_t data[LINK_MAX];
+    uint32_t bad;           // packets dropped for their CRC
+} link_rx;
+
+static inline bool link_feed(link_rx *r, uint8_t b) {
+    switch (r->state) {
+    case 0:                                            // looking for SYNC
+        if (b == LINK_SYNC)
+            r->state = 1;
+        return false;
+    case 1:
+        r->type = b;
+        r->crc = link_crc8(0, b);
+        r->state = 2;
+        return false;
+    case 2:
+        r->len = b;
+        r->crc = link_crc8(r->crc, b);
+        r->pos = 0;
+        r->state = b ? 3 : 4;
+        return false;
+    case 3:
+        r->data[r->pos++] = b;
+        r->crc = link_crc8(r->crc, b);
+        if (r->pos == r->len)
+            r->state = 4;
+        return false;
+    default:                                           // the CRC
+        r->state = 0;
+        if (b == r->crc)
+            return true;
+        r->bad++;
+        return false;
+    }
+}

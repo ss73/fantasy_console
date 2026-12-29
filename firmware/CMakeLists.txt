@@ -104,7 +104,7 @@ if(CONSOLE_MACHINE)
     file(WRITE ${ROMS_S}.in "${S}")
     configure_file(${ROMS_S}.in ${ROMS_S} COPYONLY)    # rewritten only when it changes
     set_source_files_properties(${ROMS_S} PROPERTIES OBJECT_DEPENDS "${ROMS_DEPS}")
-    target_sources(console PRIVATE src/console.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
+    target_sources(console PRIVATE src/console.c src/link.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
         ${CORE}/mxu.c ${CORE}/modem.c)
     # the machine without the VDP and APU state core 1 keeps, its RAM only up to the I/O page; the
     # queues between the cores smaller, to fit the RAM banks and the kernal's copy
@@ -138,6 +138,11 @@ target_link_libraries(console
 )
 # printf over the Pico's own USB port (a serial device on the computer), not the UART pins
 pico_enable_stdio_usb(console 1)
+# its USB serial port's name, so tools can tell it from the I/O controller's (tools/pico-port)
+target_compile_definitions(console PRIVATE USBD_PRODUCT="Retro Console")
+# powered from its own supply (SPEC.md, Pin map), so its USB port asks for no current: a hub that
+# has given its budget to other devices still enables it
+target_compile_definitions(console PRIVATE PICO_STDIO_USB_DEVICE_SELF_POWERED=1)
 pico_enable_stdio_uart(console 0)
 pico_set_program_name(console "Pico Retro Console")
 pico_add_extra_outputs(console)

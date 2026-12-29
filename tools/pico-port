@@ -1,0 +1,11 @@
+#!/bin/bash
+# pico-port NAME...: prints the USB serial device (/dev/cu.usbmodem...) of the first connected
+# board whose USB product name is one of NAMEs (macOS), e.g. "Retro Console" or "Retro IO";
+# nothing if none is connected.
+for name in "$@"; do
+    dev="$(ioreg -r -c IOUSBHostDevice -n "$name" -l 2>/dev/null | sed -n 's/.*"IOCalloutDevice" = "\(.*\)"/\1/p' | head -1)"
+    if [ -n "$dev" ]; then
+        echo "$dev"
+        exit 0
+    fi
+done
