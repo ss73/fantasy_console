@@ -1,2 +1,5 @@
 # the rooms, read with vload at start-up
 levels=lamplighter.levels
+# the title picture: tools/titlepic.py makes both from lamplighter.title.png
+title=lamplighter.title
+titlepal=lamplighter.titlepal

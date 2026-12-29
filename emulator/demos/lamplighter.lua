@@ -1210,7 +1210,42 @@ end
 local first_room = 1             -- chosen on the title screen (L and R held, then left or right)
 local skipped = 0
 
+-- The title is a picture (demos/lamplighter.title.png; tools/titlepic.py makes
+-- the cart assets "title" and "titlepal" from it): a 320x240 8 bpp bitmap on
+-- layer 1 with PRESS START drawn in palette entry 255, which blinks. vload
+-- copies it from the cart straight into VRAM over the helpers' two bitmaps, so
+-- it takes no room in the Lua heap; layer 0 is off and nothing is drawn while
+-- it shows. The game's palette waits at PAL_SAVE until the picture goes.
+local PICTURE, PAL_SAVE = 0x00000, 0x1E800
+local picture, picture_t, blank = false, 0, 0
+
+local function show_picture()
+  if picture then return end
+  poke(0x9F28, 0x01)                       -- nothing shows while VRAM changes
+  vcopy(PAL_SAVE, 0x1FA00, 512)
+  vload("title", PICTURE)
+  vload("titlepal", 0x1FA00)
+  poke(0x9F29, 0)
+  poke(0x9F3C, 0x07)                       -- layer 1: 8 bpp bitmap
+  poke(0x9F3E, PICTURE // 512)
+  poke16(0x9F38, 0)
+  poke16(0x9F3A, 0)
+  picture, picture_t = true, 0
+end
+
+local function hide_picture()
+  if not picture then return end
+  poke(0x9F28, 0x01)
+  vcopy(0x1FA00, PAL_SAVE, 512)
+  poke(0x9F3C, 0x0C)                       -- layer 1: the tile layer again (see init)
+  poke(0x9F3E, TILES // 512)
+  poke16(0x9F3A, (-TOP) & 0x1FF)
+  applied_light, applied_fade = -1, -1     -- the palette is applied again
+  picture, blank = false, 1                -- layer 0 stays off until a frame is drawn in it
+end
+
 local function start_game()
+  hide_picture()
   restarts, frames_played, skipped = 0, 0, 0
   load_room(first_room)
   fade = 0
@@ -1245,6 +1280,7 @@ function init()
   -- keeps room for the game (their compiled code is most of the cart's size)
   make_tiles, make_sprites, make_big = nil, nil, nil
   collectgarbage()
+  show_picture()
 end
 
 function update()
@@ -1261,7 +1297,8 @@ function update()
 
   if mode == "title" then
     light = 0.35 + 0.15 * math.sin(now / 40)
-    -- the secret: hold L and R to choose the first room
+    -- the secret: hold L and R to choose the first room (shown without the picture)
+    if first_room > 1 or (btn(L) and btn(R)) then hide_picture() else show_picture() end
     if btn(L) and btn(R) then
       if btnp(LEFT) then first_room = (first_room - 2) % room_count() + 1 end
       if btnp(RIGHT) then first_room = first_room % room_count() + 1 end
@@ -1272,6 +1309,7 @@ function update()
     if mode_t % 20 == 0 then particles(math.random(40, 280), 230, 4, { 5, 15, 7 }, 1, 1.5) end
     if mode_t > 90 and (btnp(START) or btnp(A) or btnp(B)) then
       mode = "title"; load_room(1); fade = 1
+      show_picture()
     end
   else
     if mode == "play" or mode == "in" then frames_played = frames_played + 1 end
@@ -1462,8 +1500,21 @@ end
 
 function draw()
   -- the title and the ending hide the room: no tile layer, no sprites
+  if picture then
+    -- layer 1 only, from the frame after the picture's palette is in place
+    poke(0x9F28, picture_t > 0 and 0x05 or 0x01)
+    picture_t = picture_t + 1
+    if (now // 30) % 2 == 0 then pal(255, 254, 209, 46)
+    else vcopy(0x1FA00 + 255 * 2, 0x1FA00 + vpeek(PICTURE) * 2, 2) end   -- the margin's colour
+    return
+  end
   local screen = mode == "title" or mode == "end"
-  poke(0x9F28, screen and 0x13 or 0x1F)
+  if blank > 0 then
+    poke(0x9F28, 0x01)
+    blank = blank - 1
+  else
+    poke(0x9F28, screen and 0x13 or 0x1F)
+  end
   if math.abs(light - applied_light) > 0.004 or math.abs(fade - applied_fade) > 0.004 then
     apply_palette(light, fade)
     applied_light, applied_fade = light, fade
@@ -1492,10 +1543,7 @@ function draw()
     rect(16, 50, 288, 140, 1)
     rect(18, 52, 284, 136, 14)
     draw_big("LAMPLIGHTER", 28, 62, 3, 5, 15)
-    text("LIGHT EVERY SCONCE IN THE TOWER", 36, 98, 7)
-    text("ARROWS MOVE AND CLIMB   Z JUMP", 40, 118, 13)
-    text("X LAMP   A HINT   SHIFT RESTART", 36, 130, 13)
-    if first_room > 1 or (btn(L) and btn(R)) then
+    do
       local pick = string.format("< ROOM %02d: %s >", first_room, room_name(first_room))
       text(pick, 160 - #pick * 4, 146, 7)
     end
