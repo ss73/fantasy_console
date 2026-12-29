@@ -70,6 +70,8 @@ run() {   # name, then fcrun arguments
     run keep-title $BUILD/ramparts.cart --frames 120
     run keep-play $BUILD/ramparts.cart --frames 1500 \
         --pads "8*1,0*10,10*1,0*3,100*1,0*3,80*1,0*3,800*1,0*3,100*1,0*3,2*1,0*600,200*1,0*3,2*1"
+    # Teapot: the mesh from the build, turned, culled, lit and sorted in Lua
+    run teapot $BUILD/teapot.cart --frames 200
 } > "$OUT/results.txt"
 
 if [ "$1" = "--update" ]; then
