@@ -151,17 +151,16 @@ Register-level detail: [Register map](#appendix-register-map)
 
 ## BASIC
 
-When no cart autoboots and a keyboard is connected, the console starts in Microsoft BASIC for 6502, version 1.1, released by Microsoft under the MIT license in 2025 ([microsoft/BASIC-M6502](https://github.com/microsoft/BASIC-M6502)). It is extended with console commands, and its floating point runs on the MXU.
+BASIC, chosen in the launcher, is Microsoft BASIC for 6502, version 1.1, released by Microsoft under the MIT license in 2025 ([microsoft/BASIC-M6502](https://github.com/microsoft/BASIC-M6502)). It is extended with console commands, and its floating point runs on the MXU.
 
 **Boot rule**
 
 | Situation at power-on | What starts |
 | --- | --- |
 | A cart is marked to autoboot | The cart |
-| Otherwise, a keyboard is connected | BASIC, at the `READY.` prompt |
-| Otherwise (pads only) | The launcher, since BASIC needs a keyboard |
+| Otherwise | The launcher, with BASIC its first entry, whether or not a keyboard is connected |
 
-The system menu's Start-up page can override this to always start BASIC or always start the launcher. From BASIC, `CARTS` opens the launcher and `CART"name"` starts a cart directly.
+The console doesn't start BASIC by itself when it finds a keyboard: the launcher works with a keyboard or a pad alike, and BASIC is one Enter away. The system menu's Start-up page can make BASIC start instead. From BASIC, `CARTS` opens the launcher and `CART"name"` starts a cart directly.
 
 **Port.** The original source is converted to ca65 syntax and lives in ROM bank 2. BASIC and the kernal share the one 16 KB ROM window, so BASIC calls kernal routines through small trampolines in fixed RAM that switch banks and back, as on the Commander X16; the few dozen extra cycles per call do not matter for BASIC. The I/O hooks are character output to the VDP text layer, keyboard input from the key FIFO, and `LOAD`/`SAVE` through the storage mailbox. Programs live in fixed RAM (`$0400`–`$9EFF`), so the start-up banner reports about 38,000 bytes free.
 
@@ -466,7 +465,7 @@ The system menu belongs to the Pico 2 firmware, not to the running cart: opening
 | Hold 3 s | Quit the cart and return to the launcher |
 | Hold 10 s | Hard reset of the whole console, both Picos (the Pico 2 drives the I/O controller's RUN pin) |
 
-**Pages.** Controllers (slot assignment, Bluetooth pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (BASIC or launcher) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
+**Pages.** Controllers (slot assignment, Bluetooth pairing, button remapping) · Wi-Fi (scan, choose a network, enter the password by pad or keyboard) · Start-up (launcher or BASIC) · Display and audio · Storage · Network access per cart · System (versions, firmware updates).
 
 **Firmware updates.** Both Picos install updates the same way, with the RP2350 boot ROM's A/B partitions and "try before you buy" (datasheet sections 5.1.7 and 5.1.17): the new image is written to the inactive partition and the board reboots into it under a watchdog. The image must confirm itself within 16.7 s, or the boot ROM falls back to the previous one, so an interrupted or bad update reverts on its own. On the Pico 2 this needs the two 512 KB firmware partitions in the flash layout.
 
