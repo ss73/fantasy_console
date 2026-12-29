@@ -51,6 +51,7 @@
 #include "sd.h"
 #include "storage.h"
 #include "luacart.h"
+#include "sidcart.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
 #include "machine.h"
@@ -672,6 +673,8 @@ static COLD const cart_entry *cart_at(int i) {      // (declared with the saves)
 
 static COLD const char *cart_title(int i, char *buf) {      // HEAD's title, or the file's name
     const cart_entry *c = cart_at(i);
+    if (sidcart_title(c->data, c->size, buf) && buf[0])
+        return buf;
     if (c->size >= 8 + 40 && !memcmp(c->data, "HEAD", 4) && !memcmp(c->data + 8, "RCRT", 4)) {
         memcpy(buf, c->data + 16, 32);
         buf[32] = 0;
@@ -681,7 +684,10 @@ static COLD const char *cart_title(int i, char *buf) {      // HEAD's title, or 
     return c->name;
 }
 
-static COLD int head_personality(const uint8_t *d, uint32_t size) {   // 0 the 65C02, 1 Lua, -1 not a cart
+// 0 the 65C02, 1 Lua, 2 a C64 tune (a .sid file: the SID personality plays it), -1 not a cart
+static COLD int head_personality(const uint8_t *d, uint32_t size) {
+    if (size >= 4 && (!memcmp(d, "PSID", 4) || !memcmp(d, "RSID", 4)))
+        return 2;
     if (size < 16 || memcmp(d, "HEAD", 4) || memcmp(d + 8, "RCRT", 4))
         return -1;
     return d[8 + 5] <= 1 ? d[8 + 5] : -1;
@@ -733,6 +739,15 @@ static COLD void lua_end(void) {
     M.now = M.frame_base;
     sync();
     bus_free_run(false);
+}
+
+// A C64 tune (sidcart.c): it plays in machine time through the machine's line hook, from the RAM
+// and its banks, which hold the C64's 64 KB while the 65C02 is stopped
+static sidcart *sid;
+
+static COLD void sid_end(void) {
+    sidcart_stop(sid);
+    sid = NULL;
 }
 
 static COLD void lua_heap_init(void) {
@@ -792,6 +807,7 @@ static COLD void start(int which) {                    // at a frame start
         sd_cart.size = size;
     }
     lua_end();
+    sid_end();
     reset_quietly();
     // loading takes core 0 longer than core 1 can go on without it, so the machine idles meanwhile:
     // the cart starts LOAD_FRAMES later in machine time, and core 1 goes on drawing until then
@@ -806,10 +822,11 @@ static COLD void start(int which) {                    // at a frame start
         assets[h].open = false;
     machine_set_network_allowed(&M, false);
     uint8_t boot = 0;                                  // 0: the kernal starts BASIC
-    bool is_lua = which >= 0 && cart_personality(which) == 1;
+    int personality = which >= 0 ? cart_personality(which) : 0;
+    bool is_lua = personality == 1;
     const uint8_t *code = NULL;
     uint32_t code_len = 0;
-    if (which >= 0) {
+    if (which >= 0 && personality != 2) {
         const uint8_t *d = cart_at(which)->data;
         uint32_t n = cart_at(which)->size, pos = 0;
         while (pos + 8 <= n) {
@@ -857,6 +874,16 @@ static COLD void start(int which) {                    // at a frame start
     in_launcher = false;
     M.frame_base += LOAD_FRAMES * CYCLES_PER_FRAME;
     M.now = M.frame_base;
+    if (personality == 2) {                            // a C64 tune: the 65C02 stays stopped
+        _Static_assert(sizeof M.ram + sizeof M.ram_bank >= 70000, "room for the C64");
+        if (sidcart_size() > sizeof M.ram + sizeof M.ram_bank) {
+            printf("sid: no room\n");
+            want = -2;
+            return;
+        }
+        sid = sidcart_start(&M, M.ram, cart_at(which)->data, cart_at(which)->size);
+        return;
+    }
     if (is_lua) {                                      // Lua from here on: see lua_frame
         lua_heap_init();
         lua_mode = true;
@@ -950,15 +977,19 @@ static COLD void add_entry(int cart_index, const char *title, const char *file) 
     snprintf(e->file, sizeof e->file, "%s", file);
 }
 
-static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const uint8_t head[48]) {
+static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const uint8_t head[128]) {
     if (head_personality(head, size) < 0)
         return;
     char title[33];
-    memcpy(title, head + 16, 32);
-    title[32] = 0;
-    if (!title[0]) {                                   // the file's name without .cart
+    if (!sidcart_title(head, size < 128 ? size : 128, title)) {
+        memcpy(title, head + 16, 32);
+        title[32] = 0;
+    }
+    if (!title[0]) {                                   // the file's name without .cart or .sid
         snprintf(title, sizeof title, "%s", name);
-        title[strlen(title) > 5 ? strlen(title) - 5 : 0] = 0;
+        char *dot = strrchr(title, '.');
+        if (dot)
+            *dot = 0;
     }
     int first = *(int *)ctx, i = entries;              // in order of title among the card's
     add_entry(SD_CART, title, name);
@@ -972,6 +1003,7 @@ static COLD void add_sd_cart(void *ctx, const char *name, uint32_t size, const u
 
 static COLD void enter_launcher(void) {                     // at a frame start
     lua_end();
+    sid_end();
     reset_quietly();                                   // silence, the VDP's registers reset
     M.cpu.stopped = true;
     entries = 0;                                       // the list, with the card's carts
@@ -1518,6 +1550,8 @@ void console_run(void) {
                     machine_raise_irq(&M, IRQ_LINE);
                 if (dl == VBLANK_DVI_LINE)
                     vblank();
+                if (M.line_hook)                       // a C64 tune's play calls (sidcart.c)
+                    M.line_hook(&M, M.frame_hook_ctx, dl, M.frame_base + (uint64_t)(dl + 1) * CYCLES_PER_DVI_LINE);
                 run_until(M.frame_base + (uint64_t)(dl + 1) * CYCLES_PER_DVI_LINE);
                 apu_run_to(&M, M.now);
             }

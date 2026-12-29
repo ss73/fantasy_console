@@ -3,7 +3,7 @@
    the machine's RAM banks and ROM copies. It comes before .text, so these sections are taken here:
    functions marked COLD (fast.h), the USB stack, stdio and printf, the SDK's clock, timer and
    start-up code, the soft float and double library, the C library but memcpy, memset and memmove,
-   Lua with its cart runtime (code and constants), the link to the I/O controller with the UART
+   Lua with its cart runtime (code and constants), the SID personality, the link to the I/O controller with the UART
    and DMA drivers, the microSD card's file system (FatFs) with the SPI driver (its time-critical
    code too: only core 0 uses it, away from the video), and the console's strings (its launcher and
    status output). Anything the video, the chips or the CPU run stays in SRAM.
@@ -55,6 +55,8 @@ SECTIONS
         *libgcc.a:libunwind.o(.text*)
         *liblua.a:*(.text* .rodata*)
         *luacart.c.o(.text* .rodata*)
+        *sidcart.c.o(.text* .rodata*)
+        *sidplay.c.o(.text* .rodata*)
         *link.c.o(.text* .rodata*)
         *hardware_uart*(.text*)
         *hardware_dma*(.text*)

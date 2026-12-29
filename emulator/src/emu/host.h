@@ -1,5 +1,5 @@
 /* Desktop host services shared by the SDL and headless frontends: program
- * loading (.cart, .prg, raw .bin), the storage backend (cart assets, an
+ * loading (.cart, .sid, .prg, raw .bin), the storage backend (cart assets, an
  * asset folder, save files) and the boot handoff to the kernal. */
 #ifndef EMU_HOST_H
 #define EMU_HOST_H
@@ -29,6 +29,11 @@ typedef struct emu_host {
     char *lua_code;
     size_t lua_len;
     struct luacart *lua;
+    /* SID personality: the .sid file and its player */
+    uint8_t *sid_data;
+    uint32_t sid_len;
+    struct sidcart *sid;
+    void *sid_mem;
     machine *m;
 } emu_host;
 

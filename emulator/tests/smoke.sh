@@ -72,6 +72,9 @@ run() {   # name, then fcrun arguments
         --pads "8*1,0*10,10*1,0*3,100*1,0*3,80*1,0*3,800*1,0*3,100*1,0*3,2*1,0*600,200*1,0*3,2*1"
     # Teapot: the mesh from the build, turned, culled, lit and sorted in Lua
     run teapot $BUILD/teapot.cart --frames 200
+    # SID personality: a C64 tune from a .sid file, its screen and its sound
+    run sid ../firmware/sid/console_test.sid --frames 180 --wav "$OUT/sid.wav"
+    echo "sid-audio $(shasum -a 256 "$OUT/sid.wav" | cut -d' ' -f1)"
 } > "$OUT/results.txt"
 
 if [ "$1" = "--update" ]; then

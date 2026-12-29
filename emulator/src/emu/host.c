@@ -24,6 +24,7 @@
 #include "basicfs.h"
 #include "net.h"
 #include "luacart.h"
+#include "sidcart.h"
 
 static emu_host *g_host;            /* the host of the loaded program (one machine per process) */
 
@@ -140,12 +141,23 @@ void emu_host_init(emu_host *h, host_if *hi)
     emu_net_install(hi);                    /* the modem's TCP connection */
 }
 
+static void stop_sid(emu_host *h)
+{
+    sidcart_stop(h->sid);
+    h->sid = NULL;
+}
+
 void emu_host_close(emu_host *h)
 {
     luacart_stop(h->lua);
     h->lua = NULL;
     free(h->lua_code);
     h->lua_code = NULL;
+    stop_sid(h);
+    free(h->sid_data);
+    h->sid_data = NULL;
+    free(h->sid_mem);
+    h->sid_mem = NULL;
     for (int i = 0; i < EMU_MAX_OPEN; i++)
         if (h->open[i].used && h->open[i].f != h->cart) fclose(h->open[i].f);
     if (h->cart) fclose(h->cart);
@@ -160,6 +172,14 @@ static void start_lua(emu_host *h)
     luacart_stop(h->lua);
     h->lua = luacart_start(h->m, h->lua_code, h->lua_len, h->title[0] ? h->title : "cart", err, sizeof err);
     if (!h->lua) fprintf(stderr, "lua: %s\n", err);
+}
+
+/* (Re)starts the tune of a .sid file. */
+static void start_sid(emu_host *h)
+{
+    stop_sid(h);
+    if (!h->sid_mem) h->sid_mem = malloc(sidcart_size());
+    if (h->sid_mem) h->sid = sidcart_start(h->m, h->sid_mem, h->sid_data, h->sid_len);
 }
 
 /* ---- loading ------------------------------------------------------------- */
@@ -328,6 +348,9 @@ int emu_load_program(machine *m, emu_host *h, const char *path, char *err, size_
     h->lua = NULL;
     free(h->lua_code);
     h->lua_code = NULL;
+    stop_sid(h);
+    free(h->sid_data);
+    h->sid_data = NULL;
     if (!path) { emu_reset(m); return 0; }
 
     long n;
@@ -342,6 +365,15 @@ int emu_load_program(machine *m, emu_host *h, const char *path, char *err, size_
     machine_set_network_allowed(m, true);   /* programs without a cart header may use it */
     if (!strcmp(ext, "cart")) {
         rc = load_cart(m, h, path, buf, n, err, errlen);
+    } else if (!strcmp(ext, "sid")) {          /* a C64 tune: the SID personality plays it */
+        char title[33];
+        if (!sidcart_title(buf, (uint32_t)n, title)) { snprintf(err, errlen, "%s: not a SID file", path); rc = -1; }
+        else {
+            snprintf(h->title, sizeof h->title, "%s", title);
+            h->sid_data = buf;
+            h->sid_len = (uint32_t)n;
+            buf = NULL;                     /* kept: the player restarts songs from it */
+        }
     } else if (!strcmp(ext, "prg")) {
         if (n < 3) { snprintf(err, errlen, "%s: too short for a .prg", path); rc = -1; }
         else {
@@ -362,6 +394,7 @@ int emu_load_program(machine *m, emu_host *h, const char *path, char *err, size_
     m->ram[0x0206] = (uint8_t)(g_boot_addr >> 8);
     cpu_reset(&m->cpu);
     if (h->lua_code) start_lua(h);          /* Lua personality: the 6502 stays halted */
+    if (h->sid_data) start_sid(h);          /* SID personality: so does it here */
     return 0;
 }
 
@@ -372,6 +405,7 @@ void emu_reset(machine *m)
     m->ram[0x0205] = (uint8_t)g_boot_addr;
     m->ram[0x0206] = (uint8_t)(g_boot_addr >> 8);
     if (g_host && g_host->m == m && g_host->lua_code) start_lua(g_host);
+    if (g_host && g_host->m == m && g_host->sid_data) start_sid(g_host);
 }
 
 /* ---- PNG writer (stored deflate blocks, no compression library) ---------- */

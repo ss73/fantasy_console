@@ -13,9 +13,9 @@ bool storage_present(void);
 // One line on the card for the status output: its size, type and how many carts /carts holds
 const char *storage_status(void);
 
-// The carts in /carts: calls fn for each .cart file with its name, size and first 48 bytes (its
+// The carts in /carts: calls fn for each .cart or .sid file with its name, size and first 128 bytes (its
 // HEAD chunk when it is a cart); returns how many, -1 without a card or folder
-typedef void (*storage_cart_fn)(void *ctx, const char *name, uint32_t size, const uint8_t head[48]);
+typedef void (*storage_cart_fn)(void *ctx, const char *name, uint32_t size, const uint8_t head[128]);
 int storage_list_carts(storage_cart_fn fn, void *ctx);
 // Whether /carts holds NAME
 bool storage_has_cart(const char *name);

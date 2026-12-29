@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cpu65c02.h"
+#include "../core/cpu65c02.h"
 
 // A PSID player: the tune's own 6502 code runs on the emulator's CPU core against a 64 KB C64
 // memory image, and its SID register writes come out as APU register writes. Plain C with no

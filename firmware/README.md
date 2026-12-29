@@ -88,7 +88,7 @@ come next.
 - **SID player** (`src/sidplayer.c`, `cmake -DCONSOLE_SID=1`, and
   `-DCONSOLE_SID_FILE=tune.sid` for a tune of your own): plays a PSID tune,
   the tune's own 6502 code running on the emulator's CPU core against a 64 KB
-  C64 memory image (`src/sidplay.c`), and shows each voice's note, waveform,
+  C64 memory image (`emulator/src/emu/sidplay.c`), and shows each voice's note, waveform,
   envelope and pulse width and the filter's settings on the text layer. Every
   SID register write becomes APU writes through the I/O page at its moment on
   the C64's clock: SID voices 1–3 play on APU voices 0–2, voice 3 also
@@ -214,7 +214,7 @@ screen /dev/cu.usbmodem* 115200      # Ctrl-A then K to quit
 | `src/hdmi.c` | HDMI packets, TERC4 and BCH encoding, and the line builder |
 | `src/audio.c` | The APU mixer on core 1, its sample ring and the start-up jingle |
 | `src/blit.c` | The blitter's job queue on core 1, and `TRI` spans from core 0 |
-| `src/sidplay.c` | The PSID player: a C64 around the tune's code, SID writes to APU writes |
+| `../emulator/src/emu/sidplay.c` | The PSID player: a C64 around the tune's code, SID writes to APU writes |
 | `src/sidplayer.c` | The SID player demo's program and screen |
 | `src/sid_tune.S` | The SID player's tune, built in |
 | `sid/` | `make_tune.py` and `tune.s`: our test tune and its player, built into `console_test.sid` with `tools/cc65` |

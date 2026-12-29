@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include "launcher.h"
+#include "sidcart.h"
 
 #define LABEL_W     128
 #define LABEL_H     96
@@ -41,6 +42,14 @@ static void read_cart_info(launcher_entry *e, const char *path)
     if (e->prg) return;
     FILE *f = fopen(path, "rb");
     if (!f) return;
+    uint8_t sid[0x76];                      /* a C64 tune: its title */
+    char title[33];
+    if (fread(sid, 1, sizeof sid, f) == sizeof sid && sidcart_title(sid, sizeof sid, title)) {
+        if (title[0]) snprintf(e->title, sizeof e->title, "%s", title);
+        fclose(f);
+        return;
+    }
+    rewind(f);
     uint8_t h[8];
     bool first = true;
     while (fread(h, 1, 8, f) == 8) {
@@ -80,7 +89,7 @@ int launcher_open(launcher *l, const char *dir)
     while ((de = readdir(d)) != NULL) {
         const char *dot = strrchr(de->d_name, '.');
         if (de->d_name[0] == '.' || !dot) continue;
-        bool cart = !strcmp(dot, ".cart"), prg = !strcmp(dot, ".prg");
+        bool cart = !strcmp(dot, ".cart") || !strcmp(dot, ".sid"), prg = !strcmp(dot, ".prg");
         if (!cart && !prg) continue;
         if (strlen(de->d_name) >= sizeof l->items[0].file) continue;
         if (l->count == cap) {

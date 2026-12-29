@@ -117,8 +117,8 @@ $(BUILD)/lua/%.o: third_party/lua/%.c | $(BUILD)/lua
 $(BUILD)/liblua.a: $(LUA_OBJ)
 	ar rcs $@ $^
 
-EMU    += src/emu/luacart.c
-CORE_H += src/emu/luacart.h
+EMU    += src/emu/luacart.c src/emu/sidcart.c src/emu/sidplay.c
+CORE_H += src/emu/luacart.h src/emu/sidcart.h src/emu/sidplay.h
 LUA_CFLAGS := -Ithird_party/lua
 
 # ---- programs ---------------------------------------------------------------

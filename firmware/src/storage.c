@@ -19,9 +19,9 @@ static FATFS fs;
 static bool mounted;
 static char status[80] = "sd: not looked for yet";
 
-static COLD bool is_cart_name(const char *n) {
-    size_t len = strlen(n);                            // not the Mac's ._ files beside each one
-    return n[0] != '.' && len > 5 && !strcasecmp(n + len - 5, ".cart");
+static COLD bool is_cart_name(const char *n) {     // a cart, or a C64 tune the SID personality plays
+    size_t len = strlen(n);                            // (not the Mac's ._ files beside each one)
+    return n[0] != '.' && ((len > 5 && !strcasecmp(n + len - 5, ".cart")) || (len > 4 && !strcasecmp(n + len - 4, ".sid")));
 }
 
 static COLD int count_carts(void) {
@@ -101,7 +101,7 @@ COLD int storage_list_carts(storage_cart_fn fn, void *ctx) {
     while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
         if ((fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !is_cart_name(fi.fname))
             continue;                                  // the Mac's ._ files are hidden
-        uint8_t head[48];
+        uint8_t head[128];
         memset(head, 0, sizeof head);
         snprintf(path, sizeof path, "/carts/%s", fi.fname);
         FIL f;

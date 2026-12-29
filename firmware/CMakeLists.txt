@@ -74,7 +74,8 @@ if(CONSOLE_CPUBENCH)
         OBJECT_DEPENDS ${CPUBENCH_FILE})
 endif()
 if(CONSOLE_SID)
-    target_sources(console PRIVATE src/sidplayer.c src/sidplay.c src/sid_tune.S ${CORE}/cpu65c02.c)
+    target_sources(console PRIVATE src/sidplayer.c ../emulator/src/emu/sidplay.c src/sid_tune.S ${CORE}/cpu65c02.c)
+    target_include_directories(console PRIVATE ../emulator/src/emu)
     set_source_files_properties(src/sid_tune.S PROPERTIES
         COMPILE_DEFINITIONS "SID_FILE=\"${CONSOLE_SID_FILE}\""
         OBJECT_DEPENDS ${CONSOLE_SID_FILE})
@@ -133,6 +134,10 @@ if(CONSOLE_MACHINE)
     # string hashes from a fixed seed rather than the time: a cart allocates the same way every run
     target_compile_definitions(lua PRIVATE "luai_makeseed(L)=0")
     target_sources(console PRIVATE src/lheap.c ../emulator/src/emu/luacart.c)
+    # C64 tunes (.sid files): the emulator's SID personality, in flash too
+    target_sources(console PRIVATE ../emulator/src/emu/sidcart.c ../emulator/src/emu/sidplay.c)
+    set_source_files_properties(../emulator/src/emu/sidcart.c PROPERTIES
+        COMPILE_DEFINITIONS "font_8x8=console_font;palette_rgb565=console_palette")
     target_include_directories(console PRIVATE ${LUA} ../emulator/src/emu)
     set_source_files_properties(../emulator/src/emu/luacart.c PROPERTIES
         COMPILE_DEFINITIONS "font_8x8=console_font;palette_rgb565=console_palette")
