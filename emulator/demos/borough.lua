@@ -28,7 +28,11 @@
 --   VDP's data port;
 -- - 8 bpp hardware sprites for the cursor, the smoke and the flames; the
 --   cars are blitted into the bitmap in depth order so buildings hide them,
---   and only the patch around each moving car is drawn again;
+--   and only the patch around each moving car is drawn again; the screen
+--   is on show while Lua draws (on the console Lua takes most of a frame), so
+--   each patch is put together in spare VRAM and copied in with one blit, and
+--   when the view scrolls the picture is moved by copies and only the edges
+--   coming into view are drawn;
 -- - the 4-voice sound chip for a little tune and the effects.
 --
 -- Graphics: Kenney's Isometric Roads, Isometric Buildings and Isometric City
@@ -114,6 +118,7 @@ local TOP, BAR = 12, 28                   -- status bar and tool bar heights
 local VIEW_Y, VIEW_H = TOP, 240 - TOP - BAR
 local SHEET = 0x12C00                     -- the graphics in VRAM, after the 8 bpp screen
 local SPR = 0x1FC00                       -- sprite attributes
+local SCRATCH, SCRATCH_SIZE = 0x1F6C0, 0x1FA00 - 0x1F6C0   -- the VRAM left after the sheet
 
 local GRASS, WATER, ROAD, TREES, HOME, SHOP, WORK, PARK, STATION = 0, 1, 2, 3, 4, 5, 6, 7, 8
 local DX = { [0] = -1, 0, 1, 0 }          -- N, E, S, W: N is up-left on screen,
@@ -484,7 +489,9 @@ local function draw_cells(x0, y0, x1, y1)
   local dhi = math.min(2 * N - 2, (y1 + 72 - camy) // 8 + 1)
   for d = dlo, dhi do
     local sy = d * 8 + camy
-    for gx = math.max(0, d - N + 1), math.min(d, N - 1) do
+    -- sx = (2 gx - d) * 16 + camx: only the cells in the rectangle's columns
+    for gx = math.max(0, d - N + 1, ((x0 - 32 - camx) // 16 + d) // 2),
+             math.min(d, N - 1, ((x1 - camx) // 16 + d) // 2 + 1) do
       local gy = d - gx
       local sx = (gx - gy) * 16 + camx
       if sx > x0 - 32 and sx < x1 then draw_cell(gx, gy, sx - x0, sy - y0) end
@@ -512,14 +519,72 @@ local function draw_map()
   end
 end
 
--- draw a rectangle of the map again (clipped to the view)
+-- draw a rectangle of the map again (clipped to the view). The screen is on
+-- show while Lua draws, so each piece is put together in the scratch area and
+-- copied in with one blit: the screen shows the old piece or the new one,
+-- never the sky between them.
 local function repair(x0, y0, x1, y1)
   x0, y0 = math.max(0, x0), math.max(0, y0)
   x1, y1 = math.min(320, x1), math.min(view_h, y1)
-  if x1 <= x0 or y1 <= y0 then return end
-  target(view_y + y0, y1 - y0, x0, x1 - x0)
-  fill(0, 0, x1 - x0, y1 - y0, C.SKY)
-  draw_cells(x0, y0, x1, y1)
+  local w, h = x1 - x0, y1 - y0
+  if w <= 0 or h <= 0 then return end
+  local tw = math.min(w, math.max(32, SCRATCH_SIZE // h))   -- pieces that fit the scratch area
+  local th = math.min(h, SCRATCH_SIZE // tw)
+  for y = y0, y1 - 1, th do
+    local bh = math.min(th, y1 - y)
+    for x = x0, x1 - 1, tw do
+      local bw = math.min(tw, x1 - x)
+      reg24(0x9F43, SCRATCH); poke16(0x9F4C, bw)
+      poke16(0x9F5C, bw); poke16(0x9F5E, bh)
+      clip_w, clip_h = bw, bh
+      fill(0, 0, bw, bh, C.SKY)
+      draw_cells(x, y, x + bw, y + bh)
+      target(view_y, view_h)                -- then one COPY onto the screen
+      poke(0x9F50, 0x09); poke(0x9F51, 0)
+      reg24(0x9F40, SCRATCH); poke16(0x9F4A, bw)
+      poke16(0x9F46, bw); poke16(0x9F48, bh)
+      poke16(0x9F54, x); poke16(0x9F56, y)
+      poke16(0x9F58, 0); poke16(0x9F5A, 0)
+      poke(0x9F52, 1)
+    end
+  end
+end
+
+-- the camera moved by dx, dy: move the picture with it and draw only what
+-- comes into view. The copies go in bands no taller (or wider) than the move,
+-- so none reads what another has written.
+local function band(sx, sy, tx, ty, w, h)   -- one copy of the shift
+  poke16(0x9F46, w); poke16(0x9F48, h)
+  poke16(0x9F54, tx); poke16(0x9F56, ty); poke16(0x9F58, sx); poke16(0x9F5A, sy)
+  poke(0x9F52, 1)
+end
+
+local function shift_map(dx, dy)
+  local h = view_h
+  if math.abs(dx) >= 320 or math.abs(dy) >= h then draw_map(); return end
+  for n = 1, #drawn do
+    local r = drawn[n]
+    if r.c then r.x, r.y = r.x + dx, r.y + dy end
+  end
+  target(view_y, h)
+  poke(0x9F50, 0x09); poke(0x9F51, 0)
+  reg24(0x9F40, view_y * 320); poke16(0x9F4A, 320)
+  local w, sx, tx = 320 - math.abs(dx), math.max(0, -dx), math.max(0, dx)
+  if dy > 0 then                            -- down: from the bottom up
+    local y = h
+    while y > dy do local bh = math.min(dy, y - dy); y = y - bh; band(sx, y - dy, tx, y, w, bh) end
+  elseif dy < 0 then                        -- up: from the top down
+    local y = 0
+    while y < h + dy do local bh = math.min(-dy, h + dy - y); band(sx, y - dy, tx, y, w, bh); y = y + bh end
+  elseif dx > 0 then                        -- right: from the right
+    local x = 320
+    while x > dx do local bw = math.min(dx, x - dx); x = x - bw; band(x - dx, 0, x, 0, bw, h) end
+  elseif dx < 0 then                        -- left: from the left
+    local x = 0
+    while x < 320 + dx do local bw = math.min(-dx, 320 + dx - x); band(x - dx, 0, x, 0, bw, h); x = x + bw end
+  end
+  if dx > 0 then repair(0, 0, dx, h) elseif dx < 0 then repair(320 + dx, 0, 320, h) end
+  if dy > 0 then repair(0, 0, 320, dy) elseif dy < 0 then repair(0, h + dy, 320, h) end
 end
 
 -- after the cars have moved: mend the map where any car was or now is
@@ -693,6 +758,45 @@ end
 -- ======================================================================= messages and bars
 local msg, msg_t = nil, 0
 local top_dirty, bar_dirty, map_dirty = true, true, true
+
+-- cells whose picture has changed, drawn again in the next frame
+local touched = {}
+local PIC_TOP = 0                         -- the tallest picture's top, above its tile corner
+for _, a in pairs(ATLAS) do PIC_TOP = math.min(PIC_TOP, pic_top(a)) end
+local function touch(i) touched[i] = true end
+local function repair_touched()
+  for i in pairs(touched) do
+    local sx, sy = cell_screen(cell_xy(i))
+    repair(sx, sy + PIC_TOP, sx + 32, sy + 16)
+    touched[i] = nil
+  end
+end
+
+-- which lots a road reaches: the zones whose marker colour changes are drawn
+-- again. The served bits (one per cell, four cells to a word of M) are packed
+-- before, 16 words' worth to an integer, and compared after.
+local before = {}
+local function served_bits(w)
+  local v = M[w]
+  return ((v >> 15) & 1) | ((v >> 30) & 2) | ((v >> 45) & 4) | ((v >> 60) & 8)
+end
+local function recompute_access_touch()
+  for k = 1, N * N // 64 do before[k] = 0 end
+  for w = 1, N * N // 4 do
+    local k = (w - 1) // 16 + 1
+    before[k] = before[k] | (served_bits(w) << ((w - 1) % 16 * 4))
+  end
+  recompute_access()
+  for w = 1, N * N // 4 do
+    local diff = served_bits(w) ~ ((before[(w - 1) // 16 + 1] >> ((w - 1) % 16 * 4)) & 15)
+    if diff ~= 0 then
+      for c = 0, 3 do
+        if (diff >> c) & 1 == 1 then touch((w - 1) * 4 + c + 1) end
+      end
+    end
+  end
+end
+
 local function say(s, frames) msg, msg_t, bar_dirty = s, frames or 180, true end
 
 local function commas(n)
@@ -838,9 +942,14 @@ local function apply(tool_i, quiet)
     sfx("doze")
   end
   if k == ROAD or kind[i] == ROAD then access_dirty = true end
-  if access_dirty then recompute_access() end
+  if access_dirty then recompute_access_touch() end
   tally()
-  map_dirty, top_dirty, bar_dirty = true, true, true
+  touch(i)                                -- and its neighbours: roads and water join up
+  for d = 0, 3 do
+    local j = neighbour(i, d)
+    if j then touch(j) end
+  end
+  top_dirty, bar_dirty = true, true
   return true
 end
 
@@ -853,19 +962,19 @@ local function grow()
       local l = lvl[i]
       local d = k == HOME and T.rd or k == SHOP and T.cd or T.id
       if not served[i] then
-        if l > 0 and math.random() < 0.2 then lvl[i] = l - 1; map_dirty = true end
+        if l > 0 and math.random() < 0.2 then lvl[i] = l - 1; touch(i) end
       else
         local cap = level_cap(i, k)
         if l > cap and math.random() < 0.08 then
-          lvl[i] = l - 1; map_dirty = true
+          lvl[i] = l - 1; touch(i)
         elseif d > 0 and l < cap and math.random() < 0.02 + d * 0.12 then
-          lvl[i] = l + 1; map_dirty = true
+          lvl[i] = l + 1; touch(i)
           if l == 0 then var[i] = math.random(0, 127) end
           local gx, gy = cell_xy(i)
           local sx, sy = cell_screen(gx, gy)
           if sx > 0 and sx < 288 and sy > 0 and sy < VIEW_H then seen = true end
         elseif d < -0.5 and l > 0 and math.random() < 0.04 then
-          lvl[i] = l - 1; map_dirty = true
+          lvl[i] = l - 1; touch(i)
         end
       end
     end
@@ -888,7 +997,7 @@ local function fire_month()
       saved = saved + 1
     else
       if kind[i] == TREES then kind[i] = GRASS else lvl[i] = 0; lost = lost + 1 end
-      map_dirty = true
+      touch(i)
       for d = 0, 3 do
         local j = neighbour(i, d)
         if j and not fires[j] and burnable(j) then
@@ -929,7 +1038,7 @@ local function fire_month()
 end
 
 local function month()
-  if access_dirty then recompute_access() end
+  if access_dirty then recompute_access_touch() end
   tally()
   if grow() then sfx("grow") end
   tally()
@@ -1437,6 +1546,7 @@ function draw()
   end
   if mode ~= "play" then return end
   -- glide the camera towards where it is heading
+  local dx, dy = 0, 0
   if camx ~= tcamx or camy ~= tcamy then
     local function step(a, b)
       local d = b - a
@@ -1445,12 +1555,20 @@ function draw()
       if math.abs(s) < 4 then s = math.abs(d) < 4 and d or (d > 0 and 4 or -4) end
       return a + s
     end
+    local ox, oy = camx, camy
     camx, camy = step(camx, tcamx), step(camy, tcamy)
-    map_dirty = true
+    dx, dy = camx - ox, camy - oy
   end
   local running = T.speed > 0
   update_traffic(running)
-  if map_dirty then draw_map(); map_dirty = false else refresh_cars() end
+  if map_dirty then
+    draw_map(); map_dirty = false
+    for i in pairs(touched) do touched[i] = nil end
+  else
+    if dx ~= 0 or dy ~= 0 then shift_map(dx, dy) end
+    repair_touched()
+    refresh_cars()
+  end
   if top_dirty then draw_top(); top_dirty = false end
   if bar_dirty then draw_bar(); bar_dirty = false end
 

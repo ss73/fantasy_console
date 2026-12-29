@@ -21,7 +21,9 @@
 -- - layer 1 as an 8 bpp bitmap with all 256 colours, the board drawn once
 --   with pixel-mode KEY blits from a sheet in VRAM;
 -- - the monsters blitted into that bitmap in depth order, so towers in front
---   hide them, with only the patch around each one drawn again each frame;
+--   hide them, with only the patch around each one drawn again each frame,
+--   put together in spare VRAM and copied in with one blit so the screen
+--   (on show while Lua draws) never shows a patch half drawn;
 -- - 8 bpp hardware sprites for the cursor, the range ring, the shots and the
 --   explosions;
 -- - the 4-voice sound chip for a march and the effects.
@@ -74,6 +76,7 @@ local C = { BLACK = 227, WHITE = 228, INK = 229, PANEL = 230, EDGE = 231, GREY =
 -- ATLAS END
 
 local SHEET, SPR = 0x12C00, 0x1FC00       -- the graphics in VRAM; sprite attributes
+local SCRATCH, SCRATCH_SIZE = 0x1AC00, 0x1FA00 - 0x1AC00   -- free VRAM after the sheet
 local TOP, BAR = 12, 28                   -- status bar and tool bar heights
 local VIEW_Y, VIEW_H = TOP, 240 - TOP - BAR
 local N = 10                              -- the board is N x N tiles
@@ -419,14 +422,30 @@ local function draw_board()
   draw_cells(0, 0, 320, view_h)
 end
 
--- draw a rectangle of the board again (clipped to the view)
+-- draw a rectangle of the board again (clipped to the view). The screen is
+-- on show while Lua draws, so the rectangle is put together off screen and
+-- copied in with one blit: the screen shows the old patch or the new one,
+-- never the sky between them.
 local function repair(x0, y0, x1, y1)
   x0, y0 = math.max(0, x0), math.max(0, y0)
   x1, y1 = math.min(320, x1), math.min(view_h, y1)
-  if x1 <= x0 or y1 <= y0 then return end
-  target(view_y + y0, y1 - y0, x0, x1 - x0)
-  fill(0, 0, x1 - x0, y1 - y0, C.SKY)
-  draw_cells(x0, y0, x1, y1)
+  local w, h = x1 - x0, y1 - y0
+  if w <= 0 or h <= 0 then return end
+  local th = math.min(h, SCRATCH_SIZE // w)   -- in bands that fit the scratch area
+  for y = y0, y1 - 1, th do
+    local bh = math.min(th, y1 - y)
+    reg24(0x9F43, SCRATCH); poke16(0x9F4C, w)
+    poke16(0x9F5C, w); poke16(0x9F5E, bh)
+    fill(0, 0, w, bh, C.SKY)
+    draw_cells(x0, y, x1, y + bh)
+    target(view_y, view_h)                  -- then one COPY onto the screen
+    poke(0x9F50, 0x09); poke(0x9F51, 0)
+    reg24(0x9F40, SCRATCH); poke16(0x9F4A, w)
+    poke16(0x9F46, w); poke16(0x9F48, bh)
+    poke16(0x9F54, x0); poke16(0x9F56, y)
+    poke16(0x9F58, 0); poke16(0x9F5A, 0)
+    poke(0x9F52, 1)
+  end
 end
 
 -- may a monster be drawn at x, y? Not under the title's panels

@@ -272,8 +272,11 @@ typedef struct machine {
     /* per-frame profile in CPU cycles: CPU working, CPU waiting, blitter, MXU */
     uint64_t prof[4], prof_last[4];
 
-    /* Called at the start of every frame; the Lua personality runs here. */
+    /* Called at the start of every frame (the firmware's Lua personality), or
+     * at the start of every DVI line with the cycle the line ends at (the
+     * emulator's: Lua takes machine time, so the picture is drawn meanwhile) */
     void (*frame_hook)(struct machine *m, void *ctx);
+    void (*line_hook)(struct machine *m, void *ctx, int dvi_line, uint64_t line_end);
     void *frame_hook_ctx;
 } machine;
 

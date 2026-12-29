@@ -75,6 +75,8 @@ bool machine_run_frame(machine *m)
                 if (m->vdp.collisions) irq |= IRQ_SPRCOL;
                 machine_raise_irq(m, irq);
             }
+            if (m->line_hook)
+                m->line_hook(m, m->frame_hook_ctx, dl, m->frame_base + (uint64_t)(dl + 1) * CYCLES_PER_DVI_LINE);
         }
         if (!run_until(m, m->frame_base + (uint64_t)(dl + 1) * CYCLES_PER_DVI_LINE)) {
             m->dbg_stopped = true;

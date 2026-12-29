@@ -1118,10 +1118,12 @@ static void vblank(void) {
 // in the queue waits behind it) and runs update() and draw() into the other one, in real time. A
 // frame that takes longer leaves the last one on screen until it is done
 static void lua_frame(void) {
+    // the hook starts with the frame's picture drawn: it writes the palette and the sprite table
+    // straight into VRAM, which must not change under core 1's lines
     uint64_t c = bus_core1_pos(), f = c / CYCLES_PER_FRAME;
-    uint64_t last_lines = f * CYCLES_PER_FRAME + (uint64_t)(SCREEN_H - 4) * 2 * CYCLES_PER_DVI_LINE;
-    if (c < last_lines)
-        bus_wait_core1(last_lines);
+    uint64_t blank = f * CYCLES_PER_FRAME + (uint64_t)SCREEN_H * 2 * CYCLES_PER_DVI_LINE;
+    if (c < blank)
+        bus_wait_core1(blank);
     uint64_t next = (f + 1) * CYCLES_PER_FRAME - base; // machine cycle of the next frame's start
     if (M.now < next - 1)
         M.now = next - 1;

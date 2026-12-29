@@ -4,7 +4,10 @@
  * loads and stores, plus helpers that are a few register writes each.
  * Drawing helpers target layer 0, a 320x240 4 bpp bitmap that is double
  * buffered: at the start of every frame the finished buffer is shown and
- * update() and draw() fill the other one.
+ * update() and draw() fill the other one. The palette and the sprite table
+ * are buffered the same way: Lua changes a copy, shown with the bitmap, so a
+ * frame never shows them half changed (the firmware runs Lua while the
+ * picture is drawn).
  *
  * Only the safe standard libraries are open (base, string, table, math,
  * utf8, coroutine), the heap is limited to 192 KB, and math.random starts
@@ -27,10 +30,30 @@ void *luacart_realloc(void *p, size_t n);
 void luacart_free(void *p);
 #define VRAM(m) luacart_vram(m)
 #else
+/* The emulator runs Lua in machine time, as the console does: each VM instruction takes
+ * LUA_CYCLES / LUA_STEP cycles and an access to the chips IO_CYCLES (fitted to the console's
+ * loads), plus any wait for the chips as a 65C02's (m->stall), and update() and draw() start in the vertical blank and go on while
+ * the picture is drawn. */
 #define VRAM(m) ((m)->vdp.vram)
-static void luacart_vram_sync(machine *m) { blit_flush(m); }
 #define luacart_realloc realloc
 #define luacart_free free
+#define LUA_STEP     64                      /* VM instructions between clock updates */
+#define LUA_CYCLES   80                      /* their machine cycles */
+#define IO_CYCLES    8                       /* an access to the chips from Lua */
+static void settle(machine *m)               /* the access, its wait for the chips, then what is due */
+{
+    m->now += IO_CYCLES;
+    m->prof[PROF_CPU] += IO_CYCLES;
+    m->now += m->stall;
+    m->prof[PROF_IDLE] += m->stall;
+    m->stall = 0;
+    blit_update(m);
+}
+static void luacart_vram_sync(machine *m) { blit_flush(m); settle(m); }
+static void io_write(machine *m, uint8_t a, uint8_t v) { machine_io_write_internal(m, a, v); settle(m); }
+static uint8_t io_read(machine *m, uint8_t a) { uint8_t v = machine_io_read_internal(m, a); settle(m); return v; }
+#define machine_io_write_internal io_write
+#define machine_io_read_internal io_read
 #endif
 
 /* layer 0's and the display's registers on the I/O page */
@@ -48,6 +71,8 @@ extern const unsigned char palette_rgb565[512];
 #define BUF1         0x09600
 #define ROW_BYTES    160
 #define SPRITE_GFX   0x14000                 /* spr() tiles: 16x16, 4 bpp, 128 bytes */
+#define SHADOW       0x1FA00                 /* palette and sprite table: Lua writes a copy */
+#define SHADOW_SIZE  (VRAM_SIZE - SHADOW)
 
 struct luacart {
     machine *m;
@@ -58,6 +83,11 @@ struct luacart {
     uint16_t pad_now;
     bool failed;
     char error[160];
+    lua_State *co;                           /* the emulator: runs each frame's update() and draw() */
+    bool busy;                               /* ...and has not finished this one */
+    int phase;                               /* 1 in update(), 2 in draw() */
+    uint64_t line_end;                       /* the coroutine yields here */
+    uint8_t shadow[SHADOW_SIZE];             /* VRAM from SHADOW up, as the next frame shows it */
 };
 
 static luacart *cart_of(lua_State *L)
@@ -121,12 +151,19 @@ static uint32_t vaddr(lua_State *L, int arg)
     return (uint32_t)a;
 }
 
-static int l_vpeek(lua_State *L) { lua_pushinteger(L, VRAM(cart_of(L)->m)[vaddr(L, 1)]); return 1; }
+static uint8_t *vbyte(luacart *c, uint32_t a)    /* the byte Lua sees at VRAM address a */
+{
+    return a >= SHADOW ? &c->shadow[a - SHADOW] : &VRAM(c->m)[a];
+}
+
+static int l_vpeek(lua_State *L) { lua_pushinteger(L, *vbyte(cart_of(L), vaddr(L, 1))); return 1; }
 static int l_vpoke(lua_State *L)
 {
     luacart *c = cart_of(L);
-    luacart_vram_sync(c->m);                        /* never write under a running blit */
-    VRAM(c->m)[vaddr(L, 1)] = (uint8_t)luaL_checkinteger(L, 2);
+    uint32_t a = vaddr(L, 1);
+    if (a < SHADOW)
+        luacart_vram_sync(c->m);                    /* never write under a running blit */
+    *vbyte(c, a) = (uint8_t)luaL_checkinteger(L, 2);
     return 0;
 }
 static int l_vcopy(lua_State *L)
@@ -136,7 +173,12 @@ static int l_vcopy(lua_State *L)
     lua_Integer n = luaL_checkinteger(L, 3);
     luaL_argcheck(L, n >= 0 && dst + n <= VRAM_SIZE && src + n <= VRAM_SIZE, 3, "VRAM range out of bounds");
     luacart_vram_sync(c->m);
-    memmove(&VRAM(c->m)[dst], &VRAM(c->m)[src], (size_t)n);
+    if (dst + n <= SHADOW && src + n <= SHADOW)
+        memmove(&VRAM(c->m)[dst], &VRAM(c->m)[src], (size_t)n);
+    else if (dst <= src)                            /* the shadowed part, a byte at a time */
+        for (lua_Integer i = 0; i < n; i++) *vbyte(c, dst + (uint32_t)i) = *vbyte(c, src + (uint32_t)i);
+    else
+        for (lua_Integer i = n; i-- > 0;) *vbyte(c, dst + (uint32_t)i) = *vbyte(c, src + (uint32_t)i);
     return 0;
 }
 
@@ -154,6 +196,10 @@ static int l_vload(lua_State *L)
     uint32_t n = size > VRAM_SIZE - dst ? VRAM_SIZE - dst : size;
     n = m->host.asset_read(m->host.ctx, h, 0, &VRAM(m)[dst], n);
     if (m->host.asset_close) m->host.asset_close(m->host.ctx, h);
+    if (dst + n > SHADOW) {                         /* into the palette or sprite table */
+        uint32_t a = dst > SHADOW ? dst : SHADOW;
+        memcpy(&c->shadow[a - SHADOW], &VRAM(m)[a], dst + n - a);
+    }
     lua_pushinteger(L, n);
     return 1;
 }
@@ -275,8 +321,8 @@ static int l_pal(lua_State *L)
     luaL_argcheck(L, i >= 0 && i < 256, 1, "palette index is 0-255");
     int r = (int)luaL_checkinteger(L, 2), g = (int)luaL_checkinteger(L, 3), b = (int)luaL_checkinteger(L, 4);
     uint16_t v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3));
-    VRAM(c->m)[0x1FA00 + i * 2] = (uint8_t)v;
-    VRAM(c->m)[0x1FA00 + i * 2 + 1] = (uint8_t)(v >> 8);
+    c->shadow[0x1FA00 - SHADOW + i * 2] = (uint8_t)v;
+    c->shadow[0x1FA00 - SHADOW + i * 2 + 1] = (uint8_t)(v >> 8);
     return 0;
 }
 
@@ -289,7 +335,7 @@ static int l_spr(lua_State *L)
     luacart *c = cart_of(L);
     lua_Integer n = luaL_checkinteger(L, 1);
     luaL_argcheck(L, n >= 0 && n < 128, 1, "sprite is 0-127");
-    uint8_t *a = &VRAM(c->m)[0x1FC00 + n * 8];
+    uint8_t *a = &c->shadow[0x1FC00 - SHADOW + n * 8];
     if (lua_isnoneornil(L, 2)) { a[6] = 0; return 0; }
     uint32_t gfx = (SPRITE_GFX + (uint32_t)luaL_checkinteger(L, 2) * 128) / 32;
     int x = (int)luaL_checkinteger(L, 3), y = (int)luaL_checkinteger(L, 4);
@@ -391,6 +437,7 @@ static void show_error(luacart *c)
     uint8_t *vram = VRAM(m);
     uint32_t front = c->back ? BUF0 : BUF1;
     memset(&vram[front], 0x00, 38400);
+    memcpy(&vram[SHADOW], c->shadow, SHADOW_SIZE);  /* frames stop here: show what Lua set */
     vram[0x1FA00 + 2 * 2] = 0x00; vram[0x1FA00 + 2 * 2 + 1] = 0xF8;     /* colour 2: red */
     const char *s = c->error;
     int col = 0, row = 0;
@@ -424,24 +471,83 @@ static bool call(luacart *c, const char *fn)
     return true;
 }
 
-static void frame_hook(machine *m, void *ctx)
+static void begin_frame(luacart *c)
 {
-    luacart *c = ctx;
-    if (c->failed) return;
-    blit_flush(m);                              /* the finished frame is complete */
+    machine *m = c->m;
+#ifdef MACHINE_CHIPS_EXTERNAL
+    blit_flush(m);                              /* the finished frame is complete (core 1 keeps the order) */
+#else
+    luacart_vram_sync(m);                       /* the finished frame is complete */
+#endif
     machine_io_write_internal(m, IO_L0_TILES, (uint8_t)((c->back ? BUF1 : BUF0) / 512));   /* show it */
+    memcpy(&VRAM(m)[SHADOW], c->shadow, SHADOW_SIZE);   /* with its palette and sprites */
     c->back ^= 1;
     c->pad_prev = c->pad_now;
     c->pad_now = m->in.pad[0];
-    if (call(c, "update")) call(c, "draw");
 }
 
-static void setup_display(machine *m)
+#ifdef MACHINE_CHIPS_EXTERNAL
+static void frame_hook(machine *m, void *ctx)   /* the firmware calls it in the vertical blank */
 {
+    luacart *c = ctx;
+    if (c->failed) return;
+    begin_frame(c);
+    if (call(c, "update")) call(c, "draw");
+}
+#else
+static void clock_hook(lua_State *L, lua_Debug *ar)
+{
+    (void)ar;
+    luacart *c = cart_of(L);
+    machine *m = c->m;
+    m->now += LUA_CYCLES;
+    m->prof[PROF_CPU] += LUA_CYCLES;
+    blit_update(m);
+    if (m->now >= c->line_end && lua_isyieldable(L))
+        lua_yield(L, 0);
+}
+
+static int l_phase(lua_State *L) { cart_of(L)->phase = (int)lua_tointeger(L, 1); return 0; }
+
+/* The frame's update() and draw() start in the vertical blank once the last frame's are done,
+ * and run a line's worth of machine time at a time */
+static void line_hook(machine *m, void *ctx, int dvi_line, uint64_t line_end)
+{
+    luacart *c = ctx;
+    lua_State *L = c->L;
+    if (c->failed) return;
+    if (!c->busy) {
+        if (dvi_line != VBLANK_DVI_LINE) return;
+        begin_frame(c);
+        lua_settop(c->co, 0);                   /* a thread that finished takes a new function */
+        lua_getfield(L, LUA_REGISTRYINDEX, "luacart.frame");
+        lua_xmove(L, c->co, 1);
+        c->busy = true;
+    }
+    if (m->now >= line_end) return;
+    c->line_end = line_end;
+    int n;
+    int st = lua_resume(c->co, L, 0, &n);
+    if (st == LUA_YIELD) { lua_pop(c->co, n); return; }
+    if (st != LUA_OK) {
+        snprintf(c->error, sizeof c->error, "LUA ERROR IN %s():\n%s", c->phase == 1 ? "update" : "draw",
+                 lua_tostring(c->co, -1));
+        fprintf(stderr, "lua: %s\n", c->error);
+        c->failed = true;
+        show_error(c);
+    }
+    c->busy = false;
+}
+#endif
+
+static void setup_display(luacart *c)
+{
+    machine *m = c->m;
     luacart_vram_sync(m);
     uint8_t *vram = VRAM(m);
-    memcpy(&vram[0x1FA00], palette_rgb565, 512);
-    memset(&vram[0x1FC00], 0, 1024);            /* no sprites */
+    memcpy(&c->shadow[0x1FA00 - SHADOW], palette_rgb565, 512);
+    memset(&c->shadow[0x1FC00 - SHADOW], 0, 1024);   /* no sprites */
+    memcpy(&vram[SHADOW], c->shadow, SHADOW_SIZE);
     memset(vram, 0, 2 * 38400);                 /* both bitmaps */
     machine_io_write_internal(m, IO_L0_CONFIG, 0x05);   /* bitmap, 4 bpp */
     machine_io_write_internal(m, IO_L0_TILES, 0);
@@ -496,8 +602,24 @@ luacart *luacart_start(machine *m, const char *source, size_t len, const char *n
     }
 
     m->cpu.stopped = true;                      /* no 6502 in this personality */
-    setup_display(m);
+    setup_display(c);
+#ifdef MACHINE_CHIPS_EXTERNAL
     m->frame_hook = frame_hook;
+#else
+    lua_pushcfunction(L, l_phase);              /* a frame's work, run as a coroutine */
+    luaL_loadstring(L, "local phase = ...\n"
+                       "return function()\n"
+                       "  if update then phase(1); update() end\n"
+                       "  if draw then phase(2); draw() end\n"
+                       "end");
+    lua_insert(L, -2);
+    lua_call(L, 1, 1);
+    lua_setfield(L, LUA_REGISTRYINDEX, "luacart.frame");
+    c->co = lua_newthread(L);
+    lua_setfield(L, LUA_REGISTRYINDEX, "luacart.thread");   /* kept from the collector */
+    lua_sethook(c->co, clock_hook, LUA_MASKCOUNT, LUA_STEP);
+    m->line_hook = line_hook;
+#endif
     m->frame_hook_ctx = c;
     c->back = 1;                                /* buffer 0 is shown first */
 
@@ -517,7 +639,7 @@ luacart *luacart_start(machine *m, const char *source, size_t len, const char *n
 void luacart_stop(luacart *c)
 {
     if (!c) return;
-    if (c->m->frame_hook_ctx == c) { c->m->frame_hook = NULL; c->m->frame_hook_ctx = NULL; }
+    if (c->m->frame_hook_ctx == c) { c->m->frame_hook = NULL; c->m->line_hook = NULL; c->m->frame_hook_ctx = NULL; }
     lua_close(c->L);
     luacart_free(c);
 }
