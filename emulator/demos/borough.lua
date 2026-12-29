@@ -807,15 +807,22 @@ local function commas(n)
   return (neg and "-" or "") .. s
 end
 
-local function draw_top()
+-- The bars are on show while Lua draws, so they are not cleared and drawn
+-- again: each piece is written once in its final colours, the text with its
+-- background and padded to a fixed width (cut to it if longer)
+local function field(s, n) return #s >= n and s:sub(1, n) or s .. string.rep(" ", n - #s) end
+
+local function draw_top(full)
   target(0, 240)
-  fill(0, 0, 320, TOP, C.PANEL)
-  fill(0, TOP - 1, 320, 1, C.EDGE)
-  text(MONTHS[T.month] .. " " .. T.year, 4, 2, C.WHITE, C.PANEL)
-  text(T.speed == 0 and "II" or T.speed == 1 and ">" or ">>", 76, 2, C.YELLOW, C.PANEL)
-  text("$" .. commas(T.money), 98, 2, T.money < 0 and C.RED or C.MONEY, C.PANEL)
-  text("POP " .. commas(T.pop), 178, 2, C.WHITE, C.PANEL)
+  if full then                            -- the screen was something else
+    fill(0, 0, 320, TOP, C.PANEL)
+    fill(0, TOP - 1, 320, 1, C.EDGE)
+  end
+  text(field(MONTHS[T.month] .. " " .. T.year, 9), 4, 2, C.WHITE, C.PANEL)
+  text(field(T.speed == 0 and "II" or T.speed == 1 and ">" or ">>", 3), 76, 2, C.YELLOW, C.PANEL)
+  text(field("$" .. commas(T.money), 10), 100, 2, T.money < 0 and C.RED or C.MONEY, C.PANEL)
   local r = RANKS[T.rank][2]
+  text(field("POP " .. commas(T.pop), 17 - #r), 180, 2, C.WHITE, C.PANEL)
   text(r, 316 - #r * 8, 2, C.YELLOW, C.PANEL)
 end
 
@@ -843,37 +850,41 @@ local function info_text()
   return name .. ": " .. s, C.GREY
 end
 
-local function demand_bar(x, v, c)
-  fill(x, 214, 6, 23, C.INK)
-  local h = math.floor(math.abs(v) * 11 + 0.5)
-  if v >= 0 then fill(x, 225 - h, 6, h, c) else fill(x, 226, 6, h, C.LOW) end
+local function demand_bar(x, v, c)         -- rows 214-236, each written once
+  local h = math.min(11, math.floor(math.abs(v) * 11 + 0.5))
+  if v >= 0 then
+    fill(x, 214, 6, 11 - h, C.INK); fill(x, 225 - h, 6, h, c); fill(x, 226, 6, 11, C.INK)
+  else
+    fill(x, 214, 6, 11, C.INK); fill(x, 226, 6, h, C.LOW); fill(x, 226 + h, 6, 11 - h, C.INK)
+  end
   fill(x, 225, 6, 1, C.EDGE)
 end
 
-local function draw_bar()
+local function draw_bar(full)
   target(0, 240)
   local y0 = 240 - BAR
-  fill(0, y0, 320, BAR, C.PANEL)
-  fill(0, y0, 320, 1, C.EDGE)
+  if full then                            -- the screen was something else
+    fill(0, y0, 320, BAR, C.PANEL)
+    fill(0, y0, 320, 1, C.EDGE)
+  end
   local x = 4
-  for t, tool in ipairs(TOOLS) do
+  for t, tool in ipairs(TOOLS) do         -- the chosen one in a box: its edges, then the name
     local w = #tool.name * 8
-    if t == T.tool then
-      fill(x - 2, y0 + 3, w + 4, 10, C.YELLOW)
-      text(tool.name, x, y0 + 4, C.INK, C.YELLOW)
-    else
-      text(tool.name, x, y0 + 4, C.GREY, C.PANEL)
-    end
+    local bg, fg = C.PANEL, C.GREY
+    if t == T.tool then bg, fg = C.YELLOW, C.INK end
+    fill(x - 2, y0 + 3, w + 4, 1, bg); fill(x - 2, y0 + 12, w + 4, 1, bg)
+    fill(x - 2, y0 + 4, 2, 8, bg); fill(x + w, y0 + 4, 2, 8, bg)
+    text(tool.name, x, y0 + 4, fg, bg)
     x = x + w + 10
   end
   if msg then
-    text(msg, 4, y0 + 16, C.YELLOW, C.PANEL)
+    text(field(msg, 35), 4, y0 + 16, C.YELLOW, C.PANEL)
   else
     local tool = TOOLS[T.tool]
     local s = "$" .. tool.cost
     text(s, 4, y0 + 16, C.MONEY, C.PANEL)
     local it, ic = info_text()
-    text(it, 4 + (#s + 1) * 8, y0 + 16, ic, C.PANEL)
+    text(field(" " .. it, 35 - #s), 4 + #s * 8, y0 + 16, ic, C.PANEL)
   end
   demand_bar(290, T.rd, C.ZHOME)
   demand_bar(298, T.cd, C.ZSHOP)
@@ -1561,6 +1572,7 @@ function draw()
   end
   local running = T.speed > 0
   update_traffic(running)
+  local full = map_dirty                  -- the whole screen is drawn again
   if map_dirty then
     draw_map(); map_dirty = false
     for i in pairs(touched) do touched[i] = nil end
@@ -1569,8 +1581,8 @@ function draw()
     repair_touched()
     refresh_cars()
   end
-  if top_dirty then draw_top(); top_dirty = false end
-  if bar_dirty then draw_bar(); bar_dirty = false end
+  if top_dirty then draw_top(full); top_dirty = false end
+  if bar_dirty then draw_bar(full); bar_dirty = false end
 
   -- the cursor: white, yellow while painting, red where the tool cannot go
   local sx, sy = cell_screen(T.cx, T.cy)
