@@ -12,6 +12,7 @@ void audio_frame(uint32_t frame);               // core 1, vertical blank: the s
 void audio_fill(void);                          // core 1, after each line: mix samples ahead
 void audio_sample(int16_t *left, int16_t *right);   // core 0, HDMI builder: the next sample
 const char *audio_caption(void);                // core 1: what the audio test is playing
+void audio_set_gain(int sixteenths);            // core 0: output volume, 0 (silent) to 16 (as mixed)
 uint32_t audio_underruns(void);                 // samples HDMI wanted before they were mixed
 uint32_t audio_fill_max(void);                  // the longest fill since the last call, cycles
 uint32_t audio_cycles_per_sample(void);         // mixer cost, averaged over a second

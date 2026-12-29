@@ -28,6 +28,7 @@ static apu a;
 static int16_t ring[RING];
 static volatile uint32_t head, tail;                   // head written by core 1, tail by core 0
 static int16_t last;
+static volatile uint8_t gain = 16;                     // output volume in 16ths (the system menu's)
 static volatile uint32_t underruns;
 static uint32_t cyc_sum, cyc_n;
 static volatile uint32_t fill_max;                     // the longest single fill, for audio_fill_max
@@ -200,7 +201,7 @@ void audio_fill(void) {
             }
         }
         bool half = false;                             // the PCM half-empty IRQ goes to the CPU later
-        ring[head & (RING - 1)] = apu_synth_sample(&a, &half);
+        ring[head & (RING - 1)] = (int16_t)(apu_synth_sample(&a, &half) * gain >> 4);
         __dmb();
         head++;
         n++;
@@ -227,6 +228,10 @@ void XIP_FAST("audio_text") audio_sample(int16_t *left, int16_t *right) {
         underruns++;
     }
     *left = *right = last;                             // mono on both channels
+}
+
+void audio_set_gain(int g) {
+    gain = (uint8_t)(g < 0 ? 0 : g > 16 ? 16 : g);
 }
 
 const char *audio_caption(void) {

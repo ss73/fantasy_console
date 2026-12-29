@@ -55,19 +55,22 @@
 // Core 1 runs the renderer chosen below and, after each line, the APU mixer
 static dvi_frame_fn render_frame;
 static dvi_line_fn render_line;
+// the VDP demo can only be chosen in a build without another scene (then its code isn't linked in:
+// the console build's RAM is short)
+#define DEMO_BUILD (!CONSOLE_TESTCARD && !CONSOLE_STRESS && !CONSOLE_TEAPOT && !CONSOLE_SID && !CONSOLE_MACHINE)
 
 static void core1_frame(uint32_t frame) {
-    if (render_frame == vdpdemo_frame)
+    if (DEMO_BUILD && render_frame == vdpdemo_frame)
         blit_frame(frame);
     render_frame(frame);
     audio_frame(frame);
-    if (render_frame == vdpdemo_frame)
+    if (DEMO_BUILD && render_frame == vdpdemo_frame)
         vdpdemo_caption(audio_caption());
     audio_fill();
 }
 
 static void core1_line(int y, uint32_t *out) {
-    if (render_line == vdpdemo_line)
+    if (DEMO_BUILD && render_line == vdpdemo_line)
         blit_line(y);
     render_line(y, out);
     audio_fill();
@@ -85,7 +88,7 @@ static void core1_main(void) {
 #if CONSOLE_MACHINE
     else if (CONSOLE_MACHINE) { render_frame = console_frame; render_line = console_line; }
 #endif
-    else { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
+    else if (DEMO_BUILD) { render_frame = vdpdemo_frame; render_line = vdpdemo_line; }
     dvi_render_loop(core1_frame, core1_line);
 }
 

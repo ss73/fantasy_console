@@ -281,6 +281,11 @@ static void line_hook(machine *m, void *ctx, int dvi_line, uint64_t line_end)
     if (dvi_line == VBLANK_DVI_LINE) frame(c);
 }
 
+void sidcart_paused(sidcart *c, uint64_t cycles)
+{
+    if (c) c->t0 += cycles;
+}
+
 const char *sidcart_title(const uint8_t *d, uint32_t len, char out[33])
 {
     if (len < 0x76 || (memcmp(d, "PSID", 4) && memcmp(d, "RSID", 4))) return NULL;

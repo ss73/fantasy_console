@@ -52,8 +52,10 @@
 #include "storage.h"
 #include "luacart.h"
 #include "sidcart.h"
+#include "hardware/gpio.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
+#include "hardware/watchdog.h"
 #include "machine.h"
 #include "pico/stdlib.h"
 
@@ -1257,6 +1259,9 @@ static COLD void launcher_key(int k) {                      // 'U' 'D' for the a
     draw_launcher();
 }
 
+static bool menu_open;                                 // (the system menu, below)
+static COLD void menu_key(int k);
+
 static COLD void arrow(char c) {                            // c: the final byte of ESC [ c
     static const struct { char c; uint16_t pad; uint8_t usage; char lk; } a[] = {
         { 'A', PAD_UP, 82, 'U' }, { 'B', PAD_DOWN, 81, 'D' }, { 'C', PAD_RIGHT, 79, 0 }, { 'D', PAD_LEFT, 80, 0 },
@@ -1264,7 +1269,9 @@ static COLD void arrow(char c) {                            // c: the final byte
     for (int i = 0; i < 4; i++) {
         if (a[i].c != c)
             continue;
-        if (in_launcher) {
+        if (menu_open) {
+            menu_key(a[i].lk ? a[i].lk : c == 'C' ? 'R' : 'L');
+        } else if (in_launcher) {
             if (a[i].lk) launcher_key(a[i].lk);
         } else {
             hold(a[i].pad);
@@ -1309,9 +1316,12 @@ static COLD void dump_picture(void) {
     shot_state = 0;
 }
 
+static COLD void dump_menu(void);
+
 static COLD void dump_text(void) {
     const vdp *v = &console_vdp;
     dump_picture();
+    dump_menu();
     if (!(v->dc_ctrl & 0x04) || (v->layer[1].config & 0x04))   // layer 1 off, or not tiles
         return;
     uint32_t map = (uint32_t)v->layer[1].map_base * 512;
@@ -1333,9 +1343,202 @@ static COLD void dump_text(void) {
 
 static bool show_status;                               // Ctrl-D: the status line, once a second
 
+// ---- the system menu (SPEC.md, System menu): the firmware's own, over whatever runs
+//
+// Opening it freezes the program at a frame start: the CPU personality and its chips stop, machine
+// time goes on with nothing in it (core 1 keeps drawing the last picture), and the sound is muted.
+// Core 1 draws the menu over each finished line (osd_line), so the program's VRAM and registers are
+// never touched and it resumes exactly as it stopped. Opened by the system button (GPIO 7), Start +
+// Select held for a second on a pad, or Ctrl-O over USB serial.
+#define OSD_COLS 32
+#define OSD_ROWS 14
+#define OSD_X 32                                       // logical pixels: the box is centred
+#define OSD_Y 64
+#define SYS_BUTTON 7
+
+enum { OSD_TEXT, OSD_HEADING, OSD_NOTE, OSD_CHOSEN };
+static char osd_text[OSD_ROWS][OSD_COLS];
+static uint8_t osd_kind[OSD_ROWS];
+static volatile bool osd_on;
+static uint8_t osd_font[64][8] __attribute__((section(".scratch_y.osd_font")));   // characters 32-95
+
+// core 1, after a line is composed: the box, a quarter as bright as what it covers, and its text
+static void osd_line(int y, uint32_t *out) {
+    static const uint32_t ink[4] = { 0xFFFFFFFFu, 0xFFE0FFE0u, 0xA514A514u, 0xFFFFFFFFu };
+    if (y < OSD_Y - 4 || y >= OSD_Y + OSD_ROWS * 8 + 4)
+        return;
+    int r = (y - OSD_Y) >> 3, gy = (y - OSD_Y) & 7;
+    bool text = y >= OSD_Y && y < OSD_Y + OSD_ROWS * 8;
+    uint8_t kind = text ? osd_kind[r] : OSD_TEXT;
+    uint32_t *p = out + OSD_X - 4;
+    for (int i = 0; i < OSD_COLS * 8 + 8; i++)
+        p[i] = kind == OSD_CHOSEN ? 0x29592959u : (p[i] >> 2) & 0x39E739E7u;
+    if (!text)
+        return;
+    uint32_t fg = ink[kind];
+    uint32_t *q = out + OSD_X;
+    for (int c = 0; c < OSD_COLS; c++, q += 8) {
+        uint8_t ch = (uint8_t)osd_text[r][c];
+        if (ch <= 32 || ch >= 96)
+            continue;
+        uint8_t bits = osd_font[ch - 32][gy];
+        for (int b = 0; bits; b++, bits <<= 1)
+            if (bits & 0x80)
+                q[b] = fg;
+    }
+}
+
+static COLD void dump_menu(void) {                     // for Ctrl-T: the menu's text, the chosen line marked
+    if (!osd_on)
+        return;
+    printf("\n--- system menu ---\n");
+    for (int r = 0; r < OSD_ROWS; r++)
+        printf("%c%.*s\n", osd_kind[r] == OSD_CHOSEN ? '>' : '|', OSD_COLS, osd_text[r]);
+    printf("---\n");
+}
+
+enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_PADS, M_ITEMS };
+static bool pads_swapped;
+static int8_t menu_sel;
+static uint8_t volume = 16;                            // 16ths
+static uint64_t frozen_at;                             // machine time when it opened
+static const link_state *menu_link;                    // the I/O controller, as last polled
+
+static COLD void osd_put(int row, uint8_t kind, const char *s) {
+    int i = 0;
+    for (; s[i] && i < OSD_COLS; i++)
+        osd_text[row][i] = (char)toupper((unsigned char)s[i]);
+    for (; i < OSD_COLS; i++)
+        osd_text[row][i] = ' ';
+    osd_kind[row] = kind;
+}
+
+static COLD void menu_draw(void) {
+    static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "PADS" };
+    char buf[64], title[33];
+    osd_put(0, OSD_HEADING, "          SYSTEM MENU");
+    osd_put(1, OSD_TEXT, "");
+    for (int i = 0; i < M_ITEMS; i++) {
+        if (i == M_VOLUME) {
+            char bar[17];
+            for (int k = 0; k < 16; k++)
+                bar[k] = k < volume ? '#' : '-';
+            bar[16] = 0;
+            snprintf(buf, sizeof buf, " %-13s%s", items[i], bar);
+        } else if (i == M_PADS) {
+            snprintf(buf, sizeof buf, " %-13s%s", items[i], pads_swapped ? "SWAPPED" : "1 AND 2");
+        } else {
+            snprintf(buf, sizeof buf, " %s", items[i]);
+        }
+        osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : OSD_TEXT, buf);
+    }
+    osd_put(7, OSD_TEXT, "");
+    snprintf(buf, sizeof buf, " %s", cart < 0 ? "BASIC" : cart_title(cart, title));
+    osd_put(8, OSD_NOTE, buf);
+    snprintf(buf, sizeof buf, " %s", storage_status());
+    osd_put(9, OSD_NOTE, buf);
+    if (menu_link && menu_link->version)
+        snprintf(buf, sizeof buf, " I/O CONTROLLER V%u", menu_link->version);
+    else
+        snprintf(buf, sizeof buf, " NO I/O CONTROLLER");
+    osd_put(10, OSD_NOTE, buf);
+    osd_put(11, OSD_NOTE, " FIRMWARE " __DATE__);
+    osd_put(12, OSD_TEXT, "");
+    osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
+}
+
+static COLD void menu_show(bool open) {               // at most at the next frame start it takes effect
+    if (open == menu_open || (open && in_launcher))
+        return;
+    menu_open = open;
+    for (int b = 0; b < 12; b++)                       // whatever was held is let go
+        pad_until[b] = 0;
+    if (open) {
+        frozen_at = M.now;
+        menu_sel = M_RESUME;
+        menu_draw();
+    } else if (sid) {
+        sidcart_paused(sid, M.now - frozen_at);
+    }
+    audio_set_gain(open ? 0 : volume);
+    osd_on = open;
+}
+
+static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' choose, 'B' back
+    if (k == 'U') {
+        menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
+    } else if (k == 'D') {
+        menu_sel = (int8_t)((menu_sel + 1) % M_ITEMS);
+    } else if ((k == 'L' || k == 'R') && menu_sel == M_VOLUME) {
+        if (k == 'R' && volume < 16) volume++;
+        if (k == 'L' && volume > 0) volume--;
+    } else if ((k == 'L' || k == 'R' || k == '\r') && menu_sel == M_PADS) {
+        pads_swapped = !pads_swapped;
+    } else if (k == '\r' && menu_sel != M_VOLUME) {
+        int c = cart;
+        menu_show(false);
+        if (menu_sel == M_RESET) {                     // the program again, from the start
+            if (c == SD_CART)                          // (a Lua cart's heap had the name: it is over)
+                snprintf(pending_file, CART_PATH_MAX + 1, "%s", sd_cart.name);
+            want = c;
+        } else if (menu_sel == M_QUIT) {
+            want = -2;
+        }
+        return;
+    } else if (k == 'B') {
+        menu_show(false);
+        return;
+    } else {
+        return;
+    }
+    menu_draw();
+}
+
+// A frame with the program frozen: machine time goes on, a line at a time as core 1 draws
+static COLD void frozen_frame(void) {
+    if (lua_mode) {                                    // core 1 doesn't wait for Lua: just a frame
+        uint32_t f = dvi_frame_count();
+        while (dvi_frame_count() == f)
+            tight_loop_contents();
+        return;
+    }
+    for (int dl = 0; dl < DVI_LINES; dl++) {
+        uint64_t t = M.frame_base + (uint64_t)(dl + 1) * CYCLES_PER_DVI_LINE;
+        if (t > M.now)
+            M.now = t;
+        bus_set_now(base + M.now);
+        apu_run_to(&M, M.now);
+    }
+    M.frame_base += CYCLES_PER_FRAME;
+}
+
+// The system button: a press opens or closes the menu, held 3 s it quits to the launcher, 10 s
+// restarts the console
+static COLD void system_button(void) {
+    static uint32_t held;
+    if (!gpio_get(SYS_BUTTON)) {
+        held++;
+        if (held == 180) {
+            menu_show(false);
+            want = -2;
+        } else if (held == 600) {
+            watchdog_reboot(0, 0, 0);
+        }
+    } else {
+        if (held >= 3 && held < 180)                   // (a few frames: not contact bounce)
+            menu_show(!menu_open);
+        held = 0;
+    }
+}
+
 static COLD void key(int ch) {
     if (ch == 0x18) {                                  // Ctrl-X
+        menu_show(false);
         want = -2;
+        return;
+    }
+    if (ch == 0x0F) {                                  // Ctrl-O: the system menu
+        menu_show(!menu_open);
         return;
     }
     if (ch == 0x14) {                                  // Ctrl-T
@@ -1345,6 +1548,11 @@ static COLD void key(int ch) {
     if (ch == 0x04) {                                  // Ctrl-D
         show_status = !show_status;
         printf("\n[status %s]\n", show_status ? "on" : "off");
+        return;
+    }
+    if (menu_open) {
+        menu_key(ch == '\r' || ch == '\n' || ch == 'x' || ch == 'X' || ch == ' ' ? '\r' :
+                 ch == 27 || ch == 'z' || ch == 'Z' || ch == 8 || ch == 127 ? 'B' : 0);
         return;
     }
     if (in_launcher) {
@@ -1358,6 +1566,12 @@ static COLD void key(int ch) {
 }
 
 static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/O controller
+    if (menu_open) {
+        if (!released)
+            menu_key(usage == 82 ? 'U' : usage == 81 ? 'D' : usage == 80 ? 'L' : usage == 79 ? 'R' :
+                     usage == 40 ? '\r' : usage == 41 ? 'B' : 0);
+        return;
+    }
     if (!in_launcher)
         machine_key_event(&M, usage, released);
 }
@@ -1468,31 +1682,39 @@ static COLD void poll_keys(void) {
         else
             pad_repeating[b] = false;                  // released: the next character is a new press
     }
-    if (!in_launcher && (pad & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
-        for (int b = 0; b < 12; b++)
-            pad_until[b] = 0;
-        want = -2;
-    }
+    if (!in_launcher && (pad & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT))
+        menu_show(true);                               // (Return and Space from the terminal)
+    system_button();
     // the I/O controller's pads
     static uint16_t link_prev;
     static uint32_t menu_held;
     const link_state *ls = link_poll(link_key);
+    menu_link = ls;
     uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
     link_prev = both;
-    if (in_launcher) {
+    if (menu_open) {
+        if (down & PAD_UP) menu_key('U');
+        if (down & PAD_DOWN) menu_key('D');
+        if (down & PAD_LEFT) menu_key('L');
+        if (down & PAD_RIGHT) menu_key('R');
+        if (down & PAD_A) menu_key('\r');
+        if (down & PAD_B) menu_key('B');
+    } else if (in_launcher) {
         if (down & PAD_UP) launcher_key('U');
         if (down & PAD_DOWN) launcher_key('D');
         if (down & (PAD_A | PAD_START)) launcher_key('\r');
         if (down & PAD_B) launcher_key('B');
     }
     if (!in_launcher && (both & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
-        if (++menu_held == 60)                         // held for a second
-            want = -2;
+        if (++menu_held == 60)                         // held for a second: the system menu
+            menu_show(!menu_open);
     } else {
         menu_held = 0;
     }
-    machine_set_pad(&M, 0, in_launcher ? 0 : pad | ls->pad[0]);
-    machine_set_pad(&M, 1, in_launcher ? 0 : ls->pad[1]);
+    bool off = in_launcher || menu_open;
+    uint16_t p0 = ls->pad[pads_swapped ? 1 : 0], p1 = ls->pad[pads_swapped ? 0 : 1];
+    machine_set_pad(&M, 0, off ? 0 : pad | p0);
+    machine_set_pad(&M, 1, off ? 0 : p1);
 }
 
 // ---- the frame loop
@@ -1631,6 +1853,11 @@ COLD void console_init(void) {
     h.file_write = file_write;
     h.file_close = file_close;
     sd_idle = keep_ahead;
+    for (int c = 0; c < 64; c++)                       // the menu's characters, where core 1 can read them
+        memcpy(osd_font[c], &console_font[(32 + c) * 8], 8);
+    gpio_init(SYS_BUTTON);
+    gpio_set_dir(SYS_BUTTON, GPIO_IN);
+    gpio_pull_up(SYS_BUTTON);
     machine_init(&M, &h);
     machine_read = M.cpu.read;                         // the I/O page goes through ours first
     machine_write = M.cpu.write;
@@ -1671,7 +1898,9 @@ void console_run(void) {
             else
                 start(w);
         }
-        if (lua_mode) {
+        if (menu_open) {
+            frozen_frame();
+        } else if (lua_mode) {
             lua_frame();
         } else {
             for (int dl = 0; dl < DVI_LINES; dl++) {
@@ -1729,6 +1958,8 @@ void console_line(int y, uint32_t *out) {
     bus_line(y);
     uint32_t t1 = m33_hw->dwt_cyccnt;
     vdp_compose_line_x2(&console_vdp, y, out);
+    if (osd_on)
+        osd_line(y, out);
     uint32_t t2 = m33_hw->dwt_cyccnt;
     if (shot_state == 2 && (y & 7) == 4) {
         for (int col = 0; col < 80; col++) {

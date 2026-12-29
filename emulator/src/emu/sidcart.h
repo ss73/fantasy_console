@@ -17,6 +17,9 @@ size_t sidcart_size(void);
  * that can't play (an RSID, say) shows why on the screen. */
 sidcart *sidcart_start(machine *m, void *mem, const uint8_t *psid, uint32_t len);
 void sidcart_stop(sidcart *c);
+/* The machine went on for this many cycles without the line hook (the system menu was open):
+ * the tune carries on from where it stopped instead of catching up */
+void sidcart_paused(sidcart *c, uint64_t cycles);
 
 /* The title in a PSID or RSID file's header, or NULL if data isn't one */
 const char *sidcart_title(const uint8_t *data, uint32_t len, char out[33]);
