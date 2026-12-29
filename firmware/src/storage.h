@@ -49,3 +49,17 @@ const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
 // whole.
 int storage_read_save(const char *cart, uint8_t *buf, uint32_t max);
 bool storage_write_save(const char *cart, const uint8_t *buf, uint32_t len);
+
+// BASIC's files in /basic (SPEC.md, BASIC): names without folders, matched without regard to case.
+// Opening to read tries NAME, then NAME.prg, then NAME.bas; opening to write adds .prg to a name
+// without an extension and replaces any file of that name once it is closed. f: storage_file_size()
+// bytes of the caller's (opening it again reuses it). false if there is no such file, or no card.
+typedef struct storage_file storage_file;
+uint32_t storage_file_size(void);
+bool storage_basic_open(storage_file *f, const char *name, bool write, uint32_t *size);
+uint32_t storage_basic_read(storage_file *f, uint32_t pos, uint8_t *dst, uint32_t len);
+uint32_t storage_basic_write(storage_file *f, const uint8_t *src, uint32_t len);   // appends
+bool storage_basic_close(storage_file *f);
+// /basic's files as text, one "NAME  SIZE" line each (CR-terminated, 33 characters), by name, then
+// "N FILES": its length, at most max (the files that don't fit are left out)
+uint32_t storage_basic_list(char *buf, uint32_t max);

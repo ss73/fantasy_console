@@ -631,6 +631,10 @@ static COLD int save_store(void *ctx, const uint8_t *src, uint32_t len) {
     return 0;
 }
 
+// Card access from inside an instruction (BASIC's files, CART"name"): sd_idle is off meanwhile, as
+// keep_ahead moves machine time on, which only a frame start may do
+#define CARD_QUIET(call) do { void (*idle_)(void) = sd_idle; sd_idle = NULL; call; sd_idle = idle_; } while (0)
+
 static int want = -3;                                  // a program to start at the next frame (-3 none,
                                                        // -2 the launcher, -1 BASIC, else a cart)
 
@@ -652,10 +656,80 @@ static COLD int start_program(void *ctx, const char *name) {
         return -1;
     bool ext = (n > 5 && !strcasecmp(name + n - 5, ".cart")) || (n > 4 && !strcasecmp(name + n - 4, ".sid"));
     snprintf(pending_file, CART_PATH_MAX + 1, ext ? "%s" : "%s.cart", name);
-    if (!storage_has_cart(pending_file))
+    bool found;
+    CARD_QUIET(found = storage_has_cart(pending_file));
+    if (!found)
         return -1;
     want = SD_CART;
     return 0;
+}
+
+// BASIC's files in /basic on the card (storage.c). Their state goes in lua_extra after the pending
+// file's name, as BASIC and Lua never run together: two open files, then the folder listing (DIR)
+// as the text BASIC prints. The card answers in milliseconds, which the instruction that asked waits
+// for (core 1 waits too: a LOAD or SAVE costs a few late lines, as a cart's start does). sd_idle is
+// off meanwhile (CARD_QUIET).
+#define BASIC_FILE_AT 128
+#define BASIC_FILE_ROOM 512
+#define BASIC_LIST_AT (BASIC_FILE_AT + 2 * BASIC_FILE_ROOM)
+#define BASIC_LIST_HANDLE 2
+static uint8_t basic_open;                             // bit n: file n is open
+static uint16_t basic_list_len;
+
+static COLD storage_file *basic_file(int h) {
+    return (storage_file *)&lua_extra[BASIC_FILE_AT + h * BASIC_FILE_ROOM];
+}
+
+static COLD int file_open(void *ctx, const char *name, int mode, uint32_t *size) {
+    if (lua_mode || storage_file_size() > BASIC_FILE_ROOM)
+        return -1;
+    if (mode == 2) {
+        CARD_QUIET(basic_list_len = (uint16_t)storage_basic_list((char *)&lua_extra[BASIC_LIST_AT],
+                                                                 sizeof lua_extra - BASIC_LIST_AT));
+        *size = basic_list_len;
+        return BASIC_LIST_HANDLE;
+    }
+    for (int h = 0; h < 2; h++) {
+        if (basic_open & (1u << h))
+            continue;
+        memset(basic_file(h), 0, BASIC_FILE_ROOM);
+        bool ok;
+        CARD_QUIET(ok = storage_basic_open(basic_file(h), name, mode == 1, size));
+        if (!ok)
+            return -1;
+        basic_open |= (uint8_t)(1u << h);
+        return h;
+    }
+    return -1;
+}
+
+static COLD uint32_t file_read(void *ctx, int h, uint32_t pos, uint8_t *dst, uint32_t len) {
+    if (h == BASIC_LIST_HANDLE) {
+        if (pos >= basic_list_len)
+            return 0;
+        if (len > basic_list_len - pos)
+            len = basic_list_len - pos;
+        memcpy(dst, &lua_extra[BASIC_LIST_AT + pos], len);
+        return len;
+    }
+    uint32_t n = 0;
+    if (h >= 0 && h < 2 && (basic_open & (1u << h)))
+        CARD_QUIET(n = storage_basic_read(basic_file(h), pos, dst, len));
+    return n;
+}
+
+static COLD uint32_t file_write(void *ctx, int h, const uint8_t *src, uint32_t len) {
+    uint32_t n = 0;
+    if (h >= 0 && h < 2 && (basic_open & (1u << h)))
+        CARD_QUIET(n = storage_basic_write(basic_file(h), src, len));
+    return n;
+}
+
+static COLD void file_close(void *ctx, int h) {
+    if (h >= 0 && h < 2 && (basic_open & (1u << h))) {
+        CARD_QUIET(storage_basic_close(basic_file(h)));
+        basic_open &= (uint8_t)~(1u << h);
+    }
 }
 
 static void debug_out(void *ctx, uint8_t byte) {
@@ -1552,6 +1626,10 @@ COLD void console_init(void) {
     h.return_to_launcher = return_to_launcher;
     h.rom_select = rom_select;
     h.start_program = start_program;
+    h.file_open = file_open;
+    h.file_read = file_read;
+    h.file_write = file_write;
+    h.file_close = file_close;
     sd_idle = keep_ahead;
     machine_init(&M, &h);
     machine_read = M.cpu.read;                         // the I/O page goes through ours first

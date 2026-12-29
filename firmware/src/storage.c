@@ -374,3 +374,109 @@ COLD bool storage_write_save(const char *cart, const uint8_t *buf, uint32_t len)
     printf("save: %s, %u bytes%s\n", path, (unsigned)len, ok ? "" : ", not written");
     return ok;
 }
+
+// ---- BASIC's files in /basic
+
+struct storage_file {
+    FIL f;
+    bool open, write;
+    char path[8 + FF_LFN_BUF + 1], tmp[8 + FF_LFN_BUF + 1];   // a file being written, and its name meanwhile
+};
+
+uint32_t storage_file_size(void) {
+    return sizeof(storage_file);
+}
+
+static COLD bool basic_name(const char *name) {
+    if (!name[0] || name[0] == '.' || strlen(name) > FF_LFN_BUF - 5)
+        return false;
+    for (const char *p = name; *p; p++)
+        if (*p == '/' || *p == '\\' || *p == ':' || (unsigned char)*p < 32)
+            return false;
+    return true;
+}
+
+COLD bool storage_basic_open(storage_file *f, const char *name, bool write, uint32_t *size) {
+    if (f->open)
+        storage_basic_close(f);
+    if (!basic_name(name) || !storage_mount())
+        return false;
+    memset(f, 0, sizeof *f);
+    f_mkdir("/basic");
+    if (write) {                                       // into NAME.tmp, renamed when it is closed
+        const char *dot = strrchr(name, '.');
+        snprintf(f->path, sizeof f->path, dot ? "/basic/%s" : "/basic/%s.prg", name);
+        snprintf(f->tmp, sizeof f->tmp, "/basic/%.*s.tmp", (int)(dot ? dot - name : (int)strlen(name)), name);
+        if (f_open(&f->f, f->tmp, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+            return false;
+        *size = 0;
+    } else {
+        static const char *const ext[3] = { "", ".prg", ".bas" };
+        int i;
+        for (i = 0; i < 3; i++) {                      // (FAT matches names without regard to case)
+            snprintf(f->path, sizeof f->path, "/basic/%s%s", name, ext[i]);
+            if (f_open(&f->f, f->path, FA_READ) == FR_OK)
+                break;
+        }
+        if (i == 3)
+            return false;
+        *size = (uint32_t)f_size(&f->f);
+    }
+    f->open = true;
+    f->write = write;
+    return true;
+}
+
+COLD uint32_t storage_basic_read(storage_file *f, uint32_t pos, uint8_t *dst, uint32_t len) {
+    UINT got = 0;
+    if (!f->open || f->write || f_lseek(&f->f, pos) != FR_OK || f_read(&f->f, dst, len, &got) != FR_OK)
+        return 0;
+    return got;
+}
+
+COLD uint32_t storage_basic_write(storage_file *f, const uint8_t *src, uint32_t len) {
+    UINT put = 0;
+    if (!f->open || !f->write || f_write(&f->f, src, len, &put) != FR_OK)
+        return 0;
+    return put;
+}
+
+COLD bool storage_basic_close(storage_file *f) {
+    if (!f->open)
+        return false;
+    f->open = false;
+    bool ok = f_close(&f->f) == FR_OK;
+    if (f->write) {                                    // the old file goes once the new one is whole
+        if (ok) {
+            f_unlink(f->path);
+            ok = f_rename(f->tmp, f->path) == FR_OK;
+        } else {
+            f_unlink(f->tmp);
+        }
+    }
+    return ok;
+}
+
+#define LIST_LINE 33                                   // 24 for the name, a space, 7 for the size, CR
+
+COLD uint32_t storage_basic_list(char *buf, uint32_t max) {
+    uint32_t n = 0, lines = 0, room = max > 16 ? (max - 16) / LIST_LINE : 0;
+    DIR d;
+    FILINFO fi;
+    if (storage_mount() && f_opendir(&d, "/basic") == FR_OK) {
+        while (lines < room && f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+            if (fi.fattrib & (AM_DIR | AM_HID | AM_SYS) || fi.fname[0] == '.')
+                continue;
+            char line[LIST_LINE + 1];
+            snprintf(line, sizeof line, "%-24.24s %7lu\r", fi.fname, (unsigned long)fi.fsize);
+            uint32_t at = lines++;                     // in order of name: the lines are all one length
+            for (; at > 0 && strncasecmp(buf + (at - 1) * LIST_LINE, line, 24) > 0; at--)
+                memcpy(buf + at * LIST_LINE, buf + (at - 1) * LIST_LINE, LIST_LINE);
+            memcpy(buf + at * LIST_LINE, line, LIST_LINE);
+        }
+        f_closedir(&d);
+    }
+    n = lines * LIST_LINE;
+    n += (uint32_t)snprintf(buf + n, max - n, "%lu FILE%s\r", (unsigned long)lines, lines == 1 ? "" : "S");
+    return n;
+}
