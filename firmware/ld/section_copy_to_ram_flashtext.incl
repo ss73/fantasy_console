@@ -3,8 +3,9 @@
    the machine's RAM banks and ROM copies. It comes before .text, so these sections are taken here:
    functions marked COLD (fast.h), the USB stack, stdio and printf, the SDK's clock, timer and
    start-up code, the soft float and double library, the C library but memcpy, memset and memmove,
-   Lua with its cart runtime (code and constants), and the link to the I/O controller with the UART
-   and DMA drivers. Anything the video, the chips or the CPU run stays in SRAM.
+   Lua with its cart runtime (code and constants), the link to the I/O controller with the UART
+   and DMA drivers, and the microSD card's file system (FatFs) with the SPI driver. Anything the
+   video, the chips or the CPU run stays in SRAM.
 
    Defines the following symbols for use by code:
     __logical_binary_start
@@ -56,6 +57,12 @@ SECTIONS
         *link.c.o(.text* .rodata*)
         *hardware_uart*(.text*)
         *hardware_dma*(.text*)
+        *hardware_spi*(.text*)
+        *ff.c.o(.text* .rodata*)
+        *ffunicode.c.o(.text* .rodata*)
+        *diskio.c.o(.text* .rodata*)
+        *storage.c.o(.text* .rodata*)
+        *src/sd.c.o(.text* .rodata*)
         . = ALIGN(4);
     } > TEXT_STORE
 }

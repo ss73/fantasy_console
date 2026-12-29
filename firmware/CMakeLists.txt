@@ -104,6 +104,16 @@ if(CONSOLE_MACHINE)
     file(WRITE ${ROMS_S}.in "${S}")
     configure_file(${ROMS_S}.in ${ROMS_S} COPYONLY)    # rewritten only when it changes
     set_source_files_properties(${ROMS_S} PROPERTIES OBJECT_DEPENDS "${ROMS_DEPS}")
+    # FatFs from the SDK's TinyUSB copy, built with our ffconf.h (src/fatfs): its sources are
+    # copied next to it, since ff.h includes "ffconf.h" from its own folder
+    set(FATFS_SRC ${PICO_SDK_PATH}/lib/tinyusb/lib/fatfs/source)
+    set(FATFS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fatfs)
+    file(COPY ${FATFS_SRC}/ff.c ${FATFS_SRC}/ff.h ${FATFS_SRC}/ffunicode.c ${FATFS_SRC}/diskio.h
+         ${CMAKE_CURRENT_LIST_DIR}/src/fatfs/ffconf.h DESTINATION ${FATFS_DIR})
+    target_include_directories(console PRIVATE ${FATFS_DIR})
+    target_sources(console PRIVATE ${FATFS_DIR}/ff.c ${FATFS_DIR}/ffunicode.c src/fatfs/diskio.c
+                   src/sd.c src/storage.c)
+    target_link_libraries(console hardware_spi)
     target_sources(console PRIVATE src/console.c src/link.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
         ${CORE}/mxu.c ${CORE}/modem.c)
     # the machine without the VDP and APU state core 1 keeps, its RAM only up to the I/O page; the

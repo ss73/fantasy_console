@@ -46,6 +46,7 @@
 #include "hdmi.h"
 #include "lheap.h"
 #include "link.h"
+#include "storage.h"
 #include "luacart.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
@@ -826,10 +827,18 @@ static COLD void draw_launcher(void) {
     }
 }
 
+#define MOUNT_FRAMES 30                                // machine time the card may take to mount
+
 static COLD void enter_launcher(void) {                     // at a frame start
     lua_end();
     reset_quietly();                                   // silence, the VDP's registers reset
     M.cpu.stopped = true;
+    // the card: core 0 may take a while over it, so the stopped machine skips ahead meanwhile and
+    // core 1 goes on drawing frames
+    M.frame_base += MOUNT_FRAMES * CYCLES_PER_FRAME;
+    M.now = M.frame_base;
+    bus_idle_until(base + M.now);
+    storage_mount();
     in_launcher = true;
     vdp *v = &console_vdp;                             // core 1 has nothing pending: set it up directly
     memcpy(&v->vram[VDP_PALETTE_ADDR], console_palette, 512);
@@ -965,7 +974,7 @@ static COLD void arrow(char c) {                            // c: the final byte
 // ...and the picture core 1 composed for one frame, as 80 x 30 characters by brightness: core 1
 // samples every 8th line of the next whole frame it draws (console_line)
 static const char ramp[] = " .:-=+*#%@";
-static char shot[30][80];
+static uint8_t shot[30][40];                           // ramp indices, two a byte (RAM is short)
 static volatile int shot_state;                        // 1 asked, 2 core 1 taking it, 3 done
 
 static COLD void dump_picture(void) {
@@ -985,8 +994,13 @@ static COLD void dump_picture(void) {
         return;
     }
     printf("\n--- picture ---\n");
-    for (int row = 0; row < 30; row++)
-        printf("|%.80s\n", shot[row]);
+    for (int row = 0; row < 30; row++) {
+        char line[81];
+        for (int col = 0; col < 80; col++)
+            line[col] = ramp[(shot[row][col >> 1] >> (col & 1 ? 4 : 0)) & 15];
+        line[80] = 0;
+        printf("|%s\n", line);
+    }
     printf("---\n");
     shot_state = 0;
 }
@@ -1206,6 +1220,7 @@ static COLD void status(void) {
                    (unsigned long)link_bad_packets());
         else
             printf("link: no I/O controller\n");
+        printf("%s\n", storage_status());
     }
     if (show_status && lua_mode)
         printf("lua: heap %lu bytes, core 0 in Lua %lu%%\n", (unsigned long)lheap_used(),
@@ -1310,7 +1325,8 @@ void console_line(int y, uint32_t *out) {
         for (int col = 0; col < 80; col++) {
             uint16_t c = (uint16_t)out[col * 4 + 2];
             int r = (c >> 11) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
-            shot[y >> 3][col] = ramp[(r * 30 + g * 59 + b * 11) / 100 * 10 / 256];
+            uint8_t k = (uint8_t)((r * 30 + g * 59 + b * 11) / 100 * 10 / 256), *q = &shot[y >> 3][col >> 1];
+            *q = col & 1 ? (uint8_t)((*q & 0x0F) | k << 4) : (uint8_t)((*q & 0xF0) | k);
         }
         if (y == 236)
             shot_state = 3;
