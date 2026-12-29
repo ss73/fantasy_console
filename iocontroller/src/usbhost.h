@@ -1,0 +1,22 @@
+// The USB-A port: a USB host on PIO-USB (D+ on GPIO 16, D- on GPIO 17), run by core 1. Keyboards
+// and mice (boot protocol) become events for the link; HID pads become button states in SNES order.
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define USB_PADS 4                                     // pads tracked at once
+
+typedef struct {
+    uint8_t type;                                      // LINK_KEY or LINK_MOUSE
+    uint8_t len;
+    uint8_t data[6];                                   // the link packet's payload
+} usb_event;
+
+void usbhost_start(void);                              // on core 0: starts core 1 with the host
+bool usbhost_event(usb_event *e);                      // core 0: the next keyboard or mouse event
+int usbhost_devices(void);                             // devices connected now
+// one line on what is connected, for the serial console: "2 devices: 1 keyboard, 1 mouse, 0 pads"
+void usbhost_describe(char *buf, int size);
+// core 0: pad i's buttons (SNES order, 1 = pressed); false when no pad is there
+bool usbhost_pad(int i, uint16_t *buttons);

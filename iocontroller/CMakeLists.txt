@@ -8,18 +8,31 @@ include(pico_sdk_import.cmake)
 project(iocontroller C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 
+# Pico-PIO-USB, the USB host on PIO behind the USB-A port: at the commit the SDK's TinyUSB names in
+# its tools/get_deps.py (fe9133f), cloned beside the SDK (see ../firmware/README.md, Toolchain)
+if(NOT DEFINED PICO_PIO_USB_PATH)
+    set(PICO_PIO_USB_PATH "$ENV{HOME}/pico/Pico-PIO-USB")
+endif()
+
 pico_sdk_init()
 
-add_executable(iocontroller src/main.c)
+add_executable(iocontroller src/main.c src/usbhost.c)
 pico_generate_pio_header(iocontroller ${CMAKE_CURRENT_LIST_DIR}/src/snes.pio)
-target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../common)
+target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/../common)
 target_compile_options(iocontroller PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # its USB serial port, named so it can be told from the console's
 target_compile_definitions(iocontroller PRIVATE USBD_PRODUCT="Retro IO")
 # powered from the console's supply, so its USB port asks for no current: a hub that has given
 # its budget to other devices still enables it
 target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_DEVICE_SELF_POWERED=1)
-target_link_libraries(iocontroller pico_stdlib hardware_pio hardware_uart)
+# the USB host (TinyUSB, linked in directly) makes pico_stdio_usb leave the device side to the
+# program; it should still run it: its descriptors, its start-up, its background task and the
+# reboot into BOOTSEL
+target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=1
+                           PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1 PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
+                           PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1)   # (flash.sh's 1200-baud reboot)
+target_link_libraries(iocontroller pico_stdlib pico_multicore hardware_pio hardware_uart
+                      tinyusb_host tinyusb_pico_pio_usb)
 pico_enable_stdio_usb(iocontroller 1)
 pico_enable_stdio_uart(iocontroller 0)
 pico_set_program_name(iocontroller "Pico Retro Console I/O controller")

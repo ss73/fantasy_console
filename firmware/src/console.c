@@ -1572,8 +1572,21 @@ static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/
                      usage == 40 ? '\r' : usage == 41 ? 'B' : 0);
         return;
     }
-    if (!in_launcher)
-        machine_key_event(&M, usage, released);
+    if (in_launcher) {                                 // arrows, Return and Escape choose a cart
+        if (!released) {
+            char k = usage == 82 ? 'U' : usage == 81 ? 'D' : usage == 40 || usage == 88 ? '\r' :
+                     usage == 41 || usage == 42 ? 'B' : 0;
+            if (k)
+                launcher_key(k);
+        }
+        return;
+    }
+    machine_key_event(&M, usage, released);
+}
+
+static COLD void link_mouse(int dx, int dy, int wheel, uint8_t buttons) {   // a mouse from the I/O controller
+    if (!in_launcher && !menu_open)
+        machine_mouse_event(&M, dx, dy, wheel, buttons);
 }
 
 // Ctrl-U in the launcher: a cart from the computer into /carts on the card (tools/sdput). It sends
@@ -1738,7 +1751,7 @@ static COLD void poll_keys(void) {
     // the I/O controller's pads
     static uint16_t link_prev;
     static uint32_t menu_held;
-    const link_state *ls = link_poll(link_key);
+    const link_state *ls = link_poll(link_key, link_mouse);
     menu_link = ls;
     uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
     link_prev = both;
@@ -1866,7 +1879,7 @@ static COLD void status(void) {
                (unsigned long)hdmi_build_cycles(), (unsigned long)audio_cycles_per_sample(),
                (unsigned long)(waits - last_waits), (unsigned long)apply_peak, (unsigned long)compose_peak, (unsigned long)audio_fill_max());
     if (show_status) {
-        const link_state *ls = link_poll(NULL);
+        const link_state *ls = link_poll(NULL, NULL);
         if (ls->alive)
             printf("link: I/O controller v%u, pads %03x %03x (ports with a pad: %u%u), %lu bad packets\n",
                    ls->version, ls->pad[0], ls->pad[1], ls->present & 1, (ls->present >> 1) & 1,

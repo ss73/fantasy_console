@@ -41,7 +41,7 @@ void link_init(void) {
                           dma_encode_endless_transfer_count(), true);
 }
 
-static void packet(void (*key)(uint8_t, bool)) {
+static void packet(link_key_fn key, link_mouse_fn mouse) {
     last_packet = time_us_64();
     st.alive = true;
     switch (rx.type) {
@@ -56,6 +56,11 @@ static void packet(void (*key)(uint8_t, bool)) {
         if (rx.len >= 2 && key)
             key(rx.data[0], rx.data[1] & 1);
         break;
+    case LINK_MOUSE:
+        if (rx.len >= 6 && mouse)
+            mouse((int16_t)(rx.data[0] | rx.data[1] << 8), (int16_t)(rx.data[2] | rx.data[3] << 8),
+                  (int8_t)rx.data[5], rx.data[4]);
+        break;
     case LINK_CTRL:
         if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
             st.version = rx.data[2];
@@ -63,13 +68,13 @@ static void packet(void (*key)(uint8_t, bool)) {
     }
 }
 
-const link_state *link_poll(void (*key)(uint8_t usage, bool released)) {
+const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
     if (dma_ch < 0)
         return &st;
     uint32_t wr = (uint32_t)((uintptr_t)dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring);
     while (rd != wr) {
         if (link_feed(&rx, ring[rd]))
-            packet(key);
+            packet(key, mouse);
         rd = (rd + 1) & ((1u << RING_BITS) - 1);
     }
     if (st.alive && time_us_64() - last_packet > SILENT_US) {

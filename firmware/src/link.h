@@ -13,7 +13,9 @@ typedef struct {
 } link_state;
 
 void link_init(void);
-// Reads what has arrived; key(usage, released) for each key event. Pads read as released once
-// the I/O controller has been silent for a while.
-const link_state *link_poll(void (*key)(uint8_t usage, bool released));
+// Reads what has arrived; key(usage, released) for each key event, mouse(dx, dy, wheel, buttons)
+// for each mouse report. Pads read as released once the I/O controller has been silent for a while.
+typedef void (*link_key_fn)(uint8_t usage, bool released);
+typedef void (*link_mouse_fn)(int dx, int dy, int wheel, uint8_t buttons);
+const link_state *link_poll(link_key_fn key, link_mouse_fn mouse);
 uint32_t link_bad_packets(void);
