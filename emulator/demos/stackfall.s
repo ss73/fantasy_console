@@ -5,7 +5,7 @@
 ; and it clears. Every ten rows the level goes up, the pieces fall faster and
 ; the sky changes colour.
 ;
-; Pad: left/right move, down drops faster, up drops at once, A turns
+; Pad: left/right move, down drops faster, A turns
 ; clockwise, B turns back, X, Y, L or R keep a piece for later (once per
 ; piece), Start starts and pauses. Keyboard: arrows, X and Z turn, S or A
 ; keep, Return starts.
@@ -342,11 +342,6 @@ play_frame:
 @hold:  jsr do_hold
         lda active
         beq @done
-:       ; dropping at once
-        lda PAD1_NEW
-        and #<BTN_UP
-        beq :+
-        jmp hard_drop
 :       ; moving: a press moves one cell, holding repeats after a pause
         lda PAD1_NEW
         and #<BTN_LEFT
@@ -583,17 +578,6 @@ turn:
         rts
 
 ; straight down, two points a row, and lock
-hard_drop:
-@d:     lda #0
-        ldx #1
-        jsr try_move
-        bcc @lock
-        lda #2
-        jsr add_small
-        bra @d
-@lock:  SFX SONG_DROP
-        jmp lock_piece
-
 ; the next piece from the queue
 spawn:
         lda next
@@ -1570,8 +1554,8 @@ t_start:  .byte "PRESS START", 0
 t_blank11: .byte "           ", 0
 t_hiscore: .byte "BEST SCORE", 0
 t_keys1:  .byte "LEFT/RIGHT MOVE   DOWN FASTER", 0
-t_keys2:  .byte "UP DROP           X/Z TURN", 0
-t_keys3:  .byte "S/A KEEP A PIECE  RETURN PAUSE", 0
+t_keys2:  .byte "X/Z TURN          RETURN PAUSE", 0
+t_keys3:  .byte "S/A KEEP A PIECE", 0
 t_keys4:  .byte "PAD: A/B TURN, X/Y/L/R KEEP", 0
 
 ; five skies of 60 colours, one per 4 lines

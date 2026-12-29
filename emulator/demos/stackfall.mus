@@ -44,9 +44,6 @@ sfx hold speed=1
 sfx lock speed=1
   1: @thud o3 l32 c
 
-sfx drop speed=1
-  1: @thud o4 l32 g c <g
-
 sfx clear speed=2
   1: @chime o5 l32 c e g >c
 
