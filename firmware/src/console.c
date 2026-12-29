@@ -1648,6 +1648,48 @@ static COLD void receive_file(void) {
     want = -2;                                         // the launcher again, with the new list
 }
 
+// Ctrl-R in the launcher: "NAME\n", a cart (or an empty folder) to remove from /carts (sdput --rm);
+// the console answers "DONE" or "ERR reason". Ctrl-L: "FOLDER\n" ("" for /carts itself), answered
+// with a "FILE NAME SIZE" or "DIR NAME" line for each, then "DONE" (or "ERR reason").
+static COLD void remove_file(void) {
+    char name[CART_PATH_MAX + 1];
+    keep_ahead();
+    if (!get_line(name, sizeof name)) {
+        printf("ERR no name\n");
+        return;
+    }
+    const char *err = storage_remove_cart(name);
+    if (err)
+        printf("ERR %s\n", err);
+    else
+        printf("DONE\n");
+    stdio_flush();
+    want = -2;                                         // the launcher again, with the new list
+}
+
+static COLD void list_entry(void *ctx, const char *name, uint32_t size, const uint8_t head[128], bool is_folder) {
+    (void)ctx, (void)head;
+    if (is_folder)
+        printf("DIR %s\n", name);
+    else
+        printf("FILE %s %lu\n", name, (unsigned long)size);
+    keep_ahead();
+}
+
+static COLD void list_files(void) {
+    char folder[FOLDER_MAX + 2];
+    keep_ahead();
+    if (!get_line(folder, sizeof folder)) {
+        printf("ERR no folder\n");
+        return;
+    }
+    if (!storage_mount() || storage_list_carts(folder, list_entry, NULL) < 0)
+        printf("ERR no such folder (or no card)\n");
+    else
+        printf("DONE\n");
+    stdio_flush();
+}
+
 static COLD void poll_keys(void) {
     int ch;
     while ((ch = getchar_timeout_us(0)) >= 0) {
@@ -1662,6 +1704,14 @@ static COLD void poll_keys(void) {
         }
         if (ch == 0x15 && in_launcher) {                // Ctrl-U: a cart arrives
             receive_file();
+            continue;
+        }
+        if (ch == 0x12 && in_launcher) {                // Ctrl-R: a cart goes
+            remove_file();
+            continue;
+        }
+        if (ch == 0x0C && in_launcher) {                // Ctrl-L: what a folder holds
+            list_files();
             continue;
         }
         if (ch == 27) {

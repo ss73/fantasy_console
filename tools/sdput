@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """sdput: copies carts onto the console's microSD card, through the console's USB serial port.
 
-  tools/sdput [--to FOLDER] FILE...
+  tools/sdput [--to FOLDER] FILE...     copy carts (.cart or .sid) to the card
+  tools/sdput --ls [FOLDER]             list /carts, or one of its folders
+  tools/sdput --rm NAME...              remove carts (NAME as --ls shows it: game.cart, sid/tune.sid),
+                                        or empty folders
 
-A running program is left for the launcher first. Each file (a .cart or a .sid) goes to /carts, or
-to /carts/FOLDER (made if it isn't there), under its own name, replacing any cart of that name once
-it has arrived whole. Close any terminal (screen) on the port first.
+A running program is left for the launcher first. Each file goes to /carts, or to /carts/FOLDER
+(made if it isn't there), under its own name, replacing any cart of that name once it has arrived
+whole. Close any terminal (screen) on the port first.
 The protocol (firmware/src/console.c, receive_file): Ctrl-U, "NAME\\nSIZE\\n", then the bytes in
-4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between."""
+4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between.
+Ctrl-R "NAME\\n" removes, answered "DONE" or "ERR reason"; Ctrl-L "FOLDER\\n" lists, answered with
+"FILE NAME SIZE" and "DIR NAME" lines, then "DONE" or "ERR reason"."""
 import os, subprocess, sys, termios, time
 
 BLOCK = 4096
@@ -70,8 +75,46 @@ def put(fd, lines, path, folder):
     time.sleep(1.0)                                    # the launcher comes back with the new list
 
 
+def listing(fd, lines, folder):
+    os.write(fd, b'\x0c' + f'{folder}\n'.encode())
+    while True:
+        line = lines.expect('FILE ', 'DIR ', 'DONE', 'ERR')
+        if line == 'DONE':
+            return
+        if line.startswith('ERR'):
+            sys.exit(f'sdput: {folder or "/carts"}: {line[4:]}')
+        if line.startswith('DIR '):
+            print(f'{line[4:]}/')
+        else:
+            name, size = line[5:].rsplit(' ', 1)
+            print(f'{name:40} {int(size) // 1024:6} KB')
+
+
+def remove(fd, lines, name):
+    os.write(fd, b'\x12' + f'{name}\n'.encode())
+    answer = lines.expect('DONE', 'ERR')
+    if answer != 'DONE':
+        sys.exit(f'sdput: {name}: {answer[4:]}')
+    print(f'{name}: removed')
+    time.sleep(1.0)                                    # the launcher comes back with the new list
+
+
 def main():
     args, folder = sys.argv[1:], ''
+    if args[:1] in (['--ls'], ['--rm']):
+        if args[0] == '--rm' and len(args) < 2 or args[0] == '--ls' and len(args) > 2:
+            sys.exit(__doc__)
+        fd = open_port()
+        lines = Lines(fd)
+        os.write(fd, b'\x18')
+        time.sleep(2.0)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        if args[0] == '--ls':
+            listing(fd, lines, args[1].strip('/') if len(args) > 1 else '')
+        else:
+            for name in args[1:]:
+                remove(fd, lines, name.strip('/'))
+        return
     if args[:1] == ['--to'] and len(args) >= 2:
         folder, args = args[1].strip('/'), args[2:]
         if '/' in folder or not folder or len(folder) > 31:

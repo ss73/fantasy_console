@@ -282,6 +282,14 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
     return data;
 }
 
+static COLD void forget_slot(const char *name) {     // flash's copy of /carts/NAME goes, if it has one
+    if (slot_head()->magic == SLOT_MAGIC && !strcasecmp(slot_head()->name, name)) {
+        uint32_t keep[2];
+        ram_irqs(keep);
+        flash_sector(SLOT_OFS, NULL, keep[0], keep[1]);
+    }
+}
+
 COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                                   bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
     char path[8 + CART_PATH_MAX + 1], tmp[8 + CART_PATH_MAX + 1];
@@ -319,11 +327,50 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
         return "can't rename the file";
     // without a clock every file the console writes has the same date, so a new upload could pass
     // for the copy of the old one in flash: that copy goes
-    if (slot_head()->magic == SLOT_MAGIC && !strcasecmp(slot_head()->name, name)) {
-        uint32_t keep[2];
-        ram_irqs(keep);
-        flash_sector(SLOT_OFS, NULL, keep[0], keep[1]);
+    forget_slot(name);
+    return NULL;
+}
+
+COLD const char *storage_remove_cart(const char *name) {
+    char path[8 + CART_PATH_MAX + 3];
+    if (!storage_mount())
+        return "no card";
+    if (!strchr(name, '/') && !strchr(name, '\\') && !strstr(name, "..") && name[0] && name[0] != '.' &&
+        strlen(name) <= FOLDER_MAX && !is_cart_name(name)) {          // a folder
+        snprintf(path, sizeof path, "/carts/%s", name);
+        FILINFO fi;
+        if (f_stat(path, &fi) != FR_OK || !(fi.fattrib & AM_DIR))
+            return "no such folder";
+        DIR d;                                         // the Mac's ._ files don't keep it
+        if (f_opendir(&d, path) == FR_OK) {
+            char inner[8 + FOLDER_MAX + 1 + FF_LFN_BUF + 1];
+            while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+                if (strncmp(fi.fname, "._", 2) && strcmp(fi.fname, ".DS_Store")) {
+                    f_closedir(&d);
+                    return "the folder isn't empty";
+                }
+                snprintf(inner, sizeof inner, "/carts/%s/%s", name, fi.fname);
+                f_unlink(inner);
+            }
+            f_closedir(&d);
+        }
+        if (f_unlink(path) != FR_OK)
+            return "can't remove the folder";
+    } else {
+        if (!cart_path(path, sizeof path, name))
+            return "not a cart's name (NAME.cart, NAME.sid, FOLDER/NAME.cart or FOLDER)";
+        FRESULT r = f_unlink(path);
+        if (r == FR_NO_FILE)
+            return "no such cart";
+        if (r != FR_OK)
+            return "can't remove the file";
+        char *base = strrchr(path, '/') + 1;           // its ._ file, if a Mac put one there
+        memmove(base + 2, base, strlen(base) + 1);
+        base[0] = '.', base[1] = '_';
+        f_unlink(path);
+        forget_slot(name);
     }
+    set_status(count_carts(NULL));
     return NULL;
 }
 

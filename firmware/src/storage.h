@@ -44,6 +44,10 @@ const char *storage_slot_name(void);
 const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                              bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx);
 
+// Removes /carts/NAME (a cart, perhaps in a folder, with the Mac's ._ file beside it), or the folder
+// /carts/NAME when it is empty. NULL when done, else what went wrong.
+const char *storage_remove_cart(const char *name);
+
 // A cart's save, /saves/CART.sav (CART: its file name without its folder or .cart). Reading returns
 // the bytes read (0 for no save), -1 without a card; writing replaces the file once the new one is
 // whole.
