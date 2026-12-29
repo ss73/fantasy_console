@@ -533,6 +533,8 @@ In Lua mode the 6502's RAM is handed to the Lua heap and the game drives the sam
 - **Helpers.** `spr`, `layer`, `scroll`, `pal`, `cls`, `rect`, `line`, `tri`, `blit`, `sfx`, `music`, `mat`, `transform` — each is a few register writes, so a Lua prototype can be ported to assembly one routine at a time.
 - **Frame model.** `init()`, then `update()` and `draw()` once per VSYNC. Blitter and MXU helpers wait for `BUSY` to clear unless called with `async = true`.
 - **Interrupts.** A Lua function can be registered for the raster-line IRQ; it runs between frames' callbacks, not mid-instruction.
+- **Heap.** 192 KB. The collector starts a cycle once the heap has grown by a quarter since the last (Lua's default waits for it to double), so a cart with a large live heap stays below the limit instead of running into it and collecting in an emergency, which on the console can fail when the heap is fragmented. String hashes use a fixed seed, so a cart allocates the same way on every run.
+- **Building Lua carts.** The cart's code is source by default. A stable cart can carry a `-- bytecode: yes` line: the build then compiles it with `luac -s`, so the console doesn't compile it and its functions take less heap, at the cost of line numbers in error messages; take the line out and rebuild to get them back. Art a cart draws with code can be drawn at build time instead: the code between `-- ART BEGIN` and `-- ART END` lines runs once in the emulator, the VRAM range on the `-- art: ADDR LEN` line becomes the asset `art`, and the cart is built without that code, its `init()` loading the asset with `vload`. Both together take Lamplighter from 147 KB live at the start of `init()` to 93 KB, and its peak from the 192 KB limit to 143 KB.
 
 ```lua
 function update()

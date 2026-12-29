@@ -575,10 +575,15 @@ luacart *luacart_start(machine *m, const char *source, size_t len, const char *n
         luaL_requiref(L, libs[i].name, libs[i].func, 1);
         lua_pop(L, 1);
     }
+    /* the collector starts a cycle when the heap has grown by a quarter rather than doubled, so it
+     * keeps below HEAP_LIMIT instead of running into it and collecting in an emergency (a cart
+     * with over 96 KB live otherwise always would, and on the console a fragmented heap can then
+     * fail); and works through a cycle at twice the default pace */
+    lua_gc(L, LUA_GCINC, 125, 200, 0);
     /* base functions that reach outside the console */
     static const char *remove[] = { "dofile", "loadfile", "require", NULL };
     for (int i = 0; remove[i]; i++) { lua_pushnil(L); lua_setglobal(L, remove[i]); }
-    luaL_dostring(L, "math.randomseed(1)");     /* deterministic random numbers */
+    (void)luaL_dostring(L, "math.randomseed(1)");     /* deterministic random numbers */
 
     static const luaL_Reg api[] = {
         { "peek", l_peek }, { "poke", l_poke }, { "peek16", l_peek16 }, { "poke16", l_poke16 },

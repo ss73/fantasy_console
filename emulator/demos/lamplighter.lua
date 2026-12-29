@@ -1,5 +1,7 @@
 -- lamplighter.lua - an original puzzle platformer for the Lua personality.
 -- title: Lamplighter
+-- art: 12C00 3400
+-- bytecode: yes
 --
 -- The tower's sconces have gone out. Light every sconce in a room and its door
 -- opens. Light does more than show the way: glowglass is solid only inside
@@ -164,6 +166,75 @@ local function apply_palette(light, fade)
 end
 
 -- ===================================================================== graphics
+-- The tiles and sprites are drawn by code (between ART BEGIN and ART END), but
+-- only when the cart is built: the build runs this file once in the emulator,
+-- keeps VRAM $12C00-$15FFF as the cart asset "art" and leaves that code out of
+-- the cart, whose init() loads the asset instead (see the Makefile). What the
+-- game itself needs of it is here, before ART BEGIN.
+local function hash(x, y, s) return ((x * 73856093) ~ (y * 19349663) ~ (s * 83492791)) % 100 end
+
+-- tile numbers on layer 1
+local TL = { empty = 0, top = 1, brick = 2, brick2 = 3, plank = 4, ladder = 5, plate = 6, plate_down = 7,
+             gate = 8, gate_open = 9, glass = 10, glass_off = 11, shadow = 12, shadow_off = 13,
+             spring = 14, spring_sq = 15, window = 16, chain = 17, bar = 18, bar_open = 19, vine = 20 }
+
+-- sprites: bank 0 digits 1 outline, 2 cap and belt, 3 coat, 4 cap band and
+-- pompom, 5 scarf, 6 skin, 8 trousers, D boots, F flame, C dark glass; the
+-- crate uses bank 1
+local SP = { sconce_off = 0, sconce_on1 = 1, sconce_on2 = 2, door = 3, door_open = 4,
+             lamp1 = 5, lamp2 = 6, crate = 7 }
+local PL = {}                    -- player frames: name -> sprite tile (and .hand anchors)
+local PL_BASE = 16
+
+-- name = {head, arms, legs, body dy, lean dx, scarf tail, head dy}
+local FRAMES = {
+  idle = { "side", "down", "stand" },
+  breath = { "side", "down", "stand", 0, 0, nil, 1 },
+  blink = { "side_blink", "down", "stand" },
+  look = { "front", "both", "stand" },
+  look_blink = { "front_blink", "both", "stand" },
+  walk1 = { "side", "back", "walk1", 0, 0, 1, 1 },
+  walk2 = { "side", "down", "walk2", 0, 0, 2 },
+  walk3 = { "side", "down", "walk3", 0, 0, 1 },
+  walk4 = { "side", "fwd", "walk4", 0, 0, 2, 1 },
+  walk5 = { "side", "down", "walk5", 0, 0, 1 },
+  walk6 = { "side", "down", "walk6", 0, 0, 2 },
+  push1 = { "side", "push", "push1", 0, 1 },
+  push2 = { "side", "push", "push2", 0, 1 },
+  rise = { "side", "up", "rise", 0, 0, 2 },
+  apex = { "side", "flail", "apex", 0, 0, 1 },
+  slide = { "side", "push", "walk2", 0, 0, 2 },
+  fall = { "side", "flail", "fall", 0, 0, 2 },
+  land = { "side", "down", "land", 1 },
+  climb1 = { "back", "climb1", "climb1" },
+  climb2 = { "back", "climb2", "climb2" },
+}
+-- with the lamp: the same poses with the lamp held out in front
+local HOLD = { slide = 1, idle = 1, breath = 1, blink = 1, walk1 = 1, walk2 = 1, walk3 = 1, walk4 = 1, walk5 = 1,
+               walk6 = 1, push1 = 1, push2 = 1, rise = 1, apex = 1, fall = 1, land = 1 }
+
+-- The player's frames in a fixed order: PL[name] gets the frame's sprite tile and where its hand
+-- is, for hanging the lamp on it; fn(tile, frame, arms), if given, draws it (the art build)
+local function player_frames(fn)
+  local names = {}
+  for name in pairs(FRAMES) do names[#names + 1] = name end
+  table.sort(names)
+  local n = PL_BASE
+  for _, name in ipairs(names) do
+    local f = FRAMES[name]
+    for lamp = 0, HOLD[name] and 1 or 0 do
+      local arms = lamp == 1 and "hold" or f[2]
+      local dx, dy = f[5] or 0, f[4] or 0
+      local hx, hy = 12 + dx, 11 + dy
+      if arms == "hold" then hx, hy = 13 + dx, 10 + dy end
+      PL[lamp == 1 and name .. "_lamp" or name] = { t = n, hx = hx, hy = hy }
+      if fn then fn(n, f, arms) end
+      n = n + 1
+    end
+  end
+end
+
+-- ART BEGIN
 local function hexv(ch)
   if ch == "." then return 0 end
   return tonumber(ch, 16) or 0
@@ -178,8 +249,6 @@ local function tiledef(t, rows)
     end
   end
 end
-
-local function hash(x, y, s) return ((x * 73856093) ~ (y * 19349663) ~ (s * 83492791)) % 100 end
 
 local function grid(fn)
   local rows = {}
@@ -358,11 +427,6 @@ local function spring(squashed)
   end)
 end
 
--- tile numbers on layer 1
-local TL = { empty = 0, top = 1, brick = 2, brick2 = 3, plank = 4, ladder = 5, plate = 6, plate_down = 7,
-             gate = 8, gate_open = 9, glass = 10, glass_off = 11, shadow = 12, shadow_off = 13,
-             spring = 14, spring_sq = 15, window = 16, chain = 17, bar = 18, bar_open = 19, vine = 20 }
-
 local function make_tiles()
   tiledef(TL.empty, grid(function() end))
   tiledef(TL.top, brick(1, true))
@@ -386,14 +450,6 @@ local function make_tiles()
   tiledef(TL.bar_open, bar(true))
   tiledef(TL.vine, vines())
 end
-
--- sprites: bank 0 digits 1 outline, 2 cap and belt, 3 coat, 4 cap band and
--- pompom, 5 scarf, 6 skin, 8 trousers, D boots, F flame, C dark glass; the
--- crate uses bank 1
-local SP = { sconce_off = 0, sconce_on1 = 1, sconce_on2 = 2, door = 3, door_open = 4,
-             lamp1 = 5, lamp2 = 6, crate = 7 }
-local PL = {}                    -- player frames: name -> sprite tile (and .hand anchors)
-local PL_BASE = 16
 
 -- The lamplighter is put together from parts (fill colours only) and then
 -- given a one-pixel outline, so every pose shares the same head, coat and boots.
@@ -477,36 +533,8 @@ local function compose(layers)
   return rows
 end
 
--- name = {head, arms, legs, body dy, lean dx, scarf tail, head dy}
-local FRAMES = {
-  idle = { "side", "down", "stand" },
-  breath = { "side", "down", "stand", 0, 0, nil, 1 },
-  blink = { "side_blink", "down", "stand" },
-  look = { "front", "both", "stand" },
-  look_blink = { "front_blink", "both", "stand" },
-  walk1 = { "side", "back", "walk1", 0, 0, 1, 1 },
-  walk2 = { "side", "down", "walk2", 0, 0, 2 },
-  walk3 = { "side", "down", "walk3", 0, 0, 1 },
-  walk4 = { "side", "fwd", "walk4", 0, 0, 2, 1 },
-  walk5 = { "side", "down", "walk5", 0, 0, 1 },
-  walk6 = { "side", "down", "walk6", 0, 0, 2 },
-  push1 = { "side", "push", "push1", 0, 1 },
-  push2 = { "side", "push", "push2", 0, 1 },
-  rise = { "side", "up", "rise", 0, 0, 2 },
-  apex = { "side", "flail", "apex", 0, 0, 1 },
-  slide = { "side", "push", "walk2", 0, 0, 2 },
-  fall = { "side", "flail", "fall", 0, 0, 2 },
-  land = { "side", "down", "land", 1 },
-  climb1 = { "back", "climb1", "climb1" },
-  climb2 = { "back", "climb2", "climb2" },
-}
--- with the lamp: the same poses with the lamp held out in front
-local HOLD = { slide = 1, idle = 1, breath = 1, blink = 1, walk1 = 1, walk2 = 1, walk3 = 1, walk4 = 1, walk5 = 1,
-               walk6 = 1, push1 = 1, push2 = 1, rise = 1, apex = 1, fall = 1, land = 1 }
-
 local function make_player()
-  local n = PL_BASE
-  local function add(name, f, arms)
+  player_frames(function(n, f, arms)
     local dy, dx, tail, hy = f[4] or 0, f[5] or 0, f[6], f[7] or 0
     local layers = {}
     if tail then layers[#layers + 1] = { TAILS[tail], 9 + dy, dx } end
@@ -515,16 +543,7 @@ local function make_player()
     layers[#layers + 1] = { HEADS[f[1]], 1 + dy + hy, dx }
     layers[#layers + 1] = { ARMS[arms], 7 + dy, dx }
     sprdef(n, compose(layers))
-    -- where the hand is, for hanging the lamp on it
-    local hx, hy2 = 12 + dx, 11 + dy
-    if arms == "hold" then hx, hy2 = 13 + dx, 10 + dy end
-    PL[name] = { t = n, hx = hx, hy = hy2 }
-    n = n + 1
-  end
-  for name, f in pairs(FRAMES) do
-    add(name, f, f[2])
-    if HOLD[name] then add(name .. "_lamp", f, "hold") end
-  end
+  end)
 end
 
 local function make_sprites()
@@ -589,6 +608,14 @@ local function make_sprites()
   sprdef(SP.door, door(false))
   sprdef(SP.door_open, door(true))
 end
+
+local function make_art()
+  make_tiles()
+  collectgarbage()
+  make_sprites()
+  collectgarbage()
+end
+-- ART END
 
 -- ================================================================ big letters
 -- the console font, read back from the bitmap after text() draws it, then
@@ -1254,10 +1281,12 @@ local function start_game()
 end
 
 function init()
-  make_tiles()
-  collectgarbage()
-  make_sprites()
-  collectgarbage()
+  if make_art then
+    make_art()                    -- the art build: draws what becomes the "art" asset
+  else
+    vload("art", TILES)           -- the tiles, then the sprite graphics at $14000
+    player_frames()
+  end
   make_big("LAMPLIGHTER")
   make_big("THE TOWER IS LIT")
   -- layer 1: tile layer, 4 bpp, 16x16 tiles, 32x32 map, scrolled down under the status bar
@@ -1276,9 +1305,7 @@ function init()
   poke16(0x9F2E, DLIST // 4)
   load_room(1)
   light, fade = 0.3, 1
-  -- the art generators are only needed once: drop them so the 192 KB heap
-  -- keeps room for the game (their compiled code is most of the cart's size)
-  make_tiles, make_sprites, make_big = nil, nil, nil
+  make_art, make_big = nil, nil  -- needed once: the heap keeps room for the game
   collectgarbage()
   show_picture()
 end

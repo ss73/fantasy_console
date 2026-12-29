@@ -20,6 +20,7 @@
  *     --break ADDR    stop at this address (hex; can repeat)
  *     --debugger PAGE FILE  save debugger page PAGE (1-4) as a 640x480 PNG
  *     --dump ADDR:LEN print CPU memory (hex) after the run, e.g. --dump 0600:30
+ *     --vram-out ADDR:LEN:FILE  write VRAM bytes (hex address and length) to FILE after the run
  *     --realtime      run at 60 frames per second (for network tests)
  */
 #define _POSIX_C_SOURCE 200809L
@@ -99,6 +100,7 @@ int main(int argc, char **argv)
     const char *pads = NULL;
     bool quiet = false, realtime = false;
     const char *dump = NULL;
+    const char *vram_out = NULL;
     int pick = -1, menu_at = -1, dbg_page = 0, nbreaks = 0;
     const char *dbg_png = NULL;
     uint16_t breaks[16];
@@ -118,6 +120,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--basic-dir") && i + 1 < argc) emu_set_basic_dir(argv[++i]);
         else if (!strcmp(a, "--realtime")) realtime = true;
         else if (!strcmp(a, "--dump") && i + 1 < argc) dump = argv[++i];
+        else if (!strcmp(a, "--vram-out") && i + 1 < argc) vram_out = argv[++i];
         else if (!strcmp(a, "--pick") && i + 1 < argc) pick = atoi(argv[++i]);
         else if (!strcmp(a, "--menu") && i + 1 < argc) menu_at = atoi(argv[++i]);
         else if (!strcmp(a, "--break") && i + 1 < argc && nbreaks < 16) breaks[nbreaks++] = (uint16_t)strtoul(argv[++i], NULL, 16);
@@ -252,6 +255,16 @@ int main(int argc, char **argv)
         for (unsigned long i = 0; i < len; i++)
             printf("%s%02X", i % 16 ? " " : (i ? "\n" : ""), machine_cpu_read(m, (uint32_t)((addr + i) & 0xFFFF)));
         printf("\n");
+    }
+    if (vram_out) {
+        char *p = NULL, *q = NULL;
+        unsigned long addr = strtoul(vram_out, &p, 16), len = p && *p == ':' ? strtoul(p + 1, &q, 16) : 0;
+        FILE *f = q && *q == ':' ? fopen(q + 1, "wb") : NULL;
+        if (!f || addr + len > VRAM_SIZE || fwrite(&m->vdp.vram[addr], 1, len, f) != len) {
+            fprintf(stderr, "fcrun: --vram-out %s failed\n", vram_out);
+            return 1;
+        }
+        fclose(f);
     }
     if (in_menu) memcpy(m->fb, menu_fb, sizeof menu_fb);      /* the screenshot shows the menu */
     if (dbg_png) {
