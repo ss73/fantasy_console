@@ -399,12 +399,23 @@ restore_bobs:
         bne @r
         rts
 
-; Draw: pixel-mode KEY from the ball graphic, colour 0 transparent.
+; Draw: pixel-mode KEY from the ball graphic, colour 0 transparent. Sets every
+; register it uses: on the first frame no restore came before it, and the
+; registers still hold the backdrop's last blit (a 320x240 byte-mode COPY into
+; BACK).
 draw_bobs:
         SET24 BLT_SRC, BALL
+        SET24 BLT_DST, SCREEN
         SET16 BLT_SRC_STRIDE, 8
+        SET16 BLT_DST_STRIDE, 160
+        SET16 BLT_WIDTH, 16
+        SET16 BLT_HEIGHT, 16
         SET16 BLT_X1, 0
         SET16 BLT_Y1, 0
+        SET16 BLT_X2, 320
+        SET16 BLT_Y2, 240
+        lda #BLT_PIXEL
+        sta BLT_FORMAT
         stz BLT_KEY
         lda #BLT_KEYOP
         sta BLT_OP
