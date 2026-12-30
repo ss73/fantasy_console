@@ -514,6 +514,8 @@ void tuh_hid_get_report_complete_cb(uint8_t dev, uint8_t idx, uint8_t report_id,
 
 // ---- core 1
 
+volatile uint32_t usbhost_beat;
+
 static void core1_main(void) {
     // core 0's flash writes (Bluetooth keys, the Wi-Fi network) pause this core meanwhile; without
     // this, flash_safe_execute refuses them
@@ -529,6 +531,7 @@ static void core1_main(void) {
     for (;;) {
         tuh_task();
         ds3_pair();
+        usbhost_beat++;                                // (main.c's watchdog: this core still runs)
     }
 }
 

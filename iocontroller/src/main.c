@@ -32,6 +32,7 @@
 #include "push.h"
 #include "update.h"
 #include "hardware/irq.h"
+#include "hardware/watchdog.h"
 
 #define LINK_UART uart1
 #define LINK_TX 4
@@ -44,6 +45,13 @@
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
 #define FW_VERSION 11
+// The watchdog, on from start-up's end (a new image has kept itself by then, which stops the boot
+// ROM's): fed by this loop while core 1 (the USB host) also still goes round, so a hang on either
+// core restarts the controller instead of leaving it deaf until a power-off. Nothing in the loop
+// waits for long: a flash sector write is the longest, some 60 ms
+#define WATCHDOG_MS 8000
+#define CORE1_QUIET_US 2000000                         // core 1 not seen going round this long: hung
+static bool dog_on, dog_restarted;
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -379,7 +387,8 @@ static void tick(void) {
             printf("clock: not set (no time from the network yet)\n");
         }
         int part = fw_boot_partition();
-        printf("firmware: v%d, built %s, %s%s\n", FW_VERSION, fw_stamp(), part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
+        printf("firmware: v%d, built %s%s, %s%s\n", FW_VERSION, fw_stamp(),
+               dog_restarted ? ", restarted by the watchdog" : "", part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
                fw_buy_pending() ? ", being tried" : "");
         last_lines = now;
     }
@@ -395,6 +404,17 @@ static void tick(void) {
     else if (first_tick != 1 && now - first_tick > 2000000) {
         first_tick = 1;                                // (once)
         update_keep();                                 // two seconds of this loop: a new image is kept
+        watchdog_enable(WATCHDOG_MS, true);
+        dog_on = true;
+    }
+    if (dog_on) {
+        static uint32_t beat_seen;
+        static uint64_t beat_at;
+        uint32_t b = usbhost_beat;
+        if (b != beat_seen || !beat_at)
+            beat_seen = b, beat_at = now;
+        if (now - beat_at < CORE1_QUIET_US)
+            watchdog_update();
     }
     uint8_t ws[48];
     ws[0] = LINK_CTRL_WIFI;
@@ -457,6 +477,7 @@ static void tick(void) {
 
 int main(void) {
     set_sys_clock_khz(120000, true);
+    dog_restarted = watchdog_enable_caused_reboot();   // (not the boot ROM's, for an update)
     stdio_init_all();
     push_init();                                       // (printf to the log port too, once allowed)
     for (int s = 0; s < SOURCES; s++)

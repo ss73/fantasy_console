@@ -26,3 +26,5 @@ bool usbhost_pad(int i, uint16_t *buttons);
 bool usbhost_pad_name(int i, char *buf, int size);     // "DUALSHOCK 3", or "PAD 1234:ABCD"
 int usbhost_keyboards(void);                           // keyboards connected now
 int usbhost_mice(void);
+
+extern volatile uint32_t usbhost_beat;                 // counts core 1's loops (for the watchdog)
