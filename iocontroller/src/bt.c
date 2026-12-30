@@ -6,14 +6,19 @@
 // uni_gamepad_t: D-pad bits, face buttons by position (A bottom, B right, X left, Y top), shoulders,
 // triggers, Select and Start, and the sticks from -512 to 511. A DualShock 3 can't be paired over
 // the air: it is told the console's address over USB (usbhost.c) and then connects by itself.
+//
+// New pads are taken only while pairing is on (bt_pair, from the console's Controllers page); pads
+// already paired, whose keys BTstack keeps in flash, connect whenever they are switched on.
 
 #include "bt.h"
 
 #include <stdio.h>
 #include <string.h>
 
+#include "ble/le_device_db.h"
 #include "btstack_run_loop.h"
 #include "pico/cyw43_arch.h"
+#include "pico/time.h"
 #include "uni.h"
 
 volatile bool bt_addr_ready;
@@ -29,6 +34,26 @@ static struct {
     uni_hid_device_t *dev;                             // NULL: free
     uint16_t buttons;
 } pads[BT_PADS];
+
+static uint64_t pair_until;                            // new pads are taken until then (time_us_64)
+
+// A pad paired before: a classic link key or a BLE bond for its address
+static bool paired(bd_addr_t addr) {
+    link_key_t key;
+    link_key_type_t type;
+    if (gap_get_link_key_for_bd_addr(addr, key, &type))
+        return true;
+    for (int i = 0; i < le_device_db_max_count(); i++) {
+        int addr_type = 0;
+        bd_addr_t a;
+        sm_key_t irk;
+        memset(a, 0, sizeof a);
+        le_device_db_info(i, &addr_type, a, irk);
+        if (memcmp(a, addr, sizeof a) == 0)
+            return true;
+    }
+    return false;
+}
 
 static int pad_of(uni_hid_device_t *d) {
     for (int i = 0; i < BT_PADS; i++)
@@ -71,7 +96,7 @@ static void p_init_complete(void) {
         bt_addr[i] = a[i];
     bt_addr_ready = true;
     printf("bt: ready, address %s; pads that know it connect when switched on\n", bd_addr_to_str(a));
-    uni_bt_start_scanning_and_autoconnect_unsafe();   // and new pads in pairing mode are found
+    uni_bt_start_scanning_and_autoconnect_unsafe();   // (paired BLE pads are found by scanning too)
     uni_bt_list_keys_unsafe();
 }
 
@@ -83,6 +108,9 @@ static uni_error_t p_discovered(bd_addr_t addr, const char *name, uint16_t cod, 
         printf("bt: ignoring %s (%s): a keyboard or mouse\n", bd_addr_to_str(addr), name ? name : "");
         return UNI_ERROR_IGNORE_DEVICE;
     }
+    if (!bt_pairing() && !paired(addr))                // a new pad: only while pairing
+        return UNI_ERROR_IGNORE_DEVICE;
+    printf("bt: found %s (%s)\n", bd_addr_to_str(addr), name ? name : "");
     return UNI_ERROR_SUCCESS;
 }
 
@@ -180,6 +208,39 @@ void bt_describe(char *buf, int size) {
                  bt_addr[2], bt_addr[3], bt_addr[4], bt_addr[5], n);
     else
         snprintf(buf, (size_t)size, "%s", bt_state);
+}
+
+bool bt_pad_name(int i, char *buf, int size) {
+    if (i < 0 || i >= BT_PADS || !pads[i].dev)
+        return false;
+    uni_hid_device_t *d = pads[i].dev;
+    const char *model = uni_gamepad_get_model_name(d->controller_type);
+    // the model ("DualShock 4") says more than what most pads call themselves ("Wireless Controller")
+    snprintf(buf, (size_t)size, "%s", model && strcmp(model, "Unknown") ? model : d->name[0] ? d->name : "PAD");
+    for (char *c = buf; *c; c++)
+        if (*c >= 'a' && *c <= 'z')
+            *c = (char)(*c - 32);
+    return true;
+}
+
+void bt_pair(int seconds) {
+    pair_until = seconds > 0 ? time_us_64() + (uint64_t)seconds * 1000000 : 0;
+    printf("bt: %s\n", seconds > 0 ? "pairing: new pads are taken" : "pairing over");
+}
+
+int bt_pairing(void) {
+    uint64_t now = time_us_64();
+    return pair_until > now ? (int)((pair_until - now + 999999) / 1000000) : 0;
+}
+
+void bt_forget(void) {
+    if (!bt_addr_ready)
+        return;
+    for (int i = 0; i < BT_PADS; i++)
+        if (pads[i].dev)
+            uni_hid_device_disconnect(pads[i].dev);
+    uni_bt_del_keys_unsafe();
+    printf("bt: every paired pad forgotten\n");
 }
 
 bool bt_pad(int i, uint16_t *buttons) {

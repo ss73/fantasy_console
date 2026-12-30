@@ -90,6 +90,7 @@ typedef struct {
     uint8_t report_id;                                 // 0: reports have no ID byte
     field button[16], x, y, hat;
     const uint16_t *map;                               // HID button n+1 -> SNES bits
+    char name[21];                                     // for the console's Controllers page
 } pad;
 
 static pad pads[USB_PADS];
@@ -111,10 +112,11 @@ static const uint16_t map_ps_clone[16] = { S_X, S_A, S_B, S_Y, S_L, S_R, S_L, S_
 static const uint16_t map_ds3[16] = { S_SELECT, 0, 0, S_START, S_UP, S_RIGHT, S_DOWN, S_LEFT,
                                       S_L, S_R, S_L, S_R, S_X, S_A, S_B, S_Y };
 
-static const struct { uint16_t vid, pid; const uint16_t *map; } known[] = {
-    { 0x054C, 0x0268, map_ds3 },
-    { 0x0079, 0x0011, map_snes_clone }, { 0x2563, 0x0523, map_ps_clone },
-    { 0x054C, 0x05C4, map_sony }, { 0x054C, 0x09CC, map_sony }, { 0x054C, 0x0CE6, map_sony },
+static const struct { uint16_t vid, pid; const uint16_t *map; const char *name; } known[] = {
+    { 0x054C, 0x0268, map_ds3, "DUALSHOCK 3" },
+    { 0x0079, 0x0011, map_snes_clone, "SNES-STYLE PAD" }, { 0x2563, 0x0523, map_ps_clone, "PS-STYLE PAD" },
+    { 0x054C, 0x05C4, map_sony, "DUALSHOCK 4" }, { 0x054C, 0x09CC, map_sony, "DUALSHOCK 4" },
+    { 0x054C, 0x0CE6, map_sony, "DUALSENSE" },
 };
 
 static int32_t item_value(const uint8_t *p, int n, bool is_signed) {
@@ -346,6 +348,17 @@ int usbhost_devices(void) {
     return devices;
 }
 
+int usbhost_keyboards(void) {
+    int k = 0;
+    for (int i = 0; i < 4; i++)
+        k += keyboards[i].dev != 0;
+    return k;
+}
+
+int usbhost_mice(void) {
+    return mice;
+}
+
 void usbhost_describe(char *buf, int size) {
     int k = 0, p = 0;
     for (int i = 0; i < 4; i++)
@@ -401,9 +414,12 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t le
             return;
         }
         pd->dev = dev, pd->idx = idx, pd->buttons = 0, pd->map = map_generic;
+        snprintf(pd->name, sizeof pd->name, "PAD %04X:%04X", vid, pid);
         for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
-            if (known[i].vid == vid && known[i].pid == pid)
+            if (known[i].vid == vid && known[i].pid == pid) {
                 pd->map = known[i].map;
+                snprintf(pd->name, sizeof pd->name, "%s", known[i].name);
+            }
         if (vid == 0x054C && pid == 0x0268) {          // a DualShock 3: pair it with our Bluetooth
             ds3_dev = dev, ds3_idx = idx;
             ds3_waiting = true;
@@ -529,6 +545,13 @@ bool usbhost_note(char line[USB_NOTE]) {
 
 bool usbhost_event(usb_event *e) {
     return queues_ready && queue_try_remove(&events, e);
+}
+
+bool usbhost_pad_name(int i, char *buf, int size) {
+    if (i < 0 || i >= USB_PADS || !pads[i].used)
+        return false;
+    snprintf(buf, (size_t)size, "%s", pads[i].name);
+    return true;
 }
 
 bool usbhost_pad(int i, uint16_t *buttons) {

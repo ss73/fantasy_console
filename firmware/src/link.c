@@ -8,7 +8,6 @@
 #include "pico/platform.h"
 #include "pico/time.h"
 
-#include "../../common/link.h"
 
 #define LINK_UART uart1
 #define LINK_TX 4
@@ -41,6 +40,33 @@ void link_init(void) {
                           dma_encode_endless_transfer_count(), true);
 }
 
+static void devices(void) {
+    int n = 0, p = 2;
+    st.pairing = rx.data[1];
+    while (n < LINK_DEVICES && p + 4 <= rx.len) {
+        link_device *d = &st.device[n];
+        int len = rx.data[p + 3];
+        if (len > LINK_NAME || p + 4 + len > rx.len)
+            break;
+        d->source = rx.data[p], d->kind = rx.data[p + 1], d->slot = rx.data[p + 2];
+        for (int i = 0; i < len; i++)
+            d->name[i] = (char)rx.data[p + 4 + i];
+        d->name[len] = 0;
+        p += 4 + len;
+        n++;
+    }
+    st.devices = (uint8_t)n;
+    st.devices_seq++;
+}
+
+void link_send(uint8_t type, const uint8_t *payload, uint8_t len) {
+    if (dma_ch < 0)
+        return;
+    uint8_t buf[LINK_MAX + 4];
+    int n = link_encode(buf, type, payload, len);
+    uart_write_blocking(LINK_UART, buf, (size_t)n);
+}
+
 static void packet(link_key_fn key, link_mouse_fn mouse) {
     last_packet = time_us_64();
     st.alive = true;
@@ -64,6 +90,8 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
     case LINK_CTRL:
         if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
             st.version = rx.data[2];
+        else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
+            devices();
         break;
     }
 }
@@ -81,6 +109,9 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.alive = false;                              // never a stuck button
         st.pad[0] = st.pad[1] = 0;
         st.present = 0;
+        st.devices = 0;
+        st.pairing = 0;
+        st.version = 0;
     }
     return &st;
 }

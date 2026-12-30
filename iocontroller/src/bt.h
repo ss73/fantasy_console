@@ -13,6 +13,12 @@ bool bt_start(void);
 void bt_run(void (*tick)(void));
 // Pad i's buttons; false when no pad is there
 bool bt_pad(int i, uint16_t *buttons);
+bool bt_pad_name(int i, char *buf, int size);          // "DUALSHOCK 4"
+// Pairing: for this many seconds new pads in pairing mode are taken (0 stops); paired pads always
+// connect. bt_pairing gives the seconds left.
+void bt_pair(int seconds);
+int bt_pairing(void);
+void bt_forget(void);                                  // disconnects and forgets every paired pad
 // one line on the radio for the serial console: "98:FE:..., 1 pad" or "not started"
 void bt_describe(char *buf, int size);
 

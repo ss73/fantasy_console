@@ -23,3 +23,6 @@ void usbhost_describe(char *buf, int size);
 bool usbhost_note(char line[USB_NOTE]);                // core 0: the next line from the host to print
 // core 0: pad i's buttons (SNES order, 1 = pressed); false when no pad is there
 bool usbhost_pad(int i, uint16_t *buttons);
+bool usbhost_pad_name(int i, char *buf, int size);     // "DUALSHOCK 3", or "PAD 1234:ABCD"
+int usbhost_keyboards(void);                           // keyboards connected now
+int usbhost_mice(void);

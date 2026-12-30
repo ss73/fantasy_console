@@ -5,11 +5,24 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "../../common/link.h"
+
+typedef struct {
+    uint8_t source;                                    // for link_send's LINK_CTRL_SLOT; 0xFF not a pad
+    uint8_t kind;                                      // LINK_DEV_*
+    uint8_t slot;                                      // 0 none, 1, 2
+    char name[LINK_NAME + 1];
+} link_device;
+
 typedef struct {
     uint16_t pad[2];                                   // slot 1 and 2, SNES order, 1 = pressed
     uint8_t present;                                   // bit 0 slot 1 has a pad, bit 1 slot 2
     bool alive;                                        // the I/O controller is talking
     uint8_t version;                                   // its firmware version (from HELLO)
+    uint8_t devices;                                   // what is connected to it (LINK_CTRL_DEVICES)
+    uint8_t pairing;                                   // seconds of Bluetooth pairing left
+    uint8_t devices_seq;                               // counts device lists received
+    link_device device[LINK_DEVICES];
 } link_state;
 
 void link_init(void);
@@ -19,3 +32,4 @@ typedef void (*link_key_fn)(uint8_t usage, bool released);
 typedef void (*link_mouse_fn)(int dx, int dy, int wheel, uint8_t buttons);
 const link_state *link_poll(link_key_fn key, link_mouse_fn mouse);
 uint32_t link_bad_packets(void);
+void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller

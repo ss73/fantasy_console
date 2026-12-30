@@ -1,6 +1,7 @@
 // The I/O controller (Pico 2 W): reads the two SNES ports and the USB-A port (keyboards, mice,
-// pads, through a hub too) and sends what it sees to the console over the link (common/link.h).
-// Bluetooth and Wi-Fi are still to come.
+// pads, through a hub too) and Bluetooth pads, and sends what it sees to the console over the link
+// (common/link.h), which also carries the console's commands (the Controllers page) back. Wi-Fi is
+// still to come.
 //
 // Pins (SPEC.md, I/O controller): link UART1 TX on GPIO 4 and RX on GPIO 5, crossed over to the
 // console's GPIO 5 and 4; SNES CLOCK on GPIO 10, LATCH on GPIO 11, DATA of port 1 and 2 on GPIO 12
@@ -11,6 +12,7 @@
 // host (usbhost.c). The system clock is 120 MHz, since PIO-USB needs a multiple of 12 MHz.
 
 #include <stdio.h>
+#include <string.h>
 
 #include "hardware/clocks.h"
 #include "hardware/pio.h"
@@ -32,7 +34,8 @@
 
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
-#define FW_VERSION 3
+#define DEVICES_US 1000000                             // the device list sent at least this often
+#define FW_VERSION 4
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_MAX + 4];
@@ -41,7 +44,8 @@ static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
 }
 
 // Pad slots (SPEC.md, Input): SNES port 1 and 2 take slot 1 and 2 when free; any other pad takes
-// the first free slot when it connects; a pad that goes frees its slot.
+// the first free slot when it connects; a pad that goes frees its slot. The console's Controllers
+// page moves a pad to a slot (move).
 #define SOURCES (2 + USB_PADS + BT_PADS)               // SNES port 1, 2, the USB pads, the Bluetooth pads
 static int8_t slot_of[SOURCES];
 static int8_t source_in[2] = { -1, -1 };
@@ -50,6 +54,12 @@ static void source_name(int s, char *buf, int size) {
     if (s < 2) snprintf(buf, (size_t)size, "SNES port %d", s + 1);
     else if (s < 2 + USB_PADS) snprintf(buf, (size_t)size, "USB pad %d", s - 1);
     else snprintf(buf, (size_t)size, "Bluetooth pad %d", s - 1 - USB_PADS);
+}
+
+static bool present_now[SOURCES];                      // as tick last saw them
+
+static bool source_present(int s) {
+    return present_now[s];
 }
 
 static void assign(const bool *here) {
@@ -75,13 +85,95 @@ static void assign(const bool *here) {
     }
 }
 
+// Pad s takes the slot; the pad there takes s's old slot, or none (it then waits for a free one)
+static void move(int s, int slot) {
+    if (s < 0 || s >= SOURCES || slot < 0 || slot > 1 || (slot_of[s] < 0 && !source_present(s)))
+        return;
+    int old = slot_of[s], other = source_in[slot];
+    if (old == slot)
+        return;
+    if (old >= 0)
+        source_in[old] = (int8_t)other;
+    if (other >= 0)
+        slot_of[other] = (int8_t)old;
+    source_in[slot] = (int8_t)s;
+    slot_of[s] = (int8_t)slot;
+    char name[24];
+    source_name(s, name, sizeof name);
+    printf("slot %d: %s (moved from the console)\n", slot + 1, name);
+}
+
+// ---- the device list for the console (LINK_CTRL_DEVICES)
+
+static void put_device(uint8_t *p, int *n, uint8_t source, uint8_t kind, uint8_t slot, const char *name) {
+    int len = (int)strlen(name);
+    if (len > LINK_NAME)
+        len = LINK_NAME;
+    p[(*n)++] = source, p[(*n)++] = kind, p[(*n)++] = slot, p[(*n)++] = (uint8_t)len;
+    for (int i = 0; i < len; i++)
+        p[(*n)++] = (uint8_t)name[i];
+}
+
+static int device_list(uint8_t *p) {
+    int n = 0, count = 0;
+    p[n++] = LINK_CTRL_DEVICES;
+    int left = bt_pairing();
+    p[n++] = (uint8_t)(left > 255 ? 255 : left);
+    char name[LINK_NAME + 1];
+    for (int s = 0; s < SOURCES && count < LINK_DEVICES; s++) {
+        uint8_t kind;
+        if (s < 2) {
+            if (!source_present(s)) continue;
+            snprintf(name, sizeof name, "SNES PAD");
+            kind = LINK_DEV_SNES;
+        } else if (s < 2 + USB_PADS) {
+            if (!usbhost_pad_name(s - 2, name, sizeof name)) continue;
+            kind = LINK_DEV_USB_PAD;
+        } else {
+            if (!bt_pad_name(s - 2 - USB_PADS, name, sizeof name)) continue;
+            kind = LINK_DEV_BT_PAD;
+        }
+        put_device(p, &n, (uint8_t)s, kind, (uint8_t)(slot_of[s] + 1), name);
+        count++;
+    }
+    for (int k = usbhost_keyboards(); k > 0 && count < LINK_DEVICES; k--, count++)
+        put_device(p, &n, 0xFF, LINK_DEV_KEYBOARD, 0, "KEYBOARD");
+    for (int m = usbhost_mice(); m > 0 && count < LINK_DEVICES; m--, count++)
+        put_device(p, &n, 0xFF, LINK_DEV_MOUSE, 0, "MOUSE");
+    return n;
+}
+
+// ---- the console's commands
+
+static link_rx rx;
+
+static void command(void) {
+    if (rx.type != LINK_CTRL || rx.len < 1)
+        return;
+    switch (rx.data[0]) {
+    case LINK_CTRL_SLOT:
+        if (rx.len >= 3)
+            move(rx.data[1], rx.data[2] - 1);
+        break;
+    case LINK_CTRL_PAIR:
+        if (rx.len >= 2)
+            bt_pair(rx.data[1]);
+        break;
+    case LINK_CTRL_FORGET:
+        bt_forget();
+        break;
+    }
+}
+
 // ---- core 0's work, every millisecond from BTstack's run loop (bt_run)
 
 static PIO pio = pio0;
 static uint sm;
 static uint16_t snes[2], pads[2], last_sent[2] = { 0xFFFF, 0xFFFF };
 static uint8_t present, last_present = 0xFF, snes_here;
-static uint64_t next_read, last_pads, last_hello, last_lines;
+static uint64_t next_read, last_pads, last_hello, last_lines, last_devices;
+static uint8_t last_list[LINK_MAX];
+static int last_list_len;
 static bool reading;
 
 static void tick(void) {
@@ -106,6 +198,9 @@ static void tick(void) {
             snes_here = (uint8_t)(here ? snes_here | (1u << p) : snes_here & ~(1u << p));
         }
     }
+    while (uart_is_readable(LINK_UART))                // the console's commands
+        if (link_feed(&rx, (uint8_t)uart_getc(LINK_UART)))
+            command();
     bool here[SOURCES];
     uint16_t buttons[SOURCES];
     for (int s = 0; s < SOURCES; s++) {
@@ -120,6 +215,7 @@ static void tick(void) {
         }
     }
     assign(here);
+    memcpy(present_now, here, sizeof present_now);
     present = 0;
     for (int slot = 0; slot < 2; slot++) {
         pads[slot] = source_in[slot] >= 0 ? buttons[source_in[slot]] : 0;
@@ -157,6 +253,15 @@ static void tick(void) {
         printf("bt: %s; slot 1: %s, slot 2: %s\n", radio, s1, s2);
         last_lines = now;
     }
+    uint8_t list[LINK_MAX];
+    int list_len = device_list(list);
+    if (list_len != last_list_len || memcmp(list, last_list, (size_t)list_len) ||
+        now - last_devices >= DEVICES_US) {
+        send(LINK_CTRL, list, (uint8_t)list_len);
+        memcpy(last_list, list, (size_t)list_len);
+        last_list_len = list_len;
+        last_devices = now;
+    }
     if (now - last_hello >= HELLO_US) {
         uint8_t h[3] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };
         send(LINK_CTRL, h, sizeof h);
@@ -173,6 +278,7 @@ int main(void) {
     uart_init(LINK_UART, LINK_BAUD);
     gpio_set_function(LINK_TX, GPIO_FUNC_UART);
     gpio_set_function(LINK_RX, GPIO_FUNC_UART);
+    gpio_pull_up(LINK_RX);                             // idle high with no console wired
 
     sm = (uint)pio_claim_unused_sm(pio, true);
     uint offset = pio_add_program(pio, &snes_program);

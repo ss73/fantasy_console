@@ -1397,9 +1397,12 @@ static COLD void dump_menu(void) {                     // for Ctrl-T: the menu's
     printf("---\n");
 }
 
-enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_PADS, M_ITEMS };
-static bool pads_swapped;
+enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_ITEMS };
 static int8_t menu_sel;
+static bool on_controllers;                            // the Controllers page instead of the menu
+static int8_t ctl_sel;                                 // its line: a device, then pair, then forget
+static bool forget_asked;                              // A once on forget: A again does it
+static uint8_t drawn_seq;                              // the device list the page shows
 static uint8_t volume = 16;                            // 16ths
 static uint64_t frozen_at;                             // machine time when it opened
 static const link_state *menu_link;                    // the I/O controller, as last polled
@@ -1413,8 +1416,86 @@ static COLD void osd_put(int row, uint8_t kind, const char *s) {
     osd_kind[row] = kind;
 }
 
+static COLD void menu_draw(void);
+
+#define CTL_ROWS 8                                     // device lines on the Controllers page
+
+static COLD int ctl_lines(void) {                      // devices shown, then pair and forget
+    int n = menu_link ? menu_link->devices : 0;
+    return (n > CTL_ROWS ? CTL_ROWS : n) + 2;
+}
+
+// The Controllers page: what the I/O controller has connected, which slot each pad fills, and
+// Bluetooth pairing
+static COLD void controllers_draw(void) {
+    const link_state *ls = menu_link;
+    char buf[64];
+    int n = ctl_lines() - 2;
+    if (ctl_sel >= n + 2)
+        ctl_sel = (int8_t)(n + 1);
+    osd_put(0, OSD_HEADING, "          CONTROLLERS");
+    osd_put(1, OSD_TEXT, "");
+    for (int r = 0; r < CTL_ROWS; r++) {
+        if (r >= n) {
+            osd_put(2 + r, OSD_NOTE, r > 0 ? "" : !ls || !ls->alive ? " NO I/O CONTROLLER" :
+                                              ls->version < 4 ? " UPDATE THE I/O CONTROLLER" : " NOTHING CONNECTED");
+            continue;
+        }
+        const link_device *d = &ls->device[r];
+        const char *where = d->kind == LINK_DEV_SNES ? (d->source ? "PORT 2" : "PORT 1") :
+                            d->kind == LINK_DEV_BT_PAD ? "BT" : "USB";
+        snprintf(buf, sizeof buf, " %c %-20.20s %s", d->slot ? '0' + d->slot : '-', d->name, where);
+        osd_put(2 + r, r == ctl_sel ? OSD_CHOSEN : d->slot ? OSD_TEXT : OSD_NOTE, buf);
+    }
+    if (ls && ls->pairing)
+        snprintf(buf, sizeof buf, " PAIRING, %u S: A STOPS", ls->pairing);
+    else
+        snprintf(buf, sizeof buf, " PAIR A BLUETOOTH PAD");
+    osd_put(10, ctl_sel == n ? OSD_CHOSEN : OSD_TEXT, buf);
+    osd_put(11, ctl_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT,
+            forget_asked ? " A AGAIN: FORGET THEM ALL" : " FORGET BLUETOOTH PADS");
+    osd_put(12, OSD_TEXT, "");
+    osd_put(13, OSD_NOTE, ctl_sel < n ? " L R: SLOT 1 OR 2   B: BACK" : " UP DOWN, A: CHOOSE   B: BACK");
+    drawn_seq = ls ? ls->devices_seq : 0;
+}
+
+static COLD void ctl_command(uint8_t what, uint8_t a, uint8_t b) {
+    uint8_t p[3] = { what, a, b };
+    link_send(LINK_CTRL, p, what == LINK_CTRL_SLOT ? 3 : what == LINK_CTRL_PAIR ? 2 : 1);
+}
+
+static COLD void controllers_key(int k) {
+    int lines = ctl_lines(), n = lines - 2;
+    if (k != '\r')
+        forget_asked = false;
+    if (k == 'U') {
+        ctl_sel = (int8_t)((ctl_sel + lines - 1) % lines);
+    } else if (k == 'D') {
+        ctl_sel = (int8_t)((ctl_sel + 1) % lines);
+    } else if (k == 'B') {
+        on_controllers = false;
+        menu_draw();
+        return;
+    } else if (ctl_sel < n) {                          // a device: L, R or A put a pad in a slot
+        const link_device *d = &menu_link->device[ctl_sel];
+        if (d->source != 0xFF && (k == 'L' || k == 'R' || k == '\r'))
+            ctl_command(LINK_CTRL_SLOT, d->source, k == 'L' ? 1 : k == 'R' ? 2 : d->slot == 1 ? 2 : 1);
+    } else if (k == '\r' && ctl_sel == n) {
+        ctl_command(LINK_CTRL_PAIR, menu_link->pairing ? 0 : 60, 0);
+    } else if (k == '\r') {
+        if (forget_asked)
+            ctl_command(LINK_CTRL_FORGET, 0, 0);
+        forget_asked = !forget_asked;
+    }
+    controllers_draw();
+}
+
 static COLD void menu_draw(void) {
-    static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "PADS" };
+    if (on_controllers) {
+        controllers_draw();
+        return;
+    }
+    static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "CONTROLLERS" };
     char buf[64], title[33];
     osd_put(0, OSD_HEADING, "          SYSTEM MENU");
     osd_put(1, OSD_TEXT, "");
@@ -1425,8 +1506,11 @@ static COLD void menu_draw(void) {
                 bar[k] = k < volume ? '#' : '-';
             bar[16] = 0;
             snprintf(buf, sizeof buf, " %-13s%s", items[i], bar);
-        } else if (i == M_PADS) {
-            snprintf(buf, sizeof buf, " %-13s%s", items[i], pads_swapped ? "SWAPPED" : "1 AND 2");
+        } else if (i == M_CONTROLLERS) {
+            int pads = 0;
+            for (int d = 0; menu_link && d < menu_link->devices; d++)
+                pads += menu_link->device[d].slot != 0;
+            snprintf(buf, sizeof buf, " %-13s%d PAD%s", items[i], pads, pads == 1 ? "" : "S");
         } else {
             snprintf(buf, sizeof buf, " %s", items[i]);
         }
@@ -1456,6 +1540,7 @@ static COLD void menu_show(bool open) {               // at most at the next fra
     if (open) {
         frozen_at = M.now;
         menu_sel = M_RESUME;
+        on_controllers = false;
         menu_draw();
     } else if (sid) {
         sidcart_paused(sid, M.now - frozen_at);
@@ -1465,6 +1550,10 @@ static COLD void menu_show(bool open) {               // at most at the next fra
 }
 
 static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' choose, 'B' back
+    if (on_controllers) {
+        controllers_key(k);
+        return;
+    }
     if (k == 'U') {
         menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
     } else if (k == 'D') {
@@ -1472,8 +1561,10 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
     } else if ((k == 'L' || k == 'R') && menu_sel == M_VOLUME) {
         if (k == 'R' && volume < 16) volume++;
         if (k == 'L' && volume > 0) volume--;
-    } else if ((k == 'L' || k == 'R' || k == '\r') && menu_sel == M_PADS) {
-        pads_swapped = !pads_swapped;
+    } else if ((k == 'R' || k == '\r') && menu_sel == M_CONTROLLERS) {
+        on_controllers = true;
+        ctl_sel = 0;
+        forget_asked = false;
     } else if (k == '\r' && menu_sel != M_VOLUME) {
         int c = cart;
         menu_show(false);
@@ -1551,8 +1642,10 @@ static COLD void key(int ch) {
         return;
     }
     if (menu_open) {
-        menu_key(ch == '\r' || ch == '\n' || ch == 'x' || ch == 'X' || ch == ' ' ? '\r' :
-                 ch == 27 || ch == 'z' || ch == 'Z' || ch == 8 || ch == 127 ? 'B' : 0);
+        int c = toupper(ch);                           // W A S D: the D-pad
+        menu_key(c == '\r' || c == '\n' || c == 'X' || c == ' ' ? '\r' :
+                 c == 27 || c == 'Z' || c == 8 || c == 127 ? 'B' :
+                 c == 'W' ? 'U' : c == 'S' ? 'D' : c == 'A' ? 'L' : c == 'D' ? 'R' : 0);
         return;
     }
     if (in_launcher) {
@@ -1755,6 +1848,8 @@ static COLD void poll_keys(void) {
     menu_link = ls;
     uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
     link_prev = both;
+    if (menu_open && on_controllers && ls->devices_seq != drawn_seq)
+        controllers_draw();                            // the list changed, or the pairing countdown
     if (menu_open) {
         if (down & PAD_UP) menu_key('U');
         if (down & PAD_DOWN) menu_key('D');
@@ -1775,9 +1870,8 @@ static COLD void poll_keys(void) {
         menu_held = 0;
     }
     bool off = in_launcher || menu_open;
-    uint16_t p0 = ls->pad[pads_swapped ? 1 : 0], p1 = ls->pad[pads_swapped ? 0 : 1];
-    machine_set_pad(&M, 0, off ? 0 : pad | p0);
-    machine_set_pad(&M, 1, off ? 0 : p1);
+    machine_set_pad(&M, 0, off ? 0 : pad | ls->pad[0]);
+    machine_set_pad(&M, 1, off ? 0 : ls->pad[1]);
 }
 
 // ---- the frame loop

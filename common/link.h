@@ -23,9 +23,22 @@ enum {
 
 enum {
     LINK_CTRL_HELLO = 0x01, // I/O -> console every 500 ms: protocol version, firmware version
+    LINK_CTRL_DEVICES = 0x02, // I/O -> console when it changes and every second: what is connected.
+                            // Seconds left of Bluetooth pairing (0: not pairing), then for each
+                            // device: its source (the number LINK_CTRL_SLOT takes; 0xFF for a
+                            // keyboard or mouse), kind (LINK_DEV_*), slot (0 none, 1, 2), the length
+                            // of its name, the name (upper case ASCII, at most LINK_NAME bytes)
+    LINK_CTRL_SLOT = 0x03,  // console -> I/O: source, slot (1 or 2): that pad takes the slot, and
+                            // the pad that was there takes its old one (or none)
+    LINK_CTRL_PAIR = 0x04,  // console -> I/O: seconds to take new Bluetooth pads for (0 stops)
+    LINK_CTRL_FORGET = 0x05, // console -> I/O: forget every paired Bluetooth pad
 };
 
-#define LINK_VERSION 1
+enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE };
+#define LINK_NAME 20
+#define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
+
+#define LINK_VERSION 2
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;
