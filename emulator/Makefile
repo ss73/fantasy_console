@@ -2,7 +2,7 @@
 #
 #   make            build everything (emulator, headless runner, kernal, demos)
 #   make test       run the CPU test suites and the demo smoke tests
-#   make run DEMO=hello
+#   make run DEMO=padtest
 #
 # Needs: a C compiler, cc65 (CC65 below), and SDL2 (third_party/SDL2.framework
 # on macOS, or sdl2-config elsewhere).

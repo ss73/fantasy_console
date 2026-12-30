@@ -25,7 +25,9 @@ def main():
         else:
             sys.exit(__doc__)
     try:
-        sock = socket.create_connection((host, port), timeout=5)
+        # (IPv4 first: the console answers mDNS for IPv4 only, and asking for IPv6 too waits seconds)
+        addr = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        sock = socket.create_connection((addr, port), timeout=5)
     except ConnectionRefusedError:
         sys.exit(f'console: {host} refused: turn on remote access in its system menu (Wi-Fi)')
     except OSError as e:

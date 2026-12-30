@@ -49,7 +49,7 @@ set(CONSOLE_MACHINE 0 CACHE STRING "1: the 65C02 console: kernal, BASIC and the 
 # the emulator's build has the ROMs and carts: make -C ../emulator
 set(CONSOLE_EMU_BUILD ${CMAKE_CURRENT_LIST_DIR}/../emulator/build CACHE PATH "The emulator's build directory")
 # the carts live on the microSD card (/carts); any named here are built into the firmware as well
-set(CONSOLE_CARTS "" CACHE STRING "Carts built into flash, from CONSOLE_EMU_BUILD (e.g. \"hello bobs\")")
+set(CONSOLE_CARTS "" CACHE STRING "Carts built into flash, from CONSOLE_EMU_BUILD (e.g. \"padtest bobs\")")
 set(CONSOLE_HDMI 1 CACHE STRING "0: plain DVI without audio")
 # the XIP cache as 16 KB of SRAM on its own port (hdmi.c), except in the 65C02 console: it keeps its
 # cold code in flash (ld/), which needs the cache to run at a reasonable speed

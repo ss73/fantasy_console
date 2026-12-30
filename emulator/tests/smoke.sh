@@ -24,22 +24,22 @@ run() {   # name, then fcrun arguments
 
 {
     run banner --no-basic --frames 100 --type "Hello, World!"   # kernal without BASIC
-    run hello $BUILD/hello.cart --frames 30 --pad1 111
+    run padtest $BUILD/padtest.cart --frames 30 --pad1 111
     run bobs $BUILD/bobs.cart --frames 90 --pad1 100 --wav "$OUT/bobs.wav"
     echo "bobs-audio $(shasum -a 256 "$OUT/bobs.wav" | cut -d' ' -f1)"
     run cube $BUILD/cube.cart --frames 33
     run tune $BUILD/tune.cart --frames 150 --pad1 100 --wav "$OUT/tune.wav"
     echo "tune-audio $(shasum -a 256 "$OUT/tune.wav" | cut -d' ' -f1)"
     # the launcher on a fixed set of carts, whatever else is in $BUILD/
-    mkdir -p "$OUT/carts"
-    cp $BUILD/hello.cart $BUILD/bobs.cart $BUILD/cube.cart $BUILD/tune.cart "$OUT/carts/"
+    rm -rf "$OUT/carts" && mkdir -p "$OUT/carts"
+    cp $BUILD/padtest.cart $BUILD/bobs.cart $BUILD/cube.cart $BUILD/tune.cart "$OUT/carts/"
     # (run from inside $OUT so the folder shown is "carts" whatever $BUILD is)
     ( cd "$OUT" && "$RUN_ABS" --quiet carts --frames 25 --pad1 20 --png launcher.png 2>/dev/null )  # Down held
     echo "launcher $(shasum -a 256 "$OUT/launcher.png" | cut -d' ' -f1)"
     run launcher-pick "$OUT/carts" --pick 3 --frames 40
     # a folder in the launcher's: A opens it (".." first, then its carts), B goes back to it
     rm -rf "$OUT/folders" && mkdir -p "$OUT/folders/tunes"
-    cp $BUILD/hello.cart "$OUT/folders/" && cp $BUILD/tune.cart ../firmware/sid/console_test.sid "$OUT/folders/tunes/"
+    cp $BUILD/padtest.cart "$OUT/folders/" && cp $BUILD/tune.cart ../firmware/sid/console_test.sid "$OUT/folders/tunes/"
     ( cd "$OUT" && "$RUN_ABS" --quiet folders --frames 40 --pads "0*15,100*3" --png launcher-in.png 2>/dev/null )
     echo "launcher-in $(shasum -a 256 "$OUT/launcher-in.png" | cut -d' ' -f1)"
     ( cd "$OUT" && "$RUN_ABS" --quiet folders --frames 60 --pads "0*15,100*3,0*10,1*3" --png launcher-out.png 2>/dev/null )

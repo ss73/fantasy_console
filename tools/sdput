@@ -26,6 +26,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROG = 'sdput'
 
 
+_found = {}
+
+
+def tcp(host, port, timeout):
+    """A connection to host, its IPv4 address looked up first: the console answers mDNS for IPv4 only,
+    and asking for IPv6 too (as create_connection does) waits seconds for an answer that never comes."""
+    if host not in _found:
+        try:
+            _found[host] = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        except OSError:
+            _found[host] = host                        # (create_connection says why)
+    return socket.create_connection((_found[host], port), timeout=timeout)
+
+
 class Serial:
     """The console's USB serial port."""
     def __init__(self):
@@ -60,7 +74,7 @@ class Net:
     """The console on the network: the I/O controller's cart push port (tools/cartpush)."""
     def __init__(self, host, port=6502):
         try:
-            self.sock = socket.create_connection((host, port), timeout=10)
+            self.sock = tcp(host, port, 10)
         except ConnectionRefusedError:
             sys.exit(f'{PROG}: the console at {host} refused: turn on remote access in its system menu (Wi-Fi)')
         except OSError as e:
@@ -178,19 +192,33 @@ def remove(port, lines, name):
     time.sleep(1.0)                                    # the launcher comes back with the new list
 
 
+PROBE = b'\x0c/\n'     # Ctrl-L "/": the launcher refuses it at once (a real listing reads every cart's header)
+
+
+def launcher_answered(got):
+    """For PROBE's answer so far: True once the launcher answered, False if a cart still runs
+    ("ERR not in the launcher yet"), None while no answer is complete."""
+    for line in got.split(b'\n')[:-1]:
+        line = line.strip()
+        if line.startswith(b'ERR'):
+            return b'not in the launcher' not in line
+        if line.startswith(b'DONE'):
+            return True
+    return None
+
+
 def to_launcher(port):
     port.write(b'\x18')                                # Ctrl-X: to the launcher
-    time.sleep(1.0)
     end = time.time() + 15                             # (leaving a cart and reading the card can take a while)
-    while time.time() < end:                           # there once a listing is answered
+    while time.time() < end:
+        time.sleep(0.3)
         port.flush_input()
-        port.write(b'\x0c\n')
-        got, until = b'', time.time() + 2.0
-        while time.time() < until and b'DONE' not in got and b'ERR' not in got:
+        port.write(PROBE)
+        got, until, answer = b'', time.time() + 2.0, None
+        while time.time() < until and answer is None:
             got += port.read()
-        if b'DONE' in got or b'ERR' in got:
-            time.sleep(0.2)
-            port.flush_input()
+            answer = launcher_answered(got)
+        if answer:
             return
     sys.exit(f'{PROG}: the console didn\'t come back to the launcher')
 

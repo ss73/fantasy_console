@@ -55,17 +55,17 @@ def push_console(data, connect, usb):
                     print(f'console: back after {time.time() - t0:.0f} s')
                     return
             else:
-                s = socket.create_connection((connect.host, 6502), timeout=3)
-                s.sendall(b'\x0c\n')                   # Ctrl-L: the list of /carts
+                s = sdput.tcp(connect.host, 6502, 3)
+                s.sendall(sdput.PROBE)                 # answered by the launcher
                 s.settimeout(3)
                 got = b''
-                while b'DONE' not in got and b'ERR' not in got:
+                while sdput.launcher_answered(got) is None:
                     more = s.recv(4096)
                     if not more:
                         break
                     got += more
                 s.close()
-                if b'DONE' in got or b'ERR' in got:
+                if sdput.launcher_answered(got):
                     print(f'console: back after {time.time() - t0:.0f} s')
                     return
         except OSError:
@@ -76,7 +76,7 @@ def push_console(data, connect, usb):
 
 def push_io(data, host):
     try:
-        s = socket.create_connection((host, UPDATE_PORT), timeout=10)
+        s = sdput.tcp(host, UPDATE_PORT, 10)
     except ConnectionRefusedError:
         sys.exit(f'{PROG}: {host} refused: turn on remote access in the console\'s system menu (Wi-Fi)')
     except OSError as e:
@@ -111,7 +111,7 @@ def push_io(data, host):
     time.sleep(3)
     while time.time() - t0 < 60:                       # back: its update port answers again
         try:
-            socket.create_connection((host, UPDATE_PORT), timeout=2).close()
+            sdput.tcp(host, UPDATE_PORT, 2).close()
             print(f'io: back on the network after {time.time() - t0:.0f} s')
             return
         except OSError:

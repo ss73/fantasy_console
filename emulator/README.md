@@ -43,7 +43,7 @@ or in the current folder).
 
 | Cart | Shows |
 | --- | --- |
-| Hello Cart | A cart calling the kernal; manual pad reading |
+| Pad Test | A pad diagnostic in Lua: both slots drawn as SNES-style pads, each button lit and sunk while held, the held buttons named |
 | Blitter Bobs | Pixel-mode `KEY` blits at any X, display-list sky gradient, MXU motion, a sprite, a sound |
 | MXU Cube | Matrices, a perspective vertex batch, back-face culling, `TRI` and `LINE`, double buffering |
 | Kernal Tune | The music driver: 4 synth channels and PCM drums from the cart's `MUS`/`PCM` chunks |
@@ -54,7 +54,7 @@ or in the current folder).
 | Lamplighter | A complete game in Lua: a puzzle platformer in 30 rooms, where light makes glowglass solid and melts shadowstone, with crates, plates, gates, lamps and vines to wall-jump off. Layer 1 as a 16×16 tile layer set up with `poke`, a display-list sky gradient, palette lighting, sprites in two palette banks, music and effects; the rooms are an asset (`demos/lamplighter.levels`) read from VRAM |
 | Borough | A small town builder in Lua on a 40×40 isometric map, drawn with Kenney's CC0 isometric tiles: grow to 4,000 people by 1930 while fires break out and the budget stays tight. Layer 1 as an 8 bpp bitmap set up with `poke`, every tile and building a pixel-mode KEY blit from a 256-colour sheet in VRAM (made by `tools/townsheet.py`), cars blitted in depth order with only their patch redrawn, text through the VDP data port, 8 bpp sprites for the cursor, smoke and flames, a tune and effects |
 | Ramparts | A tower defence game in Lua on three isometric maps from Kenney's CC0 Tower Defense pack: archer, cannon and frost towers, each raised twice, against fifteen waves of slimes, goblins, knights, bats and ogres. Towers stacked from the pack's pieces by `tools/keepsheet.py`, monsters blitted into the 8 bpp bitmap in depth order so towers hide them, sprites for the shots, explosions and range ring, a march and effects |
-| Utah Teapot | The firmware's teapot demo as a cart: about 1,000 triangles turned, culled, lit and sorted in Lua each frame and filled with `tri()`, 60 frames/s on the console. The mesh is cut from FreeGLUT's Bézier patches (MIT licence) when the cart is built (`tools/teapotmesh.py`) and kept in the cart as two strings |
+| Utah Teapot | The firmware's teapot demo as a cart: about 1,000 triangles turned, culled, lit and sorted in Lua each frame and filled with `tri()`, 60 frames/s on the console, a turn every 2.3 s. The mesh is cut from FreeGLUT's Bézier patches (MIT licence) when the cart is built (`tools/teapotmesh.py`) and kept in the cart as two strings |
 
 ## System menu, monitor and debugger
 

@@ -370,6 +370,15 @@ local tris                        -- a | b << 10 | c << 20 (vertex numbers, 1-ba
 local nv, nt
 local order = {}                  -- this frame's visible triangles: depth, shade and number packed
 local shown, drawn, fps, fps_frame = 0, 0, 0, 0
+local clock, last_frame = 0, nil  -- frames since the start: frame() is the machine's 8-bit counter, so
+                                  -- it wraps every 256 frames (which once snapped the teapot back)
+
+local function tick()             -- clock, moved on by the frames since the last call
+  local f = frame()
+  if last_frame then clock = clock + ((f - last_frame) & 255) end
+  last_frame = f
+  return clock
+end
 
 local function frame_geometry(yaw, pitch)
   local cy, sy_, cp, sp = cos(yaw), sin(yaw), cos(pitch), sin(pitch)
@@ -438,8 +447,8 @@ function init()
 end
 
 function update()
-  local t = frame()
-  frame_geometry(t * 0.021, 0.32 + 0.22 * sin(t * 0.013))
+  local t = tick()                -- a turn every 2.3 s, a nod every 3.9 s
+  frame_geometry(t * 0.045, 0.32 + 0.22 * sin(t * 0.027))
 end
 
 function draw()
@@ -451,8 +460,8 @@ function draw()
     tri(sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], o >> 11 & 15)
   end
   drawn = drawn + 1
-  local now = frame()
-  if fps_frame == 0 then fps_frame = now end      -- (frame() counts from the console's start)
+  local now = clock
+  if fps_frame == 0 then fps_frame = now end
   if now - fps_frame >= 60 then
     fps = floor(drawn * 60 / (now - fps_frame) + 0.5)
     fps_frame, drawn = now, 0
