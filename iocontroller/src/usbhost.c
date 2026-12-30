@@ -102,7 +102,13 @@ static const uint16_t map_sony[16] = { S_Y, S_B, S_A, S_X, S_L, S_R, S_L, S_R, S
 // Select, Start
 static const uint16_t map_ps_clone[16] = { S_X, S_A, S_B, S_Y, S_L, S_R, S_L, S_R, S_SELECT, S_START };
 
+// Sony DualShock 3 (and the clones that take its ID), over USB: Select, L3, R3, Start, the D-pad as
+// four buttons (up, right, down, left), L2, R2, L1, R1, Triangle, Circle, Cross, Square
+static const uint16_t map_ds3[16] = { S_SELECT, 0, 0, S_START, S_UP, S_RIGHT, S_DOWN, S_LEFT,
+                                      S_L, S_R, S_L, S_R, S_X, S_A, S_B, S_Y };
+
 static const struct { uint16_t vid, pid; const uint16_t *map; } known[] = {
+    { 0x054C, 0x0268, map_ds3 },
     { 0x0079, 0x0011, map_snes_clone }, { 0x2563, 0x0523, map_ps_clone },
     { 0x054C, 0x05C4, map_sony }, { 0x054C, 0x09CC, map_sony }, { 0x054C, 0x0CE6, map_sony },
 };
