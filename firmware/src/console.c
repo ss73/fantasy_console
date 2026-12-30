@@ -1140,7 +1140,7 @@ static COLD void enter_launcher(void) {                     // at a frame start
         put_text(1, 2, 12, path);
     }
     put_text(1, 27, 12, folder[0] ? "UP DOWN, ENTER: START   ESC: BACK" : "UP DOWN, ENTER: START");
-    put_text(1, 28, 12, "MENU IN A PROGRAM: F12, START+SELECT");
+    put_text(1, 28, 12, "F12 OR START+SELECT: MENU");
     if (entries == 1)
         launcher_message(folder[0] ? "NO CARTS IN THIS FOLDER" :
                          storage_mounted() ? "NO CARTS IN /CARTS ON THE CARD" : "NO SD CARD");
@@ -1716,6 +1716,10 @@ static COLD const char *wifi_summary(void) {           // for the menu's Wi-Fi l
     }
 }
 
+static COLD bool item_usable(int i) {                  // in the launcher there is nothing to reset or quit
+    return !(in_launcher && (i == M_RESET || i == M_QUIT));
+}
+
 static COLD void menu_draw(void) {
     drawn_seq = menu_link ? menu_link->devices_seq : 0;
     drawn_wifi = menu_link ? menu_link->wifi_seq : 0;
@@ -1753,9 +1757,9 @@ static COLD void menu_draw(void) {
         } else {
             snprintf(buf, sizeof buf, " %s", items[i]);
         }
-        osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : OSD_TEXT, buf);
+        osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : item_usable(i) ? OSD_TEXT : OSD_NOTE, buf);
     }
-    snprintf(buf, sizeof buf, " %s", cart < 0 ? "BASIC" : cart_title(cart, title));
+    snprintf(buf, sizeof buf, " %s", in_launcher ? "LAUNCHER" : cart < 0 ? "BASIC" : cart_title(cart, title));
     osd_put(8, OSD_NOTE, buf);
     snprintf(buf, sizeof buf, " %s", storage_status());
     osd_put(9, OSD_NOTE, buf);
@@ -1770,7 +1774,7 @@ static COLD void menu_draw(void) {
 }
 
 static COLD void menu_show(bool open) {               // at most at the next frame start it takes effect
-    if (open == menu_open || (open && in_launcher))
+    if (open == menu_open)
         return;
     menu_open = open;
     for (int b = 0; b < 12; b++)                       // whatever was held is let go
@@ -1803,9 +1807,13 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         return;
     }
     if (k == 'U') {
-        menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
+        do                                             // (past what the launcher can't do)
+            menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
+        while (!item_usable(menu_sel));
     } else if (k == 'D') {
-        menu_sel = (int8_t)((menu_sel + 1) % M_ITEMS);
+        do
+            menu_sel = (int8_t)((menu_sel + 1) % M_ITEMS);
+        while (!item_usable(menu_sel));
     } else if ((k == 'L' || k == 'R') && menu_sel == M_VOLUME) {
         if (k == 'R' && volume < 16) volume++;
         if (k == 'L' && volume > 0) volume--;
@@ -2143,10 +2151,10 @@ static COLD void poll_keys(void) {
     } else if (in_launcher) {
         if (down & PAD_UP) launcher_key('U');
         if (down & PAD_DOWN) launcher_key('D');
-        if (down & (PAD_A | PAD_START)) launcher_key('\r');
+        if (down & PAD_A) launcher_key('\r');           // (Start is for Start + Select: the menu)
         if (down & PAD_B) launcher_key('B');
     }
-    if (!in_launcher && (both & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
+    if ((both & (PAD_START | PAD_SELECT)) == (PAD_START | PAD_SELECT)) {
         if (++menu_held == 60)                         // held for a second: the system menu
             menu_show(!menu_open);
     } else {
