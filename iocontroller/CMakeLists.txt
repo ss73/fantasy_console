@@ -19,6 +19,13 @@ pico_sdk_init()
 
 add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/ntp.c src/dial.c src/push.c src/update.c
                ../common/fwupdate.c)
+# its marker and build time (fw_ident, common/fwupdate.h), written again by each build
+add_custom_target(io_stamp ALL
+    COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_BINARY_DIR}/fw_stamp.c -DMARKER=RETRO-FIRMWARE:iocontroller
+            -P ${CMAKE_CURRENT_LIST_DIR}/../common/fw_stamp.cmake
+    BYPRODUCTS ${CMAKE_BINARY_DIR}/fw_stamp.c)
+target_sources(iocontroller PRIVATE ${CMAKE_BINARY_DIR}/fw_stamp.c)
+add_dependencies(iocontroller io_stamp)
 # updates are tried before they are kept (common/fwupdate.h): the boot ROM boots an image so flagged
 # only for a flash update boot, and goes back to the old one unless it keeps itself
 target_compile_definitions(iocontroller PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1)

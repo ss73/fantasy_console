@@ -26,11 +26,14 @@ enum {
                             // prints back, as its USB serial port carries them
     LINK_NET = 0x06,        // both ways: bytes of the modem's connection (ATDT), each way only as
                             // many as the other side has granted (LINK_CTRL_NET_MORE, LINK_CTRL_NET_ROOM)
+    LINK_FW = 0x07,         // console -> I/O: bytes of a firmware image for the I/O controller, read from
+                            // the console's card (LINK_CTRL_FW_BEGIN), only as many as granted (LINK_CTRL_FW_MORE)
     LINK_CTRL = 0x10,       // both ways: a subtype byte, then its data
 };
 
 enum {
-    LINK_CTRL_HELLO = 0x01, // I/O -> console every 500 ms: protocol version, firmware version
+    LINK_CTRL_HELLO = 0x01, // I/O -> console every 500 ms: protocol version, firmware version, then its
+                            // build time ("2026-12-30 21:05", FW_STAMP_LEN bytes; from version 11)
     LINK_CTRL_DEVICES = 0x02, // I/O -> console when it changes and every second: what is connected.
                             // Seconds left of Bluetooth pairing (0: not pairing), then for each
                             // device: its source (the number LINK_CTRL_SLOT takes; 0xFF for a
@@ -77,7 +80,16 @@ enum {
                             // the terminal client's (0: none). A lost FILE_OPEN or TERM_OPEN (the
                             // console's receive ring can wrap while it is busy loading a cart) would
                             // otherwise leave the console on the last session, granting nothing
+    LINK_CTRL_FW_BEGIN = 0x1A, // console -> I/O: an image for the I/O controller follows as LINK_FW
+                            // bytes: its size and CRC-32 (32 bits each). Answered LINK_CTRL_FW_ANSWER
+    LINK_CTRL_FW_MORE = 0x1B, // I/O -> console: it can take this many more LINK_FW bytes (16 bits): a
+                            // flash sector's worth, each only once the last one is written, as the
+                            // controller hears nothing while it writes flash
+    LINK_CTRL_FW_ANSWER = 0x1C, // I/O -> console: LINK_FW_*, then a reason (text) for LINK_FW_ERR
 };
+
+enum { LINK_FW_OK, LINK_FW_DONE, LINK_FW_ERR };       // FW_ANSWER: taken (grants follow), written and checked
+                                                       // (it restarts into it), or refused
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
        LINK_WIFI_NOT_FOUND, LINK_WIFI_FAILED, LINK_WIFI_NO_RADIO };
@@ -93,7 +105,7 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 enum { LINK_DST_NONE, LINK_DST_EU, LINK_DST_US };
 enum { LINK_NET_IDLE, LINK_NET_CONNECTING, LINK_NET_CONNECTED, LINK_NET_CLOSED };   // (CLOSED: failed or ended)   // summer time: none, the EU's, the US's
 
-#define LINK_VERSION 8
+#define LINK_VERSION 9
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

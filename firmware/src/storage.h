@@ -50,6 +50,26 @@ void storage_map_flash(void);
 #include "fwupdate.h"
 const char *storage_put_firmware(uint32_t size, uint32_t crc, uint8_t *buf,
                                  bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx, fw_partition *p);
+// Images on the card, /firmware/NAME.bin (SPEC.md, firmware updates): fn(ctx, index, image) for
+// each (false stops), with the board it is for (FW_BOARD_*, -1 neither) and its build time ("" if it
+// has none). buf: 4 KB. Returns how many it went through, -1 without a card.
+typedef struct {
+    char name[65];
+    uint32_t size;
+    int8_t board;
+    char stamp[FW_STAMP_LEN + 1];
+} storage_fw;
+typedef bool (*storage_fw_fn)(void *ctx, int index, const storage_fw *image);
+int storage_list_firmware(storage_fw_fn fn, void *ctx, uint8_t *buf);
+// The console's own from the card: its CRC-32 read first, then written to the partition not running
+// as storage_put_firmware does, progress after each 4 KB. NULL when it is whole (p then says where).
+const char *storage_install_firmware(const char *name, uint8_t *buf, fw_partition *p,
+                                     void (*progress)(uint32_t done, uint32_t total));
+// One for the I/O controller: its size and CRC-32 (a first read), then the bytes again 4 KB at a time
+// to chunk (false stops), checked against that CRC
+const char *storage_check_firmware(const char *name, uint8_t *buf, uint32_t *size, uint32_t *crc);
+const char *storage_send_firmware(const char *name, uint8_t *buf, uint32_t crc,
+                                  bool (*chunk)(const uint8_t *buf, uint32_t n, void *ctx), void *ctx);
 // Keeps the image being tried, if this start is a try (an update, or a flash over USB): call once it
 // has run a while. NULL if there was nothing to keep or it is kept, else what went wrong.
 const char *storage_keep_firmware(uint8_t *buf);

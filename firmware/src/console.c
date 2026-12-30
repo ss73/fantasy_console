@@ -1414,9 +1414,9 @@ static COLD void dump_menu(void) {                     // for Ctrl-T: the menu's
     printf("---\n");
 }
 
-enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_WIFI, M_CLOCK, M_ITEMS };
+enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_WIFI, M_CLOCK, M_SYSTEM, M_ITEMS };
 static int8_t menu_sel;
-enum { P_MENU, P_CONTROLLERS, P_WIFI, P_PASSWORD, P_CLOCK };
+enum { P_MENU, P_CONTROLLERS, P_WIFI, P_PASSWORD, P_CLOCK, P_SYSTEM };
 static uint8_t page;                                   // what the menu shows
 static int8_t ctl_sel;                                 // its line: a device, then pair, then forget
 static bool forget_asked;                              // A once on forget: A again does it
@@ -1813,6 +1813,252 @@ static COLD void clock_key(int k) {
     clock_draw();
 }
 
+// ---- the System page: the firmware running on both boards, and images on the card to install
+// (SPEC.md, firmware updates). The card's images are listed when the page opens, straight into the
+// menu's lines (RAM has no room for a list of their own); installing finds the chosen one again by
+// its place. Reading the card takes STAGING's 4 KB, which a frozen program owns: in the launcher only.
+
+#define SYS_FIRST 6                                    // the first image's line
+#define SYS_ROWS 5
+static int8_t sys_count;                               // images listed (-1 no card, -2 in a program)
+static int8_t sys_sel;
+static int8_t sys_board[SYS_ROWS];                     // FW_BOARD_* of each, -1 neither
+static bool sys_asked;                                 // A once on an image: A again installs it
+
+static COLD void sys_note(const char *a, const char *b) {
+    osd_put(11, OSD_NOTE, a);
+    osd_put(12, OSD_NOTE, b);
+}
+
+static COLD bool io_updatable(void) {                  // its firmware takes images over the link
+    return menu_link && menu_link->alive && menu_link->version >= 11;
+}
+
+static COLD bool sys_list_one(void *ctx, int i, const storage_fw *e) {
+    (void)ctx;
+    if (i >= SYS_ROWS)
+        return false;
+    char buf[48];
+    const char *run = e->board == FW_BOARD_CONSOLE ? fw_stamp() : e->board == FW_BOARD_IO && menu_link ?
+                      menu_link->stamp : "";
+    int cmp = e->stamp[0] && run[0] ? strcmp(e->stamp, run) : 0;
+    const char *rel = !e->stamp[0] || !run[0] ? "" : cmp > 0 ? "NEWER" : cmp < 0 ? "OLDER" : "SAME";
+    if (e->board < 0)
+        snprintf(buf, sizeof buf, " ?       %.22s", e->name);
+    else
+        snprintf(buf, sizeof buf, " %-8s%-17s%s", e->board == FW_BOARD_CONSOLE ? "CONSOLE" : "I/O",
+                 e->stamp[0] ? e->stamp : "(NO DATE)", rel);
+    osd_put(SYS_FIRST + i, OSD_TEXT, buf);
+    sys_board[i] = e->board;
+    printf("firmware: on the card, %s: %s, %s%s%s\n", e->name,
+           e->board == FW_BOARD_CONSOLE ? "the console's" : e->board == FW_BOARD_IO ? "the I/O controller's" : "neither board's",
+           e->stamp[0] ? e->stamp : "no build time", rel[0] ? ", " : "", rel);
+    return true;
+}
+
+static COLD void system_draw(void) {
+    char buf[48];
+    int part = fw_boot_partition();
+    osd_put(0, OSD_HEADING, "             SYSTEM");
+    osd_put(1, OSD_TEXT, "");
+    snprintf(buf, sizeof buf, " %-10s%s%s", "CONSOLE", fw_stamp(), part < 0 ? "" : part ? "  B" : "  A");
+    osd_put(2, OSD_TEXT, buf);
+    if (!menu_link || !menu_link->alive)
+        snprintf(buf, sizeof buf, " %-10sNOT TALKING", "I/O");
+    else if (menu_link->stamp[0])
+        snprintf(buf, sizeof buf, " %-10s%s  V%u", "I/O", menu_link->stamp, menu_link->version);
+    else
+        snprintf(buf, sizeof buf, " %-10sV%u", "I/O", menu_link->version);
+    osd_put(3, OSD_TEXT, buf);
+    osd_put(4, OSD_TEXT, "");
+    osd_put(5, OSD_NOTE, sys_count >= 0 ? " ON THE CARD, IN /FIRMWARE:" : "");
+    for (int i = 0; i < SYS_ROWS; i++)
+        if (i < sys_count)
+            osd_kind[SYS_FIRST + i] = i == sys_sel ? OSD_CHOSEN : OSD_TEXT;
+        else
+            osd_put(SYS_FIRST + i, OSD_TEXT, "");
+    if (sys_count == -2)
+        osd_put(SYS_FIRST, OSD_NOTE, " TO INSTALL FROM THE CARD, OPEN");
+    if (sys_count == -2)
+        osd_put(SYS_FIRST + 1, OSD_NOTE, " THIS PAGE IN THE LAUNCHER");
+    if (sys_count == -1)
+        osd_put(SYS_FIRST, OSD_NOTE, " NO CARD");
+    if (sys_count == 0)
+        osd_put(SYS_FIRST, OSD_NOTE, " NO IMAGES (NAME.BIN)");
+    osd_put(13, OSD_NOTE, sys_count > 0 ? " UP DOWN, A: INSTALL   B: BACK" : " B: BACK");
+}
+
+static COLD void system_open(void) {
+    page = P_SYSTEM;
+    sys_sel = 0;
+    sys_asked = false;
+    sys_count = -2;
+    sys_note("", "");
+    if (in_launcher) {
+        osd_put(SYS_FIRST, OSD_NOTE, " READING THE CARD");
+        keep_ahead();
+        sys_count = (int8_t)storage_list_firmware(sys_list_one, NULL, &console_vdp.vram[STAGING]);
+        if (sys_count > SYS_ROWS)
+            sys_count = SYS_ROWS;
+    }
+    system_draw();
+}
+
+typedef struct {
+    int want;
+    char name[65];
+} sys_find;
+
+static COLD bool sys_find_one(void *ctx, int i, const storage_fw *e) {
+    sys_find *f = ctx;
+    if (i != f->want)
+        return true;
+    snprintf(f->name, sizeof f->name, "%s", e->name);
+    return false;
+}
+
+static uint32_t sys_total;                             // the image's size, for the progress line
+
+static COLD void sys_progress(uint32_t done, uint32_t total) {
+    char buf[40];
+    snprintf(buf, sizeof buf, " INSTALLING: %lu%%", (unsigned long)(done * 100 / (total ? total : 1)));
+    osd_put(11, OSD_NOTE, buf);
+    keep_ahead();
+}
+
+static COLD void install_console(const char *name) {
+    fw_partition p;
+    sys_note(" INSTALLING: READING THE CARD", "");
+    keep_ahead();
+    const char *err = storage_install_firmware(name, &console_vdp.vram[STAGING], &p, sys_progress);
+    if (err) {
+        sys_note(" NOT INSTALLED:", err);
+        printf("firmware: %s from the card not installed (%s)\n", name, err);
+        return;
+    }
+    sys_note(" INSTALLED: RESTARTING", "");
+    printf("firmware: %s from the card written at %luK and checked; restarting to try it\n", name,
+           (unsigned long)(p.start / 1024));
+    uint64_t until = time_us_64() + 300000;
+    while (time_us_64() < until)
+        keep_ahead();
+    fw_restart(&p);
+}
+
+typedef struct {
+    uint32_t sent;
+    const char *err;
+} io_send;
+
+static COLD bool io_chunk(const uint8_t *buf, uint32_t n, void *ctx) {   // as the I/O controller grants
+    io_send *c = ctx;
+    uint64_t heard = time_us_64();
+    for (uint32_t at = 0; at < n;) {
+        link_poll(NULL, NULL);
+        const char *why;
+        if (link_fw_answer(&why) == LINK_FW_ERR) {
+            c->err = why[0] ? why : "the i/o controller refused it";
+            return false;
+        }
+        uint32_t g = link_fw_granted();
+        if (g) {
+            uint32_t k = n - at < g ? n - at : g;
+            link_fw_send(buf + at, k);
+            at += k;
+            c->sent += k;
+            heard = time_us_64();
+        } else if (time_us_64() - heard > 5000000) {
+            c->err = "the i/o controller stopped asking";
+            return false;
+        }
+        keep_ahead();
+    }
+    sys_progress(c->sent, sys_total);
+    return true;
+}
+
+static COLD const char *io_wait(int want, uint32_t us) { // its answer: NULL once it is want
+    uint64_t until = time_us_64() + us;
+    while (time_us_64() < until) {
+        link_poll(NULL, NULL);
+        const char *why;
+        int a = link_fw_answer(&why);
+        if (a == want)
+            return NULL;
+        if (a == LINK_FW_ERR)
+            return why[0] ? why : "the i/o controller refused it";
+        keep_ahead();
+    }
+    return "no answer from the i/o controller";
+}
+
+static COLD void install_io(const char *name) {
+    uint8_t *buf = &console_vdp.vram[STAGING];
+    uint32_t crc;
+    sys_note(" INSTALLING: READING THE CARD", "");
+    keep_ahead();
+    const char *err = storage_check_firmware(name, buf, &sys_total, &crc);
+    if (!err) {
+        link_fw_begin(sys_total, crc);
+        err = io_wait(LINK_FW_OK, 3000000);
+    }
+    io_send c = { 0, NULL };
+    if (!err) {
+        err = storage_send_firmware(name, buf, crc, io_chunk, &c);
+        if (c.err)
+            err = c.err;
+    }
+    if (!err) {
+        sys_note(" INSTALLING: CHECKING", "");
+        err = io_wait(LINK_FW_DONE, 10000000);
+    }
+    if (err) {
+        sys_note(" NOT INSTALLED:", err);
+        printf("firmware: %s from the card not installed on the I/O controller (%s)\n", name, err);
+        return;
+    }
+    sys_note(" INSTALLED: THE I/O CONTROLLER", " RESTARTS INTO IT");
+    printf("firmware: %s from the card installed on the I/O controller; it restarts into it\n", name);
+}
+
+static COLD void system_key(int k) {
+    if (k == 'B') {
+        page = P_MENU;
+        menu_draw();
+        return;
+    }
+    if (sys_count <= 0)
+        return;
+    if (k == 'U' || k == 'D') {
+        sys_sel = (int8_t)((sys_sel + (k == 'D' ? 1 : sys_count - 1)) % sys_count);
+        sys_asked = false;
+        sys_note("", "");
+    } else if (k == '\r') {
+        int b = sys_board[sys_sel];
+        if (b < 0) {
+            sys_note(" NOT FIRMWARE FOR EITHER BOARD", "");
+        } else if (b == FW_BOARD_IO && !io_updatable()) {
+            sys_note(menu_link && menu_link->alive ? " THE I/O CONTROLLER NEEDS AN" : " NO I/O CONTROLLER",
+                     menu_link && menu_link->alive ? " UPDATE OVER WI-FI FIRST" : "");
+        } else if (!sys_asked) {
+            sys_asked = true;
+            sys_note(" A AGAIN TO INSTALL IT", b == FW_BOARD_CONSOLE ? " (THE CONSOLE RESTARTS)" : "");
+        } else {
+            sys_asked = false;
+            sys_find f = { sys_sel, "" };
+            keep_ahead();
+            storage_list_firmware(sys_find_one, &f, &console_vdp.vram[STAGING]);
+            if (!f.name[0])
+                sys_note(" NOT INSTALLED:", " IT ISN'T ON THE CARD NOW");
+            else if (b == FW_BOARD_CONSOLE)
+                install_console(f.name);
+            else
+                install_io(f.name);
+        }
+    }
+    system_draw();
+}
+
 static COLD const char *clock_summary(char *buf, int size) {   // for the menu's Clock line
     datetime t;
     if (!datetime_now(&t))
@@ -1860,8 +2106,12 @@ static COLD void menu_draw(void) {
         clock_draw();
         return;
     }
+    if (page == P_SYSTEM) {
+        system_draw();
+        return;
+    }
     static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "CONTROLLERS",
-                                                "WI-FI", "CLOCK" };
+                                                "WI-FI", "CLOCK", "SYSTEM" };
     char buf[64], title[33], when[24];
     osd_put(0, OSD_HEADING, "          SYSTEM MENU");
     osd_put(1, OSD_TEXT, "");
@@ -1887,16 +2137,11 @@ static COLD void menu_draw(void) {
         osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : item_usable(i) ? OSD_TEXT : OSD_NOTE, buf);
     }
     snprintf(buf, sizeof buf, " %s", in_launcher ? "LAUNCHER" : cart < 0 ? "BASIC" : cart_title(cart, title));
-    osd_put(9, OSD_NOTE, buf);
-    snprintf(buf, sizeof buf, " %s", storage_status());
     osd_put(10, OSD_NOTE, buf);
-    if (menu_link && menu_link->version)
-        snprintf(buf, sizeof buf, " I/O CONTROLLER V%u", menu_link->version);
-    else
-        snprintf(buf, sizeof buf, " NO I/O CONTROLLER");
+    snprintf(buf, sizeof buf, " %s", storage_status());
     osd_put(11, OSD_NOTE, buf);
     int part = fw_boot_partition();
-    snprintf(buf, sizeof buf, " FIRMWARE %s%s", __DATE__, part < 0 ? "" : part ? ", B" : ", A");
+    snprintf(buf, sizeof buf, " FIRMWARE %s%s", fw_stamp(), part < 0 ? "" : part ? ", B" : ", A");
     osd_put(12, OSD_NOTE, buf);
     osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
 }
@@ -1938,6 +2183,10 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         clock_key(k);
         return;
     }
+    if (page == P_SYSTEM) {
+        system_key(k);
+        return;
+    }
     if (k == 'U') {
         do                                             // (past what the launcher can't do)
             menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
@@ -1964,6 +2213,9 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         clk_sel = 0;
         clk_zone = menu_link ? menu_link->zone : 0;
         clk_dst = menu_link ? menu_link->dst : LINK_DST_NONE;
+    } else if ((k == 'R' || k == '\r') && menu_sel == M_SYSTEM) {
+        system_open();
+        return;
     } else if (k == '\r' && menu_sel != M_VOLUME) {
         int c = cart;
         menu_show(false);
@@ -2557,8 +2809,8 @@ static COLD void status(void) {
     if (show_status) {
         const link_state *ls = link_poll(NULL, NULL);
         if (ls->alive)
-            printf("link: I/O controller v%u, pads %03x %03x (ports with a pad: %u%u), %lu bad packets\n",
-                   ls->version, ls->pad[0], ls->pad[1], ls->present & 1, (ls->present >> 1) & 1,
+            printf("link: I/O controller v%u (built %s), pads %03x %03x (ports with a pad: %u%u), %lu bad packets\n",
+                   ls->version, ls->stamp[0] ? ls->stamp : "?", ls->pad[0], ls->pad[1], ls->present & 1, (ls->present >> 1) & 1,
                    (unsigned long)link_bad_packets());
         else
             printf("link: no I/O controller\n");
@@ -2645,7 +2897,7 @@ void console_run(void) {
             if (err)
                 printf("firmware: couldn't keep it (%s): the old one comes back at the next start\n", err);
             else if (fw_boot_partition() >= 0)
-                printf("firmware: partition %c\n", fw_boot_partition() ? 'B' : 'A');
+                printf("firmware: built %s, partition %c\n", fw_stamp(), fw_boot_partition() ? 'B' : 'A');
         }
         if (save_dirty)
             write_save();

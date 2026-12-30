@@ -2,9 +2,10 @@
 """cartpush: copies carts onto the console's microSD card over Wi-Fi, as tools/sdput does over USB.
 
   tools/cartpush [--host HOST] [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the
-                                        card; --run starts the last one
+                                        card; --run starts the last one. A firmware image (.bin)
+                                        goes to /firmware, for the System page to install
   tools/cartpush [--host HOST] --ls [FOLDER]   list /carts, or one of its folders
-  tools/cartpush [--host HOST] --rm NAME...    remove carts, or empty folders
+  tools/cartpush [--host HOST] --rm NAME...    remove carts, empty folders, or /firmware/NAME.bin
 
 HOST is the console's name or address on the network: retro-console.local unless --host or
 CARTPUSH_HOST says otherwise. The console needs a network chosen and remote access on in its system menu (Wi-Fi). A

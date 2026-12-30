@@ -2,6 +2,8 @@
 
 #include "link.h"
 
+#include "fwupdate.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -31,6 +33,9 @@ static uint32_t rd;                                    // bytes read so far (mod
 static link_rx __scratch_x("link") rx;
 static link_state st;
 static uint64_t last_packet;
+static uint32_t fw_granted;                            // LINK_FW bytes the I/O controller can take
+static int fw_answer = -1;                             // its last LINK_CTRL_FW_ANSWER (-1: none yet)
+static char fw_why[64];
 static stdio_driver_t term_driver;                     // (below)
 
 void link_init(void) {
@@ -435,8 +440,22 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
                 t_open = false;
             else if (!t_open || rx.data[2] != t_session)
                 term_session(rx.data[2]);
-        } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
+        } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO) {
             st.version = rx.data[2];
+            if (rx.len >= 3 + FW_STAMP_LEN) {
+                memcpy(st.stamp, rx.data + 3, FW_STAMP_LEN);
+                st.stamp[FW_STAMP_LEN] = 0;
+            } else {
+                st.stamp[0] = 0;
+            }
+        } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_FW_MORE) {
+            fw_granted += (uint32_t)(rx.data[1] | rx.data[2] << 8);
+        } else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_FW_ANSWER) {
+            fw_answer = rx.data[1];
+            int n = rx.len - 2 < (int)sizeof fw_why - 1 ? rx.len - 2 : (int)sizeof fw_why - 1;
+            memcpy(fw_why, rx.data + 2, (size_t)n);
+            fw_why[n] = 0;
+        }
         else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
             devices();
         else if (rx.len >= 8 && rx.data[0] == LINK_CTRL_WIFI)
@@ -473,6 +492,7 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.devices = 0;
         st.pairing = 0;
         st.version = 0;
+        st.stamp[0] = 0;
         st.wifi = LINK_WIFI_NO_RADIO;
         f_open = false;
         t_open = false;
@@ -482,6 +502,36 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
     term_grant();
     net_grant();
     return &st;
+}
+
+// ---- an image for the I/O controller, from the card (LINK_FW)
+
+void link_fw_begin(uint32_t size, uint32_t crc) {
+    uint8_t p[9] = { LINK_CTRL_FW_BEGIN };
+    memcpy(p + 1, &size, 4);
+    memcpy(p + 5, &crc, 4);
+    fw_granted = 0;
+    fw_answer = -1;
+    fw_why[0] = 0;
+    link_send(LINK_CTRL, p, sizeof p);
+}
+
+uint32_t link_fw_granted(void) {
+    return fw_granted;
+}
+
+void link_fw_send(const uint8_t *data, uint32_t n) {
+    while (n) {
+        uint32_t k = n > 240 ? 240 : n;
+        link_send(LINK_FW, data, (uint8_t)k);
+        data += k, n -= k;
+        fw_granted = k > fw_granted ? 0 : fw_granted - k;
+    }
+}
+
+int link_fw_answer(const char **why) {
+    *why = fw_why;
+    return fw_answer;
 }
 
 uint32_t link_bad_packets(void) {

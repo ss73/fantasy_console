@@ -48,6 +48,37 @@ const char *fw_target(fw_partition *p, uint8_t *work, uint32_t work_size) {
     return NULL;
 }
 
+const char *fw_stamp(void) {
+    const char *s = strchr(fw_ident, ' ');
+    return s ? s + 1 : "";
+}
+
+int fw_identify(const uint8_t *data, uint32_t n, int board, char *stamp) {
+    static const char prefix[] = "RETRO-FIRMWARE:";    // (the full markers never appear as one string)
+    static const char *const names[2] = { "console", "iocontroller" };
+    const uint32_t pl = sizeof prefix - 1;
+    for (uint32_t i = 0; i + pl < n; i++) {
+        if (data[i] != 'R' || memcmp(data + i, prefix, pl))
+            continue;
+        for (int b = 0; b < 2; b++) {
+            uint32_t nl = (uint32_t)strlen(names[b]), at = i + pl;
+            if (at + nl > n || memcmp(data + at, names[b], nl))
+                continue;
+            at += nl;
+            if (at < n && data[at] != 0 && data[at] != ' ')
+                continue;                              // (a longer name)
+            if (board < 0 || !stamp[0])
+                board = b;
+            if (at + 1 + FW_STAMP_LEN <= n && data[at] == ' ' && data[at + 1] == '2') {
+                memcpy(stamp, data + at + 1, FW_STAMP_LEN);
+                stamp[FW_STAMP_LEN] = 0;
+                board = b;
+            }
+        }
+    }
+    return board;
+}
+
 uint32_t fw_crc32(uint32_t crc, const uint8_t *data, uint32_t n) {
     static const uint32_t nibble[16] = {
         0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,

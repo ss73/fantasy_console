@@ -43,7 +43,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 10
+#define FW_VERSION 11
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -183,6 +183,10 @@ static void command(void) {
         dial_bytes(rx.data, rx.len);
         return;
     }
+    if (rx.type == LINK_FW) {
+        update_link_bytes(rx.data, rx.len);
+        return;
+    }
     if (rx.type != LINK_CTRL || rx.len < 1)
         return;
     switch (rx.data[0]) {
@@ -191,6 +195,9 @@ static void command(void) {
         if (rx.len >= 3)
             push_more(rx.data[0] == LINK_CTRL_FILE_MORE ? LINK_FILE : LINK_TERM,
                       (uint32_t)(rx.data[1] | rx.data[2] << 8));
+        break;
+    case LINK_CTRL_FW_BEGIN:
+        update_link_begin(rx.data + 1, (uint8_t)(rx.len - 1), send);
         break;
     case LINK_CTRL_FILE_CLOSE:
         push_close(LINK_FILE);
@@ -372,7 +379,7 @@ static void tick(void) {
             printf("clock: not set (no time from the network yet)\n");
         }
         int part = fw_boot_partition();
-        printf("firmware: v%d, %s%s\n", FW_VERSION, part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
+        printf("firmware: v%d, built %s, %s%s\n", FW_VERSION, fw_stamp(), part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
                fw_buy_pending() ? ", being tried" : "");
         last_lines = now;
     }
@@ -441,7 +448,8 @@ static void tick(void) {
         last_time = now;
     }
     if (now - last_hello >= HELLO_US) {
-        uint8_t h[3] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };
+        uint8_t h[3 + FW_STAMP_LEN] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };
+        memcpy(h + 3, fw_stamp(), FW_STAMP_LEN);       // its build time
         send(LINK_CTRL, h, sizeof h);
         last_hello = now;
     }

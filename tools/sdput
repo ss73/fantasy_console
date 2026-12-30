@@ -2,10 +2,12 @@
 """sdput: copies carts onto the console's microSD card, through the console's USB serial port.
 
   tools/sdput [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the card; --run starts
-                                              the last one
+                                              the last one. A firmware image (.bin, the build's
+                                              console.bin or iocontroller.bin) goes to /firmware,
+                                              for the system menu's System page to install
   tools/sdput --ls [FOLDER]             list /carts, or one of its folders
   tools/sdput --rm NAME...              remove carts (NAME as --ls shows it: game.cart, sid/tune.sid),
-                                        or empty folders
+                                        empty folders, or firmware images (/firmware/console.bin)
 
 tools/cartpush does the same over Wi-Fi.
 
@@ -125,7 +127,9 @@ class Lines:
 
 def put(port, lines, path, folder):
     name = os.path.basename(path)
-    if folder:
+    if name.lower().endswith('.bin'):                  # a firmware image: /firmware on the card
+        name = f'/firmware/{name}'
+    elif folder:
         name = f'{folder}/{name}'
     data = open(path, 'rb').read()
     port.write(b'\x15' + f'{name}\n{len(data)}\n'.encode())
@@ -236,7 +240,7 @@ def main(args=None, connect=Serial, doc=None):
             listing(port, lines, args[1].strip('/') if len(args) > 1 else '')
         else:
             for name in args[1:]:
-                remove(port, lines, name.strip('/'))
+                remove(port, lines, name if name.startswith('/firmware/') else name.strip('/'))
         return
     while args[:1] in (['--to'], ['--run']):
         if args[0] == '--run':

@@ -58,7 +58,21 @@ static COLD int count_carts(const char *in_folder) {
 }
 
 // "/carts/NAME", if NAME is a cart's path inside /carts (perhaps in a folder, one level deep)
+static COLD bool is_firmware_name(const char *n) {   // NAME.bin, for /firmware
+    size_t len = strlen(n);
+    return n[0] != '.' && len > 4 && len <= 64 && !strcasecmp(n + len - 4, ".bin") && !strchr(n, '/') &&
+           !strchr(n, '\\');
+}
+
+#define FW_FOLDER "/firmware/"
+
 static COLD bool cart_path(char *path, size_t size, const char *name) {
+    if (!strncmp(name, FW_FOLDER, sizeof FW_FOLDER - 1)) {   // a firmware image: /firmware/NAME.bin
+        if (!is_firmware_name(name + sizeof FW_FOLDER - 1))
+            return false;
+        snprintf(path, size, "%s", name);
+        return true;
+    }
     const char *slash = strchr(name, '/');
     if (!is_cart_name(slash ? slash + 1 : name) || strchr(name, '\\') || strstr(name, "..") ||
         (slash && (slash == name || slash - name > FOLDER_MAX || strchr(slash + 1, '/'))) ||
@@ -95,8 +109,8 @@ COLD bool storage_mount(void) {
         return false;
     }
     mounted = true;
-    static const char *const folders[] = { "/carts", "/saves", "/basic" };   // SPEC.md, Storage
-    for (int i = 0; i < 3; i++)
+    static const char *const folders[] = { "/carts", "/saves", "/basic", "/firmware" };   // SPEC.md, Storage
+    for (int i = 0; i < 4; i++)
         f_mkdir(folders[i]);                           // FR_EXIST when it is already there
     set_status(count_carts(NULL));
     return true;
@@ -311,12 +325,13 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                                   bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
     char path[8 + CART_PATH_MAX + 1], tmp[8 + CART_PATH_MAX + 1];
     if (!cart_path(path, sizeof path, name))
-        return "not a cart's name (NAME.cart, NAME.sid or FOLDER/NAME.cart)";
+        return "not a cart's name (NAME.cart, NAME.sid or FOLDER/NAME.cart; /firmware/NAME.bin)";
     if (!storage_mount())
         return "no card";
     f_mkdir("/carts");
+    f_mkdir("/firmware");
     const char *slash = strchr(name, '/');
-    if (slash) {                                       // its folder, if new
+    if (slash && name[0] != '/') {                     // its folder, if new
         snprintf(tmp, sizeof tmp, "/carts/%.*s", (int)(slash - name), name);
         f_mkdir(tmp);
     }
@@ -384,6 +399,128 @@ static int __no_inline_not_in_flash_func(buy_held)(uint8_t *buf, uint32_t keep0,
     nvic_hw->iser[0] = on0;
     nvic_hw->iser[1] = on1;
     return rc;
+}
+
+// /firmware's images: each NAME.bin is read through for a board's marker and build time
+COLD int storage_list_firmware(storage_fw_fn fn, void *ctx, uint8_t *buf) {
+    if (!storage_mount())
+        return -1;
+    DIR d;
+    FILINFO fi;
+    int n = 0;
+    if (f_opendir(&d, "/firmware") != FR_OK)
+        return 0;
+    while (f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+        if ((fi.fattrib & (AM_DIR | AM_HID | AM_SYS)) || !is_firmware_name(fi.fname))
+            continue;
+        storage_fw e;
+        snprintf(e.name, sizeof e.name, "%s", fi.fname);
+        e.size = (uint32_t)fi.fsize;
+        e.stamp[0] = 0;
+        e.board = -1;
+        char path[sizeof FW_FOLDER + 64];
+        snprintf(path, sizeof path, FW_FOLDER "%s", fi.fname);
+        FIL f;
+        if (fi.fsize <= 2u << 20 && f_open(&f, path, FA_READ) == FR_OK) {
+            // in pieces, each starting with the last one's end, so a marker across the seam is found
+            UINT got;
+            uint32_t keep = 0;
+            while (f_read(&f, buf + keep, FLASH_SECTOR_SIZE - keep, &got) == FR_OK && got) {
+                e.board = (int8_t)fw_identify(buf, keep + got, e.board, e.stamp);
+                if (e.stamp[0])
+                    break;                             // (the marker and time sit together)
+                uint32_t had = keep + got;             // the last bytes, for the next piece
+                keep = had < FW_IDENT_OVERLAP ? had : FW_IDENT_OVERLAP;
+                memmove(buf, buf + had - keep, keep);
+                if (sd_idle)
+                    sd_idle();
+            }
+            f_close(&f);
+        }
+        if (!fn(ctx, n, &e))
+            break;
+        n++;
+    }
+    f_closedir(&d);
+    return n;
+}
+
+// Reads /firmware/NAME through, 4 KB at a time into buf: chunk(buf, n, ctx) for each piece (false
+// stops), the size and CRC-32 at the end. NULL when done, else what went wrong
+static COLD const char *read_firmware(const char *name, uint8_t *buf, uint32_t *size, uint32_t *crc,
+                                      bool (*chunk)(const uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
+    char path[sizeof FW_FOLDER + 64];
+    if (!is_firmware_name(name))
+        return "not a firmware image's name";
+    if (!storage_mount())
+        return "no card";
+    snprintf(path, sizeof path, FW_FOLDER "%s", name);
+    FIL f;
+    if (f_open(&f, path, FA_READ) != FR_OK)
+        return "it isn't on the card";
+    *size = (uint32_t)f_size(&f);
+    *crc = 0;
+    const char *err = NULL;
+    for (uint32_t pos = 0; pos < *size && !err;) {
+        UINT got;
+        if (f_read(&f, buf, FLASH_SECTOR_SIZE, &got) != FR_OK || !got) {
+            err = "read error";
+            break;
+        }
+        *crc = fw_crc32(*crc, buf, got);
+        pos += got;
+        if (chunk && !chunk(buf, got, ctx))
+            err = "stopped";
+    }
+    f_close(&f);
+    return err;
+}
+
+COLD const char *storage_check_firmware(const char *name, uint8_t *buf, uint32_t *size, uint32_t *crc) {
+    return read_firmware(name, buf, size, crc, NULL, NULL);
+}
+
+COLD const char *storage_send_firmware(const char *name, uint8_t *buf, uint32_t crc,
+                                       bool (*chunk)(const uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
+    uint32_t size, again;
+    const char *err = read_firmware(name, buf, &size, &again, chunk, ctx);
+    if (!err && again != crc)
+        err = "the card read differently twice (CRC)";
+    return err;
+}
+
+typedef struct {
+    FIL *f;
+    void (*progress)(uint32_t done, uint32_t total);
+    uint32_t done, total;
+} fill_ctx;
+
+static COLD bool fill_from_file(uint8_t *buf, uint32_t n, void *ctx) {
+    fill_ctx *c = ctx;
+    UINT got;
+    if (f_read(c->f, buf, n, &got) != FR_OK || got != n)
+        return false;
+    c->done += n;
+    if (c->progress)
+        c->progress(c->done, c->total);
+    return true;
+}
+
+COLD const char *storage_install_firmware(const char *name, uint8_t *buf, fw_partition *p,
+                                          void (*progress)(uint32_t done, uint32_t total)) {
+    uint32_t size, crc;
+    const char *err = read_firmware(name, buf, &size, &crc, NULL, NULL);   // its CRC first
+    if (err)
+        return err;
+    char path[sizeof FW_FOLDER + 64];
+    snprintf(path, sizeof path, FW_FOLDER "%s", name);
+    FIL f;
+    if (f_open(&f, path, FA_READ) != FR_OK)
+        return "it isn't on the card";
+    fill_ctx c = { &f, progress, 0, size };
+    err = storage_put_firmware(size, crc, buf, fill_from_file, &c, p);   // then flash, checked against it
+    f_close(&f);
+    return err;
 }
 
 COLD const char *storage_keep_firmware(uint8_t *buf) {

@@ -25,6 +25,7 @@ typedef struct {
     uint8_t present;                                   // bit 0 slot 1 has a pad, bit 1 slot 2
     bool alive;                                        // the I/O controller is talking
     uint8_t version;                                   // its firmware version (from HELLO)
+    char stamp[17];                                    // its build time (HELLO; "" before version 11)
     uint8_t devices;                                   // what is connected to it (LINK_CTRL_DEVICES)
     uint8_t pairing;                                   // seconds of Bluetooth pairing left
     uint8_t devices_seq;                               // counts device lists received
@@ -65,9 +66,17 @@ void link_net_describe(char *buf, int size);          // for the status line
 void link_file_describe(char *buf, int size);         // the cart push client, for the status line
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller
 
+// A firmware image for the I/O controller (LINK_FW, from the card): begin with its size and CRC-32,
+// then send what it has granted as it grants it (link_poll takes the grants and the answer), until
+// it answers LINK_FW_DONE (it restarts into the image) or LINK_FW_ERR (why says why); -1 before any
+void link_fw_begin(uint32_t size, uint32_t crc);
+uint32_t link_fw_granted(void);
+void link_fw_send(const uint8_t *data, uint32_t n);
+int link_fw_answer(const char **why);
+
 // A cart push session (LINK_FILE): what a client on the network sends, as over USB serial. Bytes
 // come only as granted: link_file_grant asks for n more (as many as fit the 512-byte buffer), and
-// link_poll must then run often enough to take them as they come (the ring holds 256 bytes).
+// link_poll must then run often enough to take them as they come (the ring holds 1 KB).
 bool link_file_open(void);                             // a client is connected
 int link_file_getc(void);                              // the next byte, or -1
 int link_file_pending(void);                           // bytes buffered or granted and still to come

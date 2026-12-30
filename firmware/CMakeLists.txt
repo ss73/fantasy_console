@@ -118,6 +118,13 @@ if(CONSOLE_MACHINE)
     # firmware updates (common/fwupdate.h), tried before they are kept: the boot ROM boots an image
     # so flagged only for a flash update boot, and goes back to the old one unless it keeps itself
     target_sources(console PRIVATE ../common/fwupdate.c)
+    # its marker and build time (fw_ident), written again by each build
+    add_custom_target(console_stamp ALL
+        COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_BINARY_DIR}/fw_stamp.c -DMARKER=RETRO-FIRMWARE:console
+                -P ${CMAKE_CURRENT_LIST_DIR}/../common/fw_stamp.cmake
+        BYPRODUCTS ${CMAKE_BINARY_DIR}/fw_stamp.c)
+    target_sources(console PRIVATE ${CMAKE_BINARY_DIR}/fw_stamp.c)
+    add_dependencies(console console_stamp)
     target_include_directories(console PRIVATE ../common)
     target_compile_definitions(console PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1)
     target_link_libraries(console hardware_flash boot_uf2_headers boot_picoboot_headers)

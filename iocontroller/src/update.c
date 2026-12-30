@@ -1,8 +1,12 @@
 // Updating this controller's firmware (update.h). The image is written a 4 KB sector at a time as it
 // arrives, each with flash_safe_execute (core 1, the USB host, waits meanwhile: some 60 ms a
-// sector); TCP holds back the rest, as the window opens only as bytes are taken.
+// sector). Over TCP, TCP holds back the rest, as the window opens only as bytes are taken; over the
+// link (from the console's card) the console sends only what is granted, a sector at a time, each
+// once the last is written, as this core takes nothing from the UART while it writes.
 
 #include "update.h"
+
+#include "link.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +28,35 @@ static fw_partition part;
 static uint8_t sector[FLASH_SECTOR_SIZE] __attribute__((aligned(4)));   // also the boot ROM's work area
 static uint32_t filled;
 static uint64_t restart_at;                            // 0: not restarting
+static bool from_link;                                 // the image comes over the link, not TCP
+static uint64_t link_heard;                            // when its last bytes came (a console that restarts
+                                                       // midway leaves it waiting: 5 s, and it is given up)
+static update_send_fn link_send;
+
+static void link_answer(uint8_t code, const char *why) {
+    uint8_t p[2 + 80];
+    int n = (int)strlen(why);
+    if (n > 80) n = 80;
+    p[0] = LINK_CTRL_FW_ANSWER, p[1] = code;
+    memcpy(p + 2, why, (size_t)n);
+    link_send(LINK_CTRL, p, (uint8_t)(2 + n));
+}
+
+// Grants come in pieces the link's receive ring holds (main.c: 1 KB, drained once a loop, which can
+// take a few milliseconds), never past the sector being filled: that is written before the next
+#define LINK_PIECE 768
+static uint32_t link_owed;                             // granted and not yet come
+
+static void link_grant(void) {
+    if (!from_link || link_owed || done >= size || restart_at)
+        return;
+    uint32_t n = LINK_PIECE;
+    if (n > sizeof sector - filled) n = sizeof sector - filled;
+    if (n > size - done) n = size - done;
+    uint8_t p[3] = { LINK_CTRL_FW_MORE, (uint8_t)(n & 0xFF), (uint8_t)(n >> 8) };
+    link_send(LINK_CTRL, p, 3);
+    link_owed = n;
+}
 
 static void say(const char *text) {
     if (client) {
@@ -52,10 +85,17 @@ static void hang_up(void) {
 }
 
 static void fail(const char *why) {
+    printf("update: %s\n", why);
+    if (from_link) {
+        link_answer(LINK_FW_ERR, why);
+        from_link = false;
+        got_head = done = filled = size = 0;
+        headed = false;
+        return;
+    }
     char line[96];
     snprintf(line, sizeof line, "ERR %s\n", why);
     say(line);
-    printf("update: %s\n", why);
     hang_up();
 }
 
@@ -82,7 +122,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
     (void)arg;
     if (err != ERR_OK || !pcb)
         return ERR_VAL;
-    if (client || restart_at) {                        // one at a time
+    if (client || restart_at || from_link) {           // one at a time
         tcp_abort(pcb);
         return ERR_ABRT;
     }
@@ -140,11 +180,25 @@ static void header(void) {
         fail(why);
         return;
     }
-    printf("update: %lu bytes into flash at %luK\n", (unsigned long)size, (unsigned long)(part.start / 1024));
-    say("OK\n");
+    printf("update: %lu bytes into flash at %luK%s\n", (unsigned long)size, (unsigned long)(part.start / 1024),
+           from_link ? ", from the console's card" : "");
+    if (from_link) {
+        link_answer(LINK_FW_OK, "");
+        link_grant();
+    } else {
+        say("OK\n");
+    }
 }
 
+static bool progress(void);
+
 void update_poll(void) {
+    if (from_link && !restart_at && time_us_64() - link_heard > 5000000) {
+        printf("update: the console stopped sending\n");
+        from_link = false;
+        got_head = done = filled = size = 0;
+        headed = false;
+    }
     if (restart_at) {
         if (time_us_64() >= restart_at)
             fw_restart(&part);
@@ -175,29 +229,78 @@ void update_poll(void) {
             header();
             continue;
         }
-        if (filled == sizeof sector || (done == size && filled)) {
-            if (!write_sector()) {
-                fail("flash write failed");
-                return;
-            }
-        }
-        if (done == size) {
-            const char *why = fw_check(&part, size, crc, marker, sector, sizeof sector);
-            if (why) {
-                fail(why);
-                return;
-            }
-            printf("update: checked, restarting into it\n");
-            say("DONE\n");
-            restart_at = time_us_64() + 300000;        // (the answer goes out first)
-            if (waiting)
-                pbuf_free(waiting);
-            waiting = NULL;
+        if (!progress())
             return;
-        }
         if (!take)
             break;
     }
+}
+
+// After bytes of the image: a full sector (or the last) is written, the whole image checked. False
+// once it is over, either way
+static bool progress(void) {
+    if (filled == sizeof sector || (done == size && filled)) {
+        if (!write_sector()) {
+            fail("flash write failed");
+            return false;
+        }
+    }
+    if (done == size) {
+        const char *why = fw_check(&part, size, crc, marker, sector, sizeof sector);
+        if (why) {
+            fail(why);
+            return false;
+        }
+        printf("update: checked, restarting into it\n");
+        if (from_link) {
+            link_answer(LINK_FW_DONE, "");
+        } else {
+            say("DONE\n");
+            if (waiting)
+                pbuf_free(waiting);
+            waiting = NULL;
+        }
+        restart_at = time_us_64() + 300000;            // (the answer goes out first)
+        return false;
+    }
+    return true;
+}
+
+void update_link_begin(const uint8_t *data, uint8_t len, update_send_fn send) {
+    link_send = send;
+    if (len < 8) return;
+    if (client || restart_at) {
+        from_link = true;                              // (just for the answer)
+        link_answer(LINK_FW_ERR, client ? "an update over wi-fi is going on" : "restarting");
+        from_link = false;
+        return;
+    }
+    from_link = true;
+    link_owed = 0;
+    link_heard = time_us_64();
+    memcpy(head, "RCFW", 4);
+    memcpy(head + 4, data, 8);
+    got_head = sizeof head;
+    done = filled = 0;
+    headed = true;
+    header();                                          // (a refusal ends from_link)
+}
+
+void update_link_bytes(const uint8_t *data, uint8_t len) {
+    if (!from_link || restart_at)
+        return;
+    link_heard = time_us_64();
+    while (len && from_link && done < size) {
+        uint32_t take = size - done < len ? size - done : len;
+        if (take > sizeof sector - filled)
+            take = sizeof sector - filled;
+        memcpy(sector + filled, data, take);
+        filled += take, done += take, data += take, len = (uint8_t)(len - take);
+        link_owed = take > link_owed ? 0 : link_owed - take;
+        if (!progress())
+            break;
+    }
+    link_grant();                                      // (once what was granted has all come)
 }
 
 static int bought;
