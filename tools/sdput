@@ -15,7 +15,7 @@ whole. Close any terminal (screen) on the port first.
 The protocol (firmware/src/console.c, receive_file): Ctrl-U, "NAME\\nSIZE\\n", then the bytes in
 4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between.
 Ctrl-R "NAME\\n" removes, answered "DONE" or "ERR reason"; Ctrl-L "FOLDER\\n" lists, answered with
-"FILE NAME SIZE" and "DIR NAME" lines, then "DONE" or "ERR reason"; Ctrl-G "NAME\\n" starts a cart,
+"FILE NAME SIZE DATE TIME" (DATE as 2026-12-30, TIME 14:05, the card's local time) and "DIR NAME" lines, then "DONE" or "ERR reason"; Ctrl-G "NAME\\n" starts a cart,
 answered "DONE" or "ERR reason"."""
 import os, select, socket, subprocess, sys, termios, time
 
@@ -161,8 +161,12 @@ def listing(port, lines, folder):
         if line.startswith('DIR '):
             print(f'{line[4:]}/')
         else:
-            name, size = line[5:].rsplit(' ', 1)
-            print(f'{name:40} {int(size) // 1024:6} KB')
+            parts = line[5:].rsplit(' ', 3)
+            if len(parts) == 4 and parts[2][:1].isdigit() and parts[2][4:5] == '-':
+                name, size, when = parts[0], parts[1], f'{parts[2]} {parts[3]}'
+            else:                                      # (a console without a clock: no date)
+                (name, size), when = line[5:].rsplit(' ', 1), ''
+            print(f'{name:40} {int(size) // 1024:6} KB  {when}'.rstrip())
 
 
 def remove(port, lines, name):

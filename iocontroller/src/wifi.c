@@ -1,6 +1,6 @@
 // Wi-Fi (wifi.h). The radio is the one Bluetooth uses (bt.c starts it); lwIP runs polled in core 0's
 // loop, so nothing here runs in an interrupt. The chosen network is kept in the flash sector just
-// below BTstack's: a magic word, the name and the password.
+// below BTstack's: a magic word, the name and the password, then remote access and the time zone.
 //
 // A dropped or not-yet-found network is tried again every 10 s; a wrong password is not, until a
 // new one comes from the console.
@@ -28,6 +28,9 @@ typedef struct {
     char ssid[33];                                     // "": no network chosen
     char password[64];
     uint8_t push;                                      // 1: remote access allowed (push.c); else not
+    uint8_t zoned;                                     // 1: zone and dst are set (else erased flash)
+    int8_t zone;                                       // quarter hours east of UTC
+    uint8_t dst;                                       // LINK_DST_*
 } stored;
 
 static stored net;
@@ -36,7 +39,7 @@ static bool has_net(void) {
     return net.magic == MAGIC && net.ssid[0];
 }
 static bool started, joining, gave_up;
-static uint64_t retry_at;
+static uint64_t retry_at, store_at;                    // store_at: a time zone change to keep (0 none)
 
 static wifi_net found[16];
 static int nfound;
@@ -103,6 +106,10 @@ static int link_status(void) {
 void wifi_poll(void) {
     if (!started)
         return;
+    if (store_at && time_us_64() >= store_at) {        // (once the menu has stopped changing it)
+        store_at = 0;
+        store();
+    }
     if (scanning && !cyw43_wifi_scan_active(&cyw43_state)) {
         scanning = false;
         scan_done = true;
@@ -222,13 +229,31 @@ void wifi_forget(void) {
         return;
     if (has_net())
         cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
-    uint8_t push = net.push;                           // (the cart push setting stays)
+    stored keep = net;                                 // (remote access and the time zone stay)
     memset(&net, 0, sizeof net);
     net.magic = MAGIC;
-    net.push = push;
+    net.push = keep.push;
+    net.zoned = keep.zoned, net.zone = keep.zone, net.dst = keep.dst;
     store();
     joining = gave_up = false;
     printf("wifi: network forgotten\n");
+}
+
+void wifi_zone(int8_t *zone, uint8_t *dst) {
+    bool ok = net.magic == MAGIC && net.zoned == 1 && net.zone >= -48 && net.zone <= 56 && net.dst <= LINK_DST_US;
+    *zone = ok ? net.zone : 0;
+    *dst = ok ? net.dst : LINK_DST_NONE;
+}
+
+void wifi_set_zone(int8_t zone, uint8_t dst) {
+    if (!started || zone < -48 || zone > 56 || dst > LINK_DST_US)
+        return;
+    if (net.magic != MAGIC) {
+        memset(&net, 0, sizeof net);
+        net.magic = MAGIC;
+    }
+    net.zoned = 1, net.zone = zone, net.dst = dst;
+    store_at = time_us_64() + 2000000;
 }
 
 // ---- status

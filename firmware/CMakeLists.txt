@@ -113,7 +113,7 @@ if(CONSOLE_MACHINE)
          ${CMAKE_CURRENT_LIST_DIR}/src/fatfs/ffconf.h DESTINATION ${FATFS_DIR})
     target_include_directories(console PRIVATE ${FATFS_DIR})
     target_sources(console PRIVATE ${FATFS_DIR}/ff.c ${FATFS_DIR}/ffunicode.c src/fatfs/diskio.c
-                   src/sd.c src/storage.c)
+                   src/sd.c src/storage.c src/datetime.c)
     target_link_libraries(console hardware_spi)
     # firmware updates (common/fwupdate.h), tried before they are kept: the boot ROM boots an image
     # so flagged only for a flash update boot, and goes back to the old one unless it keeps itself

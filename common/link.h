@@ -57,6 +57,13 @@ enum {
     LINK_CTRL_TERM_OPEN = 0x0F, // I/O -> console: a terminal client connected
     LINK_CTRL_TERM_CLOSE = 0x10, // I/O -> console: it went
     LINK_CTRL_TERM_MORE = 0x11, // console -> I/O: it can take this many more LINK_TERM bytes (16 bits)
+    LINK_CTRL_TIME = 0x12,  // I/O -> console every second and when it changes: UTC as milliseconds
+                            // since 1970 (64 bits; 0 not known: no time from the network yet), the
+                            // time zone (signed, quarter hours east of UTC), the summer time rule
+                            // (LINK_DST_*), minutes since the network last gave the time (16 bits,
+                            // at most 0xFFFF)
+    LINK_CTRL_ZONE = 0x13,  // console -> I/O: time zone, summer time rule, as in LINK_CTRL_TIME:
+                            // kept in the I/O controller's flash with the network
 };
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
@@ -70,7 +77,9 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 
-#define LINK_VERSION 5
+enum { LINK_DST_NONE, LINK_DST_EU, LINK_DST_US };   // summer time: none, the EU's, the US's
+
+#define LINK_VERSION 6
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

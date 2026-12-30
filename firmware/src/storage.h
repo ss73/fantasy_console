@@ -24,6 +24,7 @@ const char *storage_status(void);
 typedef void (*storage_cart_fn)(void *ctx, const char *name, uint32_t size, const uint8_t head[128],
                                 bool is_folder);
 int storage_list_carts(const char *folder, storage_cart_fn fn, void *ctx);
+uint32_t storage_listed_date(void);                    // in fn: the file's FAT date (high 16 bits) and time
 // Whether /carts holds NAME
 bool storage_has_cart(const char *name);
 

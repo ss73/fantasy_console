@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "datetime.h"
 #include "fast.h"
 #include "ff.h"
 #include "hardware/flash.h"
@@ -118,6 +119,12 @@ const char *storage_status(void) {
     return status;
 }
 
+static uint32_t listed_date;
+
+COLD uint32_t storage_listed_date(void) {
+    return listed_date;
+}
+
 COLD int storage_list_carts(const char *folder, storage_cart_fn fn, void *ctx) {
     if (!storage_mounted() || strchr(folder, '/') || strlen(folder) > FOLDER_MAX)
         return -1;
@@ -144,6 +151,7 @@ COLD int storage_list_carts(const char *folder, storage_cart_fn fn, void *ctx) {
             f_read(&f, head, sizeof head, &got);
             f_close(&f);
         }
+        listed_date = (uint32_t)fi.fdate << 16 | fi.ftime;
         fn(ctx, fi.fname, (uint32_t)fi.fsize, head, false);
         n++;
     }
@@ -581,4 +589,14 @@ COLD uint32_t storage_basic_list(char *buf, uint32_t max) {
     n = lines * LIST_LINE;
     n += (uint32_t)snprintf(buf + n, max - n, "%lu FILE%s\r", (unsigned long)lines, lines == 1 ? "" : "S");
     return n;
+}
+
+// FatFs's file dates: the network's time where there is one (datetime.h), else the fixed date it
+// used before (ffconf.h)
+DWORD get_fattime(void) {
+    datetime t;
+    if (!datetime_now(&t) || t.year < 1980 || t.year > 2107)
+        return (DWORD)(FF_NORTC_YEAR - 1980) << 25 | (DWORD)FF_NORTC_MON << 21 | (DWORD)FF_NORTC_MDAY << 16;
+    return (DWORD)(t.year - 1980) << 25 | (DWORD)t.month << 21 | (DWORD)t.day << 16 | (DWORD)t.hour << 11 |
+           (DWORD)t.min << 5 | (DWORD)(t.sec / 2);
 }

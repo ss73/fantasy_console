@@ -25,6 +25,9 @@ void wifi_forget(void);                                // leaves and forgets the
 // Remote access (push.c): off unless turned on in the console's Wi-Fi page; kept in flash with the network
 bool wifi_push(void);
 void wifi_set_push(bool on);
+// The time zone (LINK_CTRL_ZONE), kept with the network: quarter hours east of UTC, LINK_DST_*
+void wifi_zone(int8_t *zone, uint8_t *dst);
+void wifi_set_zone(int8_t zone, uint8_t dst);          // kept 2 s after the last change
 // The link's LINK_CTRL_WIFI payload (after the subtype): state, signal, IP, the network's name
 int wifi_status(uint8_t *p);
 void wifi_describe(char *buf, int size);               // one line for the serial console

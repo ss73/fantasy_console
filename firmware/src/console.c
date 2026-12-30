@@ -47,6 +47,7 @@
 #include "fast.h"
 #include "hdmi.h"
 #include "lheap.h"
+#include "datetime.h"
 #include "link.h"
 #include "ff.h"
 #include "sd.h"
@@ -1399,13 +1400,16 @@ static COLD void dump_menu(void) {                     // for Ctrl-T: the menu's
     printf("---\n");
 }
 
-enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_WIFI, M_ITEMS };
+enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_WIFI, M_CLOCK, M_ITEMS };
 static int8_t menu_sel;
-enum { P_MENU, P_CONTROLLERS, P_WIFI, P_PASSWORD };
+enum { P_MENU, P_CONTROLLERS, P_WIFI, P_PASSWORD, P_CLOCK };
 static uint8_t page;                                   // what the menu shows
 static int8_t ctl_sel;                                 // its line: a device, then pair, then forget
 static bool forget_asked;                              // A once on forget: A again does it
-static uint8_t drawn_seq, drawn_wifi;                  // the device list and Wi-Fi state the page shows
+static uint8_t drawn_seq, drawn_wifi, drawn_time;      // the device list, Wi-Fi state and time the page shows
+static int8_t clk_sel;                                 // the Clock page's line: time zone, summer time
+static int8_t clk_zone;                                // what it shows: quarter hours east of UTC
+static uint8_t clk_dst;                                // LINK_DST_*
 static int8_t wifi_sel;                                // the Wi-Fi page's line: a network, scan, forget
 static bool scan_asked;                                // a scan sent for and not yet answered
 static uint8_t scan_seq;                               // nets_seq when it was sent for
@@ -1714,6 +1718,96 @@ static COLD void password_key(int k) {                 // the pad on the on-scre
     menu_draw();
 }
 
+// ---- the Clock page: the time from the network, the time zone and summer time it is shown in
+
+static const char *const day_names[7] = { "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY",
+                                          "SATURDAY" };
+static const char *const month_names[12] = { "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY",
+                                             "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER" };
+static const char *const dst_names[3] = { "OFF", "EU", "US" };
+
+static COLD bool clock_usable(void) {
+    return menu_link && menu_link->alive && menu_link->version >= 9;
+}
+
+static COLD void clock_draw(void) {
+    const link_state *ls = menu_link;
+    char buf[64];
+    uint64_t ms;
+    int8_t zone;
+    uint8_t dst;
+    bool known = link_clock(&ms, &zone, &dst);
+    osd_put(0, OSD_HEADING, "             CLOCK");
+    osd_put(1, OSD_TEXT, "");
+    if (known) {
+        datetime t;
+        datetime_local(ms, clk_zone, clk_dst, &t);
+        snprintf(buf, sizeof buf, " %s %u %s %d", day_names[t.wday], t.day, month_names[t.month - 1], t.year);
+        osd_put(2, OSD_TEXT, buf);
+        snprintf(buf, sizeof buf, " %02u:%02u:%02u%s", t.hour, t.min, t.sec, t.summer ? ", SUMMER TIME" : "");
+        osd_put(3, OSD_TEXT, buf);
+    } else {
+        osd_put(2, OSD_TEXT, " NOT SET");
+        osd_put(3, OSD_TEXT, "");
+    }
+    osd_put(4, OSD_TEXT, "");
+    int a = clk_zone < 0 ? -clk_zone : clk_zone;
+    snprintf(buf, sizeof buf, " %-13sUTC%c%d:%02d", "TIME ZONE", clk_zone < 0 ? '-' : '+', a / 4, a % 4 * 15);
+    osd_put(5, !clock_usable() ? OSD_NOTE : clk_sel == 0 ? OSD_CHOSEN : OSD_TEXT, buf);
+    snprintf(buf, sizeof buf, " %-13s%s", "SUMMER TIME", dst_names[clk_dst <= LINK_DST_US ? clk_dst : 0]);
+    osd_put(6, !clock_usable() ? OSD_NOTE : clk_sel == 1 ? OSD_CHOSEN : OSD_TEXT, buf);
+    osd_put(7, OSD_TEXT, "");
+    const char *n1 = "", *n2 = "";
+    if (!ls || !ls->alive) n1 = " NO I/O CONTROLLER";
+    else if (ls->version < 9) n1 = " UPDATE THE I/O CONTROLLER";
+    else if (!known) n1 = " IT COMES FROM THE NETWORK:", n2 = " JOIN ONE IN THE WI-FI PAGE";
+    if (known && clock_usable()) {
+        unsigned m = ls->time_minutes;
+        if (m == 0) snprintf(buf, sizeof buf, " FROM THE NETWORK JUST NOW");
+        else if (m < 120) snprintf(buf, sizeof buf, " FROM THE NETWORK %u MIN AGO", m);
+        else snprintf(buf, sizeof buf, " FROM THE NETWORK %u H AGO", m / 60);
+        n1 = buf;
+    }
+    osd_put(8, OSD_NOTE, n1);
+    osd_put(9, OSD_NOTE, n2);
+    osd_put(10, OSD_TEXT, "");
+    osd_put(11, OSD_TEXT, "");
+    osd_put(12, OSD_TEXT, "");
+    osd_put(13, OSD_NOTE, clock_usable() ? " UP DOWN, L R: CHANGE   B: BACK" : " B: BACK");
+    drawn_time = ls ? ls->time_seq : 0;
+}
+
+static COLD void clock_key(int k) {
+    if (k == 'B') {
+        page = P_MENU;
+        menu_draw();
+        return;
+    }
+    if (!clock_usable())
+        return;
+    if (k == 'U' || k == 'D') {
+        clk_sel ^= 1;
+    } else if (k == 'L' || k == 'R' || k == '\r') {
+        int step = k == 'L' ? -1 : 1;
+        if (clk_sel == 0)                              // UTC-12:00 to UTC+14:00, a quarter of an hour a step
+            clk_zone = (int8_t)(clk_zone + step < -48 ? 56 : clk_zone + step > 56 ? -48 : clk_zone + step);
+        else
+            clk_dst = (uint8_t)((clk_dst + 3 + step) % 3);
+        uint8_t p[3] = { LINK_CTRL_ZONE, (uint8_t)clk_zone, clk_dst };
+        link_send(LINK_CTRL, p, sizeof p);
+    }
+    clock_draw();
+}
+
+static COLD const char *clock_summary(char *buf, int size) {   // for the menu's Clock line
+    datetime t;
+    if (!datetime_now(&t))
+        return "NOT SET";
+    static const char *const days[7] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    snprintf(buf, (size_t)size, "%02u:%02u %s %u %.3s", t.hour, t.min, days[t.wday], t.day, month_names[t.month - 1]);
+    return buf;
+}
+
 static COLD const char *wifi_summary(void) {           // for the menu's Wi-Fi line
     if (!wifi_usable())
         return "-";
@@ -1735,6 +1829,7 @@ static COLD bool item_usable(int i) {                  // in the launcher there 
 static COLD void menu_draw(void) {
     drawn_seq = menu_link ? menu_link->devices_seq : 0;
     drawn_wifi = menu_link ? menu_link->wifi_seq : 0;
+    drawn_time = menu_link ? menu_link->time_seq : 0;
     if (page == P_CONTROLLERS) {
         controllers_draw();
         return;
@@ -1747,9 +1842,13 @@ static COLD void menu_draw(void) {
         password_draw();
         return;
     }
+    if (page == P_CLOCK) {
+        clock_draw();
+        return;
+    }
     static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "CONTROLLERS",
-                                                "WI-FI" };
-    char buf[64], title[33];
+                                                "WI-FI", "CLOCK" };
+    char buf[64], title[33], when[24];
     osd_put(0, OSD_HEADING, "          SYSTEM MENU");
     osd_put(1, OSD_TEXT, "");
     for (int i = 0; i < M_ITEMS; i++) {
@@ -1766,24 +1865,25 @@ static COLD void menu_draw(void) {
             snprintf(buf, sizeof buf, " %-13s%d PAD%s", items[i], pads, pads == 1 ? "" : "S");
         } else if (i == M_WIFI) {
             snprintf(buf, sizeof buf, " %-13s%.18s", items[i], wifi_summary());
+        } else if (i == M_CLOCK) {
+            snprintf(buf, sizeof buf, " %-13s%.18s", items[i], clock_summary(when, sizeof when));
         } else {
             snprintf(buf, sizeof buf, " %s", items[i]);
         }
         osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : item_usable(i) ? OSD_TEXT : OSD_NOTE, buf);
     }
     snprintf(buf, sizeof buf, " %s", in_launcher ? "LAUNCHER" : cart < 0 ? "BASIC" : cart_title(cart, title));
-    osd_put(8, OSD_NOTE, buf);
-    snprintf(buf, sizeof buf, " %s", storage_status());
     osd_put(9, OSD_NOTE, buf);
+    snprintf(buf, sizeof buf, " %s", storage_status());
+    osd_put(10, OSD_NOTE, buf);
     if (menu_link && menu_link->version)
         snprintf(buf, sizeof buf, " I/O CONTROLLER V%u", menu_link->version);
     else
         snprintf(buf, sizeof buf, " NO I/O CONTROLLER");
-    osd_put(10, OSD_NOTE, buf);
+    osd_put(11, OSD_NOTE, buf);
     int part = fw_boot_partition();
     snprintf(buf, sizeof buf, " FIRMWARE %s%s", __DATE__, part < 0 ? "" : part ? ", B" : ", A");
-    osd_put(11, OSD_NOTE, buf);
-    osd_put(12, OSD_TEXT, "");
+    osd_put(12, OSD_NOTE, buf);
     osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
 }
 
@@ -1820,6 +1920,10 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         password_key(k);
         return;
     }
+    if (page == P_CLOCK) {
+        clock_key(k);
+        return;
+    }
     if (k == 'U') {
         do                                             // (past what the launcher can't do)
             menu_sel = (int8_t)((menu_sel + M_ITEMS - 1) % M_ITEMS);
@@ -1841,6 +1945,11 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         forget_asked = false;
         if (wifi_usable())
             wifi_command(LINK_CTRL_WIFI_SCAN);
+    } else if ((k == 'R' || k == '\r') && menu_sel == M_CLOCK) {
+        page = P_CLOCK;
+        clk_sel = 0;
+        clk_zone = menu_link ? menu_link->zone : 0;
+        clk_dst = menu_link ? menu_link->dst : LINK_DST_NONE;
     } else if (k == '\r' && menu_sel != M_VOLUME) {
         int c = cart;
         menu_show(false);
@@ -2176,8 +2285,11 @@ static COLD void list_entry(void *ctx, const char *name, uint32_t size, const ui
     (void)ctx, (void)head;
     if (is_folder)
         reply("DIR %s\n", name);
-    else
-        reply("FILE %s %lu\n", name, (unsigned long)size);
+    else {
+        uint32_t d = storage_listed_date();           // FAT: year from 1980, month, day; hours, minutes, 2 s
+        reply("FILE %s %lu %04lu-%02lu-%02lu %02lu:%02lu\n", name, (unsigned long)size, (d >> 25) + 1980,
+              d >> 21 & 15, d >> 16 & 31, d >> 11 & 31, d >> 5 & 63);
+    }
     keep_ahead();
 }
 
@@ -2303,8 +2415,9 @@ static COLD void poll_keys(void) {
     menu_link = ls;
     uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
     link_prev = both;
-    if (menu_open && page != P_PASSWORD && (ls->devices_seq != drawn_seq || ls->wifi_seq != drawn_wifi))
-        menu_draw();                                   // the device list or Wi-Fi changed (pairing counts down)
+    if (menu_open && page != P_PASSWORD && (ls->devices_seq != drawn_seq || ls->wifi_seq != drawn_wifi ||
+                                          ls->time_seq != drawn_time))
+        menu_draw();                                   // the device list, Wi-Fi or time changed (pairing counts down)
     if (menu_open) {
         if (down & PAD_UP) menu_key('U');
         if (down & PAD_DOWN) menu_key('D');

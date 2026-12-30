@@ -37,6 +37,10 @@ typedef struct {
     link_net net[LINK_NETS];
     uint8_t wifi_seq;                                  // counts Wi-Fi messages received
     uint8_t nets_seq;                                  // counts scan results received
+    int8_t zone;                                       // the time zone (LINK_CTRL_TIME): quarter hours east of UTC
+    uint8_t dst;                                       // its summer time rule, LINK_DST_*
+    uint16_t time_minutes;                             // since the network last gave the I/O controller the time
+    uint8_t time_seq;                                  // counts time messages received
 } link_state;
 
 void link_init(void);
@@ -46,6 +50,9 @@ typedef void (*link_key_fn)(uint8_t usage, bool released);
 typedef void (*link_mouse_fn)(int dx, int dy, int wheel, uint8_t buttons);
 const link_state *link_poll(link_key_fn key, link_mouse_fn mouse);
 uint32_t link_bad_packets(void);
+// UTC in milliseconds since 1970, with the time zone and summer time rule; false: no time from the
+// network yet. It keeps running if the I/O controller goes quiet or restarts.
+bool link_clock(uint64_t *utc_ms, int8_t *zone, uint8_t *dst);
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller
 
 // A cart push session (LINK_FILE): what a client on the network sends, as over USB serial. Bytes

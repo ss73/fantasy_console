@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "hardware/clocks.h"
 #include "hardware/pio.h"
@@ -25,6 +26,7 @@
 #include "bt.h"
 #include "usbhost.h"
 #include "wifi.h"
+#include "ntp.h"
 #include "fwupdate.h"
 #include "push.h"
 #include "update.h"
@@ -40,7 +42,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 8
+#define FW_VERSION 9
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -228,6 +230,10 @@ static void command(void) {
         if (rx.len >= 2)
             wifi_set_push(rx.data[1] != 0);
         break;
+    case LINK_CTRL_ZONE:
+        if (rx.len >= 3)
+            wifi_set_zone((int8_t)rx.data[1], rx.data[2]);
+        break;
     }
 }
 
@@ -325,12 +331,28 @@ static void tick(void) {
         char wifi[96];
         wifi_describe(wifi, sizeof wifi);
         printf("wifi: %s\n", wifi);
+        uint64_t ms;
+        int8_t zone;
+        uint8_t dst;
+        wifi_zone(&zone, &dst);
+        if (ntp_now_ms(&ms)) {
+            time_t t = (time_t)(ms / 1000);
+            struct tm tm;
+            gmtime_r(&t, &tm);
+            printf("clock: %04d-%02d-%02d %02d:%02d:%02d UTC, from the network %lu min ago; zone UTC%+d:%02d, summer time %s\n",
+                   tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+                   (unsigned long)ntp_minutes_since(), zone / 4, (zone < 0 ? -zone : zone) % 4 * 15,
+                   dst == LINK_DST_EU ? "EU" : dst == LINK_DST_US ? "US" : "none");
+        } else {
+            printf("clock: not set (no time from the network yet)\n");
+        }
         int part = fw_boot_partition();
         printf("firmware: v%d, %s%s\n", FW_VERSION, part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
                fw_buy_pending() ? ", being tried" : "");
         last_lines = now;
     }
     wifi_poll();
+    ntp_poll();
     bt_poll();
     push_poll(send);
     update_poll();
@@ -373,6 +395,24 @@ static void tick(void) {
         memcpy(last_list, list, (size_t)list_len);
         last_list_len = list_len;
         last_devices = now;
+    }
+    uint8_t tp[14];                                    // the time, every second and when the zone changes
+    uint64_t utc = 0;
+    ntp_now_ms(&utc);
+    uint32_t since = ntp_minutes_since();
+    tp[0] = LINK_CTRL_TIME;
+    for (int i = 0; i < 8; i++)
+        tp[1 + i] = (uint8_t)(utc >> (8 * i));
+    wifi_zone((int8_t *)&tp[9], &tp[10]);
+    tp[11] = (uint8_t)(since > 0xFFFF ? 0xFF : since), tp[12] = (uint8_t)(since > 0xFFFF ? 0xFF : since >> 8);
+    static uint8_t last_zone[2] = { 0xFF, 0xFF };
+    static bool last_known;
+    static uint64_t last_time;
+    if (now - last_time >= DEVICES_US || memcmp(last_zone, tp + 9, 2) || last_known != (utc != 0)) {
+        send(LINK_CTRL, tp, 13);
+        memcpy(last_zone, tp + 9, 2);
+        last_known = utc != 0;
+        last_time = now;
     }
     if (now - last_hello >= HELLO_US) {
         uint8_t h[3] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };

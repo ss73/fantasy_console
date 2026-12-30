@@ -179,6 +179,31 @@ static void wifi(void) {
     st.wifi_seq++;
 }
 
+static uint64_t clock_ms, clock_at;                  // UTC when the last time came, and time_us_64 then
+
+static void time_msg(void) {
+    uint64_t ms = 0;
+    for (int i = 0; i < 8; i++)
+        ms |= (uint64_t)rx.data[1 + i] << (8 * i);
+    if (ms) {                                          // (0: the I/O controller hasn't got it yet; ours runs on)
+        clock_ms = ms;
+        clock_at = time_us_64();
+    }
+    st.zone = (int8_t)rx.data[9];
+    st.dst = rx.data[10];
+    st.time_minutes = (uint16_t)(rx.data[11] | rx.data[12] << 8);
+    st.time_seq++;
+}
+
+bool link_clock(uint64_t *utc_ms, int8_t *zone, uint8_t *dst) {
+    if (!clock_ms)
+        return false;
+    *utc_ms = clock_ms + (time_us_64() - clock_at) / 1000;
+    *zone = st.zone;
+    *dst = st.dst;
+    return true;
+}
+
 static void nets(void) {
     int n = 0, p = 1;
     while (n < LINK_NETS && p + 3 <= rx.len) {
@@ -252,6 +277,8 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             wifi();
         else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_WIFI_NETS)
             nets();
+        else if (rx.len >= 13 && rx.data[0] == LINK_CTRL_TIME)
+            time_msg();
         break;
     }
 }

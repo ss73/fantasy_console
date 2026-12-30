@@ -44,4 +44,11 @@
 #define LWIP_IGMP 1
 #define LWIP_NUM_NETIF_CLIENT_DATA 1
 #define MDNS_RESP_USENETIF_EXTCALLBACK 1
-#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 3)
+#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 4)
+#define MEMP_NUM_UDP_PCB 6                             // DHCP, DNS, mDNS, SNTP and room
+
+// SNTP: the time from pool.ntp.org, again every hour (ntp.c)
+#define SNTP_SERVER_DNS 1
+#define SNTP_UPDATE_DELAY 3600000
+void ntp_set(unsigned long sec, unsigned long us);
+#define SNTP_SET_SYSTEM_TIME_US(sec, us) ntp_set((unsigned long)(sec), (unsigned long)(us))
