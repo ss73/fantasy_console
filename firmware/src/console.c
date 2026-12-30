@@ -1140,7 +1140,7 @@ static COLD void enter_launcher(void) {                     // at a frame start
         put_text(1, 2, 12, path);
     }
     put_text(1, 27, 12, folder[0] ? "UP DOWN, ENTER: START   ESC: BACK" : "UP DOWN, ENTER: START");
-    put_text(1, 28, 12, "CTRL-X OR START+SELECT: BACK HERE");
+    put_text(1, 28, 12, "MENU IN A PROGRAM: F12, START+SELECT");
     if (entries == 1)
         launcher_message(folder[0] ? "NO CARTS IN THIS FOLDER" :
                          storage_mounted() ? "NO CARTS IN /CARTS ON THE CARD" : "NO SD CARD");
@@ -1658,7 +1658,14 @@ static COLD void key(int ch) {
     press(u, shift);
 }
 
+static COLD void key(int ch);
+
 static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/O controller
+    if (usage == 69) {                                 // F12: the system menu, never the program's
+        if (!released)
+            key(0x0F);
+        return;
+    }
     if (menu_open) {
         if (!released)
             menu_key(usage == 82 ? 'U' : usage == 81 ? 'D' : usage == 80 ? 'L' : usage == 79 ? 'R' :
