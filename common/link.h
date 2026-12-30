@@ -34,7 +34,8 @@ enum {
     LINK_CTRL_FORGET = 0x05, // console -> I/O: forget every paired Bluetooth pad
 };
 
-enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE };
+enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE,
+       LINK_DEV_BT_KEYBOARD, LINK_DEV_BT_MOUSE };
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 

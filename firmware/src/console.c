@@ -1443,17 +1443,17 @@ static COLD void controllers_draw(void) {
         }
         const link_device *d = &ls->device[r];
         const char *where = d->kind == LINK_DEV_SNES ? (d->source ? "PORT 2" : "PORT 1") :
-                            d->kind == LINK_DEV_BT_PAD ? "BT" : "USB";
+                            d->kind == LINK_DEV_BT_PAD || d->kind >= LINK_DEV_BT_KEYBOARD ? "BT" : "USB";
         snprintf(buf, sizeof buf, " %c %-20.20s %s", d->slot ? '0' + d->slot : '-', d->name, where);
         osd_put(2 + r, r == ctl_sel ? OSD_CHOSEN : d->slot ? OSD_TEXT : OSD_NOTE, buf);
     }
     if (ls && ls->pairing)
         snprintf(buf, sizeof buf, " PAIRING, %u S: A STOPS", ls->pairing);
     else
-        snprintf(buf, sizeof buf, " PAIR A BLUETOOTH PAD");
+        snprintf(buf, sizeof buf, " PAIR BLUETOOTH");
     osd_put(10, ctl_sel == n ? OSD_CHOSEN : OSD_TEXT, buf);
     osd_put(11, ctl_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT,
-            forget_asked ? " A AGAIN: FORGET THEM ALL" : " FORGET BLUETOOTH PADS");
+            forget_asked ? " A AGAIN: FORGET THEM ALL" : " FORGET BLUETOOTH DEVICES");
     osd_put(12, OSD_TEXT, "");
     osd_put(13, OSD_NOTE, ctl_sel < n ? " L R: SLOT 1 OR 2   B: BACK" : " UP DOWN, A: CHOOSE   B: BACK");
     drawn_seq = ls ? ls->devices_seq : 0;

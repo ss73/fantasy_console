@@ -5,6 +5,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "usbhost.h"                               // (usb_event)
+
 #define BT_PADS 2                                      // Bluetooth pads tracked at once
 
 // Starts the radio and Bluepad32; call once core 1's USB host is up (both claim DMA channels)
@@ -13,12 +15,16 @@ bool bt_start(void);
 void bt_run(void (*tick)(void));
 // Pad i's buttons; false when no pad is there
 bool bt_pad(int i, uint16_t *buttons);
-bool bt_pad_name(int i, char *buf, int size);          // "DUALSHOCK 4"
+bool bt_pad_name(int i, char *buf, int size);
+// Keyboards and mice: their key and mouse events for the link, in order, and how many are connected
+bool bt_event(usb_event *e);
+int bt_keyboards(void);
+int bt_mice(void);          // "DUALSHOCK 4"
 // Pairing: for this many seconds new pads in pairing mode are taken (0 stops); paired pads always
 // connect. bt_pairing gives the seconds left.
 void bt_pair(int seconds);
 int bt_pairing(void);
-void bt_forget(void);                                  // disconnects and forgets every paired pad
+void bt_forget(void);                                  // disconnects and forgets every paired device
 // one line on the radio for the serial console: "98:FE:..., 1 pad" or "not started"
 void bt_describe(char *buf, int size);
 

@@ -140,6 +140,10 @@ static int device_list(uint8_t *p) {
         put_device(p, &n, 0xFF, LINK_DEV_KEYBOARD, 0, "KEYBOARD");
     for (int m = usbhost_mice(); m > 0 && count < LINK_DEVICES; m--, count++)
         put_device(p, &n, 0xFF, LINK_DEV_MOUSE, 0, "MOUSE");
+    for (int k = bt_keyboards(); k > 0 && count < LINK_DEVICES; k--, count++)
+        put_device(p, &n, 0xFF, LINK_DEV_BT_KEYBOARD, 0, "KEYBOARD");
+    for (int m = bt_mice(); m > 0 && count < LINK_DEVICES; m--, count++)
+        put_device(p, &n, 0xFF, LINK_DEV_BT_MOUSE, 0, "MOUSE");
     return n;
 }
 
@@ -227,6 +231,8 @@ static void tick(void) {
         printf("usb: %s\n", line);
     usb_event e;
     while (usbhost_event(&e))                          // keys and mouse movement, as they come
+        send(e.type, e.data, e.len);
+    while (bt_event(&e))
         send(e.type, e.data, e.len);
     bool changed = pads[0] != last_sent[0] || pads[1] != last_sent[1] || present != last_present;
     if (changed || now - last_pads >= PAD_REFRESH_US) {

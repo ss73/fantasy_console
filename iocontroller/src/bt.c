@@ -7,6 +7,8 @@
 // triggers, Select and Start, and the sticks from -512 to 511. A DualShock 3 can't be paired over
 // the air: it is told the console's address over USB (usbhost.c) and then connects by itself.
 //
+// Keyboards and mice become key and mouse events for the link, as USB ones do (usbhost.c).
+//
 // New pads are taken only while pairing is on (bt_pair, from the console's Controllers page); pads
 // already paired, whose keys BTstack keeps in flash, connect whenever they are switched on.
 
@@ -20,6 +22,8 @@
 #include "pico/cyw43_arch.h"
 #include "pico/time.h"
 #include "uni.h"
+#include "link.h"
+#include "usbhost.h"
 
 volatile bool bt_addr_ready;
 static const char *bt_state = "starting";
@@ -34,6 +38,70 @@ static struct {
     uni_hid_device_t *dev;                             // NULL: free
     uint16_t buttons;
 } pads[BT_PADS];
+
+// keyboards and mice
+#define BT_INPUTS 4
+static struct {
+    uni_hid_device_t *dev;                             // NULL: free
+    bool keyboard;                                     // else a mouse
+    uni_keyboard_t last;                               // the keyboard's state before
+} inputs[BT_INPUTS];
+
+#define EVENTS 32                                      // for main.c to send, in order
+static usb_event events[EVENTS];
+static unsigned ev_head, ev_tail;
+
+static void event(uint8_t type, const uint8_t *data, uint8_t len) {
+    if (ev_head - ev_tail >= EVENTS)
+        return;                                        // (full: dropped)
+    usb_event *e = &events[ev_head++ % EVENTS];
+    e->type = type, e->len = len;
+    memcpy(e->data, data, len);
+}
+
+static void key(uint8_t usage, bool released) {
+    uint8_t d[2] = { usage, released ? 1 : 0 };
+    event(LINK_KEY, d, 2);
+}
+
+static bool has(const uint8_t *keys, uint8_t k) {
+    for (int i = 0; i < UNI_KEYBOARD_PRESSED_KEYS_MAX; i++)
+        if (keys[i] == k)
+            return true;
+    return false;
+}
+
+static void keyboard_state(uni_keyboard_t *last, const uni_keyboard_t *kb) {
+    uint8_t changed = kb->modifiers ^ last->modifiers;
+    for (int b = 0; b < 8; b++)
+        if (changed & (1 << b))
+            key((uint8_t)(224 + b), !(kb->modifiers & (1 << b)));
+    for (int i = 0; i < UNI_KEYBOARD_PRESSED_KEYS_MAX; i++)
+        if (last->pressed_keys[i] > 3 && !has(kb->pressed_keys, last->pressed_keys[i]))
+            key(last->pressed_keys[i], true);
+    for (int i = 0; i < UNI_KEYBOARD_PRESSED_KEYS_MAX; i++)
+        if (kb->pressed_keys[i] > 3 && !has(last->pressed_keys, kb->pressed_keys[i]))
+            key(kb->pressed_keys[i], false);
+    *last = *kb;
+}
+
+static int16_t clamp16(int32_t v) {
+    return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+}
+
+static void mouse_state(const uni_mouse_t *m) {
+    int16_t dx = clamp16(m->delta_x), dy = clamp16(m->delta_y);
+    uint8_t d[6] = { (uint8_t)dx, (uint8_t)(dx >> 8), (uint8_t)dy, (uint8_t)(dy >> 8),
+                     (uint8_t)m->buttons, (uint8_t)m->scroll_wheel };
+    event(LINK_MOUSE, d, 6);
+}
+
+static int input_of(uni_hid_device_t *d) {
+    for (int i = 0; i < BT_INPUTS; i++)
+        if (inputs[i].dev == d)
+            return i;
+    return -1;
+}
 
 static uint64_t pair_until;                            // new pads are taken until then (time_us_64)
 
@@ -101,13 +169,7 @@ static void p_init_complete(void) {
 }
 
 static uni_error_t p_discovered(bd_addr_t addr, const char *name, uint16_t cod, uint8_t rssi) {
-    (void)rssi;
-    // keyboards and mice wait for their own support (SPEC.md, Keyboard and mouse)
-    if ((cod & UNI_BT_COD_MAJOR_MASK) == UNI_BT_COD_MAJOR_PERIPHERAL &&
-        (cod & UNI_BT_COD_MINOR_MASK) & (UNI_BT_COD_MINOR_KEYBOARD | UNI_BT_COD_MINOR_MICE)) {
-        printf("bt: ignoring %s (%s): a keyboard or mouse\n", bd_addr_to_str(addr), name ? name : "");
-        return UNI_ERROR_IGNORE_DEVICE;
-    }
+    (void)rssi, (void)cod;
     if (!bt_pairing() && !paired(addr))                // a new pad: only while pairing
         return UNI_ERROR_IGNORE_DEVICE;
     printf("bt: found %s (%s)\n", bd_addr_to_str(addr), name ? name : "");
@@ -124,10 +186,33 @@ static void p_disconnected(uni_hid_device_t *d) {
         pads[i].dev = NULL;
         pads[i].buttons = 0;
     }
+    if ((i = input_of(d)) >= 0) {
+        if (inputs[i].keyboard) {                      // whatever it held is let go
+            uni_keyboard_t none;
+            memset(&none, 0, sizeof none);
+            keyboard_state(&inputs[i].last, &none);
+        }
+        inputs[i].dev = NULL;
+    }
     printf("bt: %s disconnected\n", bd_addr_to_str(d->conn.btaddr));
 }
 
 static uni_error_t p_ready(uni_hid_device_t *d) {
+    if (d->parent)                                     // a pad's touchpad as a mouse: left alone
+        return UNI_ERROR_SUCCESS;
+    if (uni_hid_device_is_keyboard(d) || uni_hid_device_is_mouse(d)) {
+        int k = input_of(NULL);
+        if (k < 0) {
+            printf("bt: %s: no room for another keyboard or mouse\n", bd_addr_to_str(d->conn.btaddr));
+            return UNI_ERROR_NO_SLOTS;
+        }
+        inputs[k].dev = d;
+        inputs[k].keyboard = uni_hid_device_is_keyboard(d);
+        memset(&inputs[k].last, 0, sizeof inputs[k].last);
+        printf("bt: %s: %s (%s)\n", inputs[k].keyboard ? "keyboard" : "mouse", d->name[0] ? d->name : "no name",
+               bd_addr_to_str(d->conn.btaddr));
+        return UNI_ERROR_SUCCESS;
+    }
     int i = pad_of(NULL);
     if (i < 0) {
         printf("bt: %s: no room for another pad\n", bd_addr_to_str(d->conn.btaddr));
@@ -145,6 +230,12 @@ static void p_controller_data(uni_hid_device_t *d, uni_controller_t *ctl) {
     int i = pad_of(d);
     if (i >= 0 && ctl->klass == UNI_CONTROLLER_CLASS_GAMEPAD)
         pads[i].buttons = snes_of(&ctl->gamepad);
+    if ((i = input_of(d)) >= 0) {
+        if (ctl->klass == UNI_CONTROLLER_CLASS_KEYBOARD)
+            keyboard_state(&inputs[i].last, &ctl->keyboard);
+        else if (ctl->klass == UNI_CONTROLLER_CLASS_MOUSE)
+            mouse_state(&ctl->mouse);
+    }
 }
 
 static const uni_property_t *p_property(uni_property_idx_t idx) {
@@ -239,8 +330,32 @@ void bt_forget(void) {
     for (int i = 0; i < BT_PADS; i++)
         if (pads[i].dev)
             uni_hid_device_disconnect(pads[i].dev);
+    for (int i = 0; i < BT_INPUTS; i++)
+        if (inputs[i].dev)
+            uni_hid_device_disconnect(inputs[i].dev);
     uni_bt_del_keys_unsafe();
-    printf("bt: every paired pad forgotten\n");
+    printf("bt: every paired device forgotten\n");
+}
+
+bool bt_event(usb_event *e) {
+    if (ev_tail == ev_head)
+        return false;
+    *e = events[ev_tail++ % EVENTS];
+    return true;
+}
+
+int bt_keyboards(void) {
+    int n = 0;
+    for (int i = 0; i < BT_INPUTS; i++)
+        n += inputs[i].dev && inputs[i].keyboard;
+    return n;
+}
+
+int bt_mice(void) {
+    int n = 0;
+    for (int i = 0; i < BT_INPUTS; i++)
+        n += inputs[i].dev && !inputs[i].keyboard;
+    return n;
 }
 
 bool bt_pad(int i, uint16_t *buttons) {
