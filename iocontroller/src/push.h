@@ -24,3 +24,4 @@ void push_poll(push_send_fn send);                     // core 0, every millisec
 void push_more(uint8_t link_type, uint32_t n);         // the console can take n more bytes (LINK_FILE or LINK_TERM)
 void push_reply(uint8_t link_type, const uint8_t *data, int len);   // from the console, to the client
 void push_close(uint8_t link_type);                    // the console is done with the client
+void push_describe(char *buf, int size);               // one line for the log: each port's client

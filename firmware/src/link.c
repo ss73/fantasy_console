@@ -18,11 +18,14 @@
 #define LINK_UART uart1
 #define LINK_TX 4
 #define LINK_RX 5
-#define RING_BITS 8                                    // 256 bytes: several frames of traffic
+#define RING_BITS 10                                   // 1 KB: about 0.6 s of the controller's usual traffic
 #define SILENT_US 100000                               // no packet this long: the controller is gone
 
-// in scratch X, which has room, so the Lua heap keeps every byte of main RAM it had
-static uint8_t __scratch_x("link") ring[1u << RING_BITS] __attribute__((aligned(1u << RING_BITS)));
+// The DMA ring the UART fills. The console's loop sometimes goes 200 ms without polling the link (reading
+// the card, for one), and a ring that wraps meanwhile loses packets without a trace: 256 bytes once lost a
+// cart push client's LINK_CTRL_FILE_OPEN, which left the client waiting forever. In main RAM (scratch X
+// has no room for it), taken from the Lua heap's lua_extra in console.c
+static uint8_t ring[1u << RING_BITS] __attribute__((aligned(1u << RING_BITS)));
 static int dma_ch = -1;
 static uint32_t rd;                                    // bytes read so far (mod the ring)
 static link_rx __scratch_x("link") rx;
@@ -55,6 +58,7 @@ void link_init(void) {
 static uint8_t tbuf[TERM_BUF];
 static uint32_t t_head, t_tail, t_asked;
 static bool t_open;
+static uint8_t t_session;
 
 static void term_bytes(void) {
     for (int i = 0; i < rx.len && t_head - t_tail < TERM_BUF; i++)
@@ -102,6 +106,9 @@ static uint8_t fbuf[FILE_BUF];
 static uint32_t f_head, f_tail;                        // bytes in fbuf: f_head - f_tail
 static uint32_t f_asked;                               // granted and not yet come
 static bool f_open;
+static uint8_t f_session, f_ended;                     // this session's number; the last one the console ended
+static uint64_t last_poll, longest_gap;               // (diagnostics: the ring holds only 256 bytes)
+static uint32_t big_gaps;
 
 static void file_bytes(void) {
     for (int i = 0; i < rx.len && f_head - f_tail < FILE_BUF; i++)
@@ -143,9 +150,23 @@ void link_file_write(const uint8_t *data, int len) {
 void link_file_close(void) {
     if (!f_open)
         return;
+    f_ended = f_session;                               // (PUSH_STATE may name it until the I/O side hears)
     uint8_t m = LINK_CTRL_FILE_CLOSE;
     link_send(LINK_CTRL, &m, 1);
     f_open = false;
+}
+
+static void file_session(uint8_t n) {                 // a cart push client, from scratch
+    f_open = true;
+    f_head = f_tail = f_asked = 0;
+    f_session = n;
+    f_ended = 0;
+}
+
+static void term_session(uint8_t n) {
+    t_open = true;
+    t_head = t_tail = t_asked = 0;
+    t_session = n;
 }
 
 static void devices(void) {
@@ -289,6 +310,13 @@ static void net_grant(void) {                          // from link_poll, the ri
     n_asked += n;
 }
 
+void link_file_describe(char *buf, int size) {
+    snprintf(buf, (size_t)size, "push %s, %lu buffered, %lu asked; longest link gap %lu us, %lu over 20 ms",
+             f_open ? "open" : "closed", (unsigned long)(f_head - f_tail), (unsigned long)f_asked,
+             (unsigned long)longest_gap, (unsigned long)big_gaps);
+    longest_gap = 0;
+}
+
 void link_net_describe(char *buf, int size) {
     static const char *const names[] = { "idle", "connecting", "connected", "closed" };
     snprintf(buf, (size_t)size, "link %s, %u buffered, %lu asked, room %lu; in %lu, out %lu, dropped %lu",
@@ -390,15 +418,23 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
         break;
     case LINK_CTRL:
         if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_OPEN) {
-            f_open = true;
-            f_head = f_tail = f_asked = 0;
+            file_session(rx.len >= 2 ? rx.data[1] : 0);
         } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_CLOSE) {
             f_open = false;
         } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_TERM_OPEN) {
-            t_open = true;
-            t_head = t_tail = t_asked = 0;
+            term_session(rx.len >= 2 ? rx.data[1] : 0);
         } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_TERM_CLOSE) {
             t_open = false;
+        } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_PUSH_STATE) {
+            // who the I/O side says is connected: catch up if an OPEN or CLOSE was lost
+            if (!rx.data[1])
+                f_open = false;
+            else if ((!f_open || rx.data[1] != f_session) && rx.data[1] != f_ended)
+                file_session(rx.data[1]);
+            if (!rx.data[2])
+                t_open = false;
+            else if (!t_open || rx.data[2] != t_session)
+                term_session(rx.data[2]);
         } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
             st.version = rx.data[2];
         else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
@@ -418,6 +454,12 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
 const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
     if (dma_ch < 0)
         return &st;
+    uint64_t now_us = time_us_64();
+    if (last_poll && now_us - last_poll > longest_gap)
+        longest_gap = now_us - last_poll;
+    if (last_poll && now_us - last_poll > 20000)
+        big_gaps++;
+    last_poll = now_us;
     uint32_t wr = (uint32_t)((uintptr_t)dma_hw->ch[dma_ch].write_addr - (uintptr_t)ring);
     while (rd != wr) {
         if (link_feed(&rx, ring[rd]))

@@ -354,6 +354,8 @@ static void tick(void) {
         printf("wifi: %s\n", wifi);
         dial_describe(wifi, sizeof wifi);
         printf("modem: %s\n", wifi);
+        push_describe(wifi, sizeof wifi);
+        printf("push: %s\n", wifi);
         uint64_t ms;
         int8_t zone;
         uint8_t dst;

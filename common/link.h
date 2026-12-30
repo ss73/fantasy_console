@@ -50,13 +50,13 @@ enum {
     LINK_CTRL_WIFI_JOIN = 0x09, // console -> I/O: name length, name, password length, password (empty
                             // for an open network): stored on the I/O controller and joined
     LINK_CTRL_WIFI_FORGET = 0x0A, // console -> I/O: leave the network and forget it
-    LINK_CTRL_FILE_OPEN = 0x0B, // I/O -> console: a cart push client connected
+    LINK_CTRL_FILE_OPEN = 0x0B, // I/O -> console: a cart push client connected; its session number
     LINK_CTRL_FILE_CLOSE = 0x0C, // both ways: the session is over (the client went, or the console
                             // ends it)
     LINK_CTRL_FILE_MORE = 0x0D, // console -> I/O: it can take this many more LINK_FILE bytes (16 bits)
     LINK_CTRL_REMOTE = 0x0E, // console -> I/O: 1 allows remote access (cart push, the terminal, the
                             // I/O log: the I/O controller listens), 0 not
-    LINK_CTRL_TERM_OPEN = 0x0F, // I/O -> console: a terminal client connected
+    LINK_CTRL_TERM_OPEN = 0x0F, // I/O -> console: a terminal client connected; its session number
     LINK_CTRL_TERM_CLOSE = 0x10, // I/O -> console: it went
     LINK_CTRL_TERM_MORE = 0x11, // console -> I/O: it can take this many more LINK_TERM bytes (16 bits)
     LINK_CTRL_TIME = 0x12,  // I/O -> console every second and when it changes: UTC as milliseconds
@@ -73,6 +73,10 @@ enum {
     LINK_CTRL_NET_MORE = 0x17, // console -> I/O: it can take this many more LINK_NET bytes (16 bits)
     LINK_CTRL_NET_ROOM = 0x18, // I/O -> console: it can take this many more LINK_NET bytes (16 bits);
                             // the whole of its buffer is granted when the connection is made
+    LINK_CTRL_PUSH_STATE = 0x19, // I/O -> console every 500 ms: the cart push client's session number,
+                            // the terminal client's (0: none). A lost FILE_OPEN or TERM_OPEN (the
+                            // console's receive ring can wrap while it is busy loading a cart) would
+                            // otherwise leave the console on the last session, granting nothing
 };
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
@@ -89,7 +93,7 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 enum { LINK_DST_NONE, LINK_DST_EU, LINK_DST_US };
 enum { LINK_NET_IDLE, LINK_NET_CONNECTING, LINK_NET_CONNECTED, LINK_NET_CLOSED };   // (CLOSED: failed or ended)   // summer time: none, the EU's, the US's
 
-#define LINK_VERSION 7
+#define LINK_VERSION 8
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

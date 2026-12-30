@@ -108,7 +108,7 @@ static void sync(void) {                               // the bus's clock to the
 
 static luacart *lua;
 static bool lua_mode;
-static uint8_t lua_extra[6144] __attribute__((aligned(8)));   // from the C library's spare heap
+static uint8_t lua_extra[4608] __attribute__((aligned(8)));   // from the C library's spare heap (less link.c's ring)
 // The SD cart to start next, by file name: kept in lua_extra, which is free outside Lua carts (the
 // launcher and BASIC choose carts, and a Lua cart's heap goes before it starts)
 #define pending_file ((char *)lua_extra)
@@ -2562,7 +2562,8 @@ static COLD void status(void) {
                M.cpu.waiting ? ", waiting" : "", M.cpu.stopped ? ", stopped" : "", M.irq_status, M.irq_enable,
                M.mdm.command_mode ? "command mode" : "data", M.mdm.carrier ? ", carrier" : "", M.mdm.rx_count,
                M.mdm.tx_count, net);
-        printf("%s\n", storage_status());
+        link_file_describe(net, sizeof net);
+        printf("%s; %s\n", storage_status(), net);
     }
     if (show_status && lua_mode)
         printf("lua: heap %lu bytes, core 0 in Lua %lu%%\n", (unsigned long)lheap_used(),

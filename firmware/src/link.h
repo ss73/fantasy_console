@@ -62,6 +62,7 @@ uint32_t link_net_send(void *ctx, const uint8_t *src, uint32_t len);
 uint32_t link_net_recv(void *ctx, uint8_t *dst, uint32_t max);
 void link_net_close(void *ctx);
 void link_net_describe(char *buf, int size);          // for the status line
+void link_file_describe(char *buf, int size);         // the cart push client, for the status line
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller
 
 // A cart push session (LINK_FILE): what a client on the network sends, as over USB serial. Bytes

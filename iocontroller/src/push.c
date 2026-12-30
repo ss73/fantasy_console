@@ -12,6 +12,7 @@
 #include "link.h"
 #include "lwip/tcp.h"
 #include "pico/stdio/driver.h"
+#include "pico/time.h"
 
 #define CHUNK 200                                      // bytes in a LINK_FILE or LINK_TERM packet
 
@@ -24,7 +25,9 @@ typedef struct {
     struct pbuf *waiting;                              // from the client, not yet forwarded
     uint32_t credit;                                   // what the console can still take
     bool opened, closed;                               // to tell the console at the next poll
+    uint8_t session;                                   // the client's number (LINK_CTRL_PUSH_STATE); 0: none
 } server;
+static uint8_t sessions;                               // numbers handed out
 
 static server servers[] = {
     { .port = PUSH_PORT, .link_type = LINK_FILE, .ctrl_open = LINK_CTRL_FILE_OPEN,
@@ -48,6 +51,7 @@ static void drop_client(server *s) {
     s->waiting = NULL;
     s->client = NULL;
     s->credit = 0;
+    s->session = 0;
     s->closed = true;
 }
 
@@ -94,6 +98,9 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
     }
     s->client = pcb;
     s->credit = 0;
+    if (++sessions == 0)
+        sessions = 1;
+    s->session = sessions;
     s->opened = true;
     s->closed = false;
     tcp_nagle_disable(pcb);                            // (answers and keys are short)
@@ -163,8 +170,9 @@ void push_poll(push_send_fn send) {
         server *s = &servers[i];
         if (s->opened) {
             s->opened = false;
+            uint8_t m[2] = { s->ctrl_open, s->session };
             if (s->link_type)
-                send(LINK_CTRL, &s->ctrl_open, 1);
+                send(LINK_CTRL, m, 2);
         }
         while (s->client && s->waiting && s->credit) {
             uint16_t n = s->waiting->len;              // from the first pbuf of the chain
@@ -181,6 +189,13 @@ void push_poll(push_send_fn send) {
                 send(LINK_CTRL, &s->ctrl_close, 1);
             printf("push: %s client went\n", s->what);
         }
+    }
+    static uint64_t last_state;                        // who is connected, repeated (link.h)
+    uint64_t now = time_us_64();
+    if (now - last_state >= 500000) {
+        uint8_t m[3] = { LINK_CTRL_PUSH_STATE, servers[0].session, servers[1].session };
+        send(LINK_CTRL, m, 3);
+        last_state = now;
     }
     server *lg = &servers[2];                          // the log: as much as TCP takes now
     while (lg->client && log_tail != log_head) {
@@ -207,6 +222,18 @@ void push_reply(uint8_t link_type, const uint8_t *data, int len) {
         return;
     tcp_write(s->client, data, (u16_t)len, TCP_WRITE_FLAG_COPY);   // (no room: dropped)
     tcp_output(s->client);
+}
+
+void push_describe(char *buf, int size) {
+    int n = 0;
+    for (int i = 0; i < SERVERS && n < size; i++) {
+        const server *s = &servers[i];
+        if (!s->client)
+            n += snprintf(buf + n, (size_t)(size - n), "%s%d none", i ? "; " : "", s->port);
+        else
+            n += snprintf(buf + n, (size_t)(size - n), "%s%d client, credit %lu, %u waiting", i ? "; " : "", s->port,
+                          (unsigned long)s->credit, s->waiting ? s->waiting->tot_len : 0);
+    }
 }
 
 void push_close(uint8_t link_type) {
