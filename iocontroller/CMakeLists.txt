@@ -8,8 +8,9 @@ include(pico_sdk_import.cmake)
 project(iocontroller C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 
-# Pico-PIO-USB, the USB host on PIO behind the USB-A port: at the commit the SDK's TinyUSB names in
-# its tools/get_deps.py (fe9133f), cloned beside the SDK (see ../firmware/README.md, Toolchain)
+# Pico-PIO-USB, the USB host on PIO behind the USB-A port: release 0.7.3, cloned beside the SDK (see
+# ../firmware/README.md, Toolchain). Not the older commit the SDK's TinyUSB names: low-speed pads
+# need 0.7's keep-alive in place of SOF, and it works around RP2350-E9 for unplugging.
 if(NOT DEFINED PICO_PIO_USB_PATH)
     set(PICO_PIO_USB_PATH "$ENV{HOME}/pico/Pico-PIO-USB")
 endif()

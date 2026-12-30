@@ -10,6 +10,7 @@
 
 #include "usbhost.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -30,6 +31,45 @@ enum { S_B = 1 << 0, S_Y = 1 << 1, S_SELECT = 1 << 2, S_START = 1 << 3, S_UP = 1
        S_L = 1 << 10, S_R = 1 << 11 };
 
 static queue_t events;                                 // core 1 -> core 0
+static queue_t notes;                                  // core 1 -> core 0: lines for the serial console
+static char last_note[USB_NOTE];                       // the latest, repeated in the status line
+static volatile bool queues_ready;                     // (TinyUSB may log before usbhost_start)
+
+// Core 1 never prints itself (writing to the USB serial port from inside the host's callbacks can
+// lock both stacks up): its lines go to core 0, which prints them
+static void note(const char *fmt, ...) {
+    char line[USB_NOTE];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    line[strcspn(line, "\n")] = 0;
+    memcpy(last_note, line, sizeof line);
+    if (queues_ready)
+        queue_try_add(&notes, line);
+}
+
+// TinyUSB's log (tusb_config.h): pieces of lines, gathered into whole ones for note()
+int usbhost_log(const char *fmt, ...) {
+    static char line[USB_NOTE];
+    static int n;
+    char piece[USB_NOTE];
+    va_list ap;
+    va_start(ap, fmt);
+    int len = vsnprintf(piece, sizeof piece, fmt, ap);
+    va_end(ap);
+    for (const char *p = piece; *p; p++) {
+        if (*p == '\n' || n == USB_NOTE - 1) {
+            line[n] = 0;
+            if (n)
+                note("%s", line);
+            n = 0;
+        } else if (*p != '\r') {
+            line[n++] = *p;
+        }
+    }
+    return len;
+}
 
 // ---- pads: what a report descriptor says about where each control is
 
@@ -58,8 +98,12 @@ static const uint16_t map_snes_clone[16] = { S_X, S_A, S_B, S_Y, S_L, S_R, 0, 0,
 // Sony DualShock 4 and DualSense: Square, Cross, Circle, Triangle, L1, R1, L2, R2, Share, Options
 static const uint16_t map_sony[16] = { S_Y, S_B, S_A, S_X, S_L, S_R, S_L, S_R, S_SELECT, S_START };
 
+// PlayStation-style USB pads (ShanWan 2563:0523): Triangle, Circle, Cross, Square, L1, R1, L2, R2,
+// Select, Start
+static const uint16_t map_ps_clone[16] = { S_X, S_A, S_B, S_Y, S_L, S_R, S_L, S_R, S_SELECT, S_START };
+
 static const struct { uint16_t vid, pid; const uint16_t *map; } known[] = {
-    { 0x0079, 0x0011, map_snes_clone },
+    { 0x0079, 0x0011, map_snes_clone }, { 0x2563, 0x0523, map_ps_clone },
     { 0x054C, 0x05C4, map_sony }, { 0x054C, 0x09CC, map_sony }, { 0x054C, 0x0CE6, map_sony },
 };
 
@@ -137,7 +181,10 @@ static bool parse_pad(pad *pd, const uint8_t *d, uint16_t len) {
                     else if (use && page == 0x01 && u == 0x30) to = &pd->x;
                     else if (use && page == 0x01 && u == 0x31) to = &pd->y;
                     else if (use && page == 0x01 && u == 0x39) to = &pd->hat;
-                    if (to && !to->size) {
+                    // the first of each button and the hat, but the last of each axis: the USB SNES
+                    // lookalikes (0079:0011) call five bytes X, X, X, X, Y, and the fourth is the
+                    // X that moves (the first is always 1)
+                    if (to && (!to->size || to == &pd->x || to == &pd->y)) {
                         *to = f;
                         found = true;
                         pad_id = id;
@@ -175,7 +222,34 @@ static uint16_t axis(const uint8_t *r, uint16_t len, const field *f, uint16_t lo
     return 0;
 }
 
+// USB_DEBUG_PADS: a pad's report descriptor when it connects and its reports when they change,
+// in hex on the serial console, for working out a pad that maps wrongly
+#ifndef USB_DEBUG_PADS
+#define USB_DEBUG_PADS 0
+#endif
+
+static void note(const char *fmt, ...);
+
+static void hex_notes(const char *what, const uint8_t *d, uint16_t len) {
+    for (uint16_t i = 0; i < len; i += 24) {
+        char line[USB_NOTE];
+        int n = snprintf(line, sizeof line, "%s %3u:", what, i);
+        for (uint16_t k = i; k < len && k < i + 24 && n < USB_NOTE - 3; k++)
+            n += snprintf(line + n, sizeof line - (size_t)n, " %02x", d[k]);
+        note("%s", line);
+    }
+}
+
 static void pad_report(pad *pd, const uint8_t *r, uint16_t len) {
+    if (USB_DEBUG_PADS) {
+        static uint8_t last[64];
+        static uint16_t last_len;
+        if (len <= sizeof last && (len != last_len || memcmp(r, last, len))) {
+            hex_notes("report", r, len);
+            memcpy(last, r, len);
+            last_len = len;
+        }
+    }
     if (pd->report_id) {
         if (!len || r[0] != pd->report_id)
             return;                                    // another report of this interface
@@ -267,19 +341,20 @@ void usbhost_describe(char *buf, int size) {
         k += keyboards[i].dev != 0;
     for (int i = 0; i < USB_PADS; i++)
         p += pads[i].used;
-    snprintf(buf, (size_t)size, "%d devices: %d keyboards, %d mice, %d pads", devices, k, mice, p);
+    snprintf(buf, (size_t)size, "%d devices: %d keyboards, %d mice, %d pads (last: %s)", devices, k, mice, p,
+             last_note[0] ? last_note : "nothing yet");
 }
 
 void tuh_mount_cb(uint8_t dev) {
     devices++;
     uint16_t vid = 0, pid = 0;
     tuh_vid_pid_get(dev, &vid, &pid);
-    printf("usb: device %u connected, %04x:%04x\n", dev, vid, pid);
+    note("device %u connected, %04x:%04x\n", dev, vid, pid);
 }
 
 void tuh_umount_cb(uint8_t dev) {
     devices--;
-    printf("usb: device %u disconnected\n", dev);
+    note("device %u disconnected\n", dev);
 }
 
 void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t len) {
@@ -291,20 +366,24 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t le
             if (!keyboards[i].dev) {
                 memset(&keyboards[i], 0, sizeof keyboards[i]);
                 keyboards[i].dev = dev, keyboards[i].idx = idx;
-                printf("usb: keyboard (device %u)\n", dev);
+                note("keyboard (device %u)\n", dev);
                 break;
             }
         }
     } else if (proto == HID_ITF_PROTOCOL_MOUSE) {
-        printf("usb: mouse (device %u)\n", dev);
+        note("mouse (device %u)\n", dev);
         mice++;
     } else {
         pad *pd = NULL;
         for (int i = 0; i < USB_PADS && !pd; i++)
             if (!pads[i].used)
                 pd = &pads[i];
+        if (USB_DEBUG_PADS) {
+            note("HID interface %u of device %u (%04x:%04x): report descriptor, %u bytes", idx, dev, vid, pid, len);
+            hex_notes("desc", desc, len);
+        }
         if (!pd || !parse_pad(pd, desc, len)) {
-            printf("usb: HID interface %u of device %u: not a keyboard, mouse or pad\n", idx, dev);
+            note("HID interface %u of device %u: not a keyboard, mouse or pad\n", idx, dev);
             return;
         }
         pd->dev = dev, pd->idx = idx, pd->buttons = 0, pd->map = map_generic;
@@ -314,8 +393,13 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t le
         int nb = 0;
         for (int i = 0; i < 16; i++)
             nb += pd->button[i].size != 0;
-        printf("usb: pad (device %u): %d buttons%s%s%s\n", dev, nb, pd->x.size ? ", X" : "",
+        note("pad (device %u): %d buttons%s%s%s\n", dev, nb, pd->x.size ? ", X" : "",
                pd->y.size ? ", Y" : "", pd->hat.size ? ", hat" : "");
+        if (USB_DEBUG_PADS)
+            note("pad layout: report ID %u; X at bit %u, %u bits, %ld..%ld; Y at bit %u, %u bits, %ld..%ld; "
+                 "hat at bit %u, %u bits; button 1 at bit %u", pd->report_id, pd->x.pos, pd->x.size,
+                 (long)pd->x.min, (long)pd->x.max, pd->y.pos, pd->y.size, (long)pd->y.min, (long)pd->y.max,
+                 pd->hat.pos, pd->hat.size, pd->button[0].pos);
         pd->used = true;
     }
     tuh_hid_receive_report(dev, idx);
@@ -369,11 +453,17 @@ static void core1_main(void) {
 
 void usbhost_start(void) {
     queue_init(&events, sizeof(usb_event), 64);
+    queue_init(&notes, USB_NOTE, 64);
+    queues_ready = true;
     multicore_launch_core1(core1_main);
 }
 
+bool usbhost_note(char line[USB_NOTE]) {
+    return queues_ready && queue_try_remove(&notes, line);
+}
+
 bool usbhost_event(usb_event *e) {
-    return queue_try_remove(&events, e);
+    return queues_ready && queue_try_remove(&events, e);
 }
 
 bool usbhost_pad(int i, uint16_t *buttons) {

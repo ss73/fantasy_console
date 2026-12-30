@@ -27,3 +27,11 @@
 #define CFG_TUH_HID 8                                  // interfaces: a combo keyboard has two or three
 #define CFG_TUH_HID_EPIN_BUFSIZE 64
 #define CFG_TUH_HID_EPOUT_BUFSIZE 64
+
+// TinyUSB's own log of the host side, through usbhost.c to core 0: 1 errors (a device that fails to
+// come up says where), 2 every enumeration step
+#undef CFG_TUSB_DEBUG                                  // (the SDK sets 0 on the command line)
+#define CFG_TUSB_DEBUG 1
+#define CFG_TUSB_DEBUG_PRINTF usbhost_log
+#define CFG_TUD_LOG_LEVEL 3                            // (the device side: quiet)
+#define CFG_TUH_LOG_LEVEL 2

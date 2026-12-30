@@ -407,10 +407,12 @@ GPIO 23–25 and 29 are taken by the wireless chip on the board. GPIO 2, 3, 7–
 
 - **Keyboards** are read in boot protocol; each report becomes `LINK_KEY` press and release events, modifiers as HID usages 224–231. In the launcher the arrows, Return and Escape choose a cart; elsewhere the events go to the keyboard FIFO.
 - **Mice** are read in boot protocol too; each report becomes a `LINK_MOUSE` packet (X and Y movement as signed 16 bits, buttons, wheel), which the console adds to the mouse registers.
-- **Pads** are HID interfaces with a Joystick or Gamepad collection. The I/O controller parses the report descriptor for buttons 1–16, the X and Y axes and a hat switch; the axes (beyond a quarter of their range from the centre) and the hat act as the D-pad. Buttons map by position: bottom, right, left, top face buttons to SNES B, A, Y, X, then L, R, L2 as L, R2 as R, Select, Start; the USB SNES lookalikes (0079:0011) and Sony pads have their own tables. Wired Xbox pads are not HID and wait for their driver.
+- **Pads** are HID interfaces with a Joystick or Gamepad collection. The I/O controller parses the report descriptor for buttons 1–16, the X and Y axes and a hat switch; the axes (beyond a quarter of their range from the centre) and the hat act as the D-pad. Buttons map by position: bottom, right, left, top face buttons to SNES B, A, Y, X, then L, R, L2 as L, R2 as R, Select, Start; the USB SNES lookalikes (0079:0011), PlayStation-style clones (2563:0523) and Sony pads have their own tables. Wired Xbox pads are not HID and wait for their driver.
 - **Slots:** SNES port 1 and 2 take slot 1 and 2 when free; any other pad takes the first free slot when it connects; a pad that goes frees its slot.
-- **Tested:** a wireless keyboard-and-trackpad set with one dongle, as a keyboard and a mouse, on an RP2350 A2 Pico 2 W without the 15 kΩ pull-downs. Pads and hubs are still to be tested.
-- Its USB serial port prints each device as it is found and, every 2 s, what is connected.
+- **Tested:** a wireless keyboard-and-trackpad set with one dongle (full speed), as a keyboard and a mouse; a PlayStation-style USB pad (2563:0523, full speed); and a USB SNES lookalike (0079:0011, low speed), on an RP2350 A2 Pico 2 W with 5.3 kΩ pull-downs on D+ and D−. Hubs are still to be tested.
+- **Pico-PIO-USB 0.7.3,** not the older commit the SDK's TinyUSB names: with that one a low-speed pad takes its address and then never answers, since it sent low-speed devices SOF packets instead of keep-alives. 0.7 also works around RP2350-E9, so an unplugged device is noticed on A2 chips.
+- **Report descriptors are taken loosely:** the first field of each button and the hat counts, but the last of each axis, since the SNES lookalikes call five bytes X, X, X, X, Y and the fourth is the X that moves. `USB_DEBUG_PADS` in `usbhost.c` prints a pad's descriptor and reports in hex, for mapping a new one.
+- Its USB serial port prints each device as it is found and, every 2 s, what is connected and the D+ and D− levels (PIO-USB inverts both inputs, so the firmware turns them back). Core 1 never prints itself: writing to the USB serial port from inside the host's callbacks locked both USB stacks up, so its lines go to core 0.
 
 **Electrical.** The I/O controller and everything on its logic side run at 3.3 V, while the SNES pads always run at their original 5 V, so every pad, original or clone, sees the levels it was designed for. All four pad lines (CLOCK, LATCH and the two DATA lines) cross between 3.3 V and 5 V through a translator. A divider alone would not be enough: it can bring DATA down, but cannot raise CLOCK and LATCH, and a 3.3 V high is below the 3.5 V minimum that CD4000-series shift registers (such as the CD4021) require at 5 V.
 
@@ -680,7 +682,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 8. **MXU.** Scalar ops, then matrices and vertex batches; spinning flat-shaded cube demo.
 9. **Storage.** Cart loader, flash cart slot, assets, launcher, saves; then the BASIC port (I/O hooks, MXU floating point, console commands) and the boot rule.
 10. **System menu.** Button, freeze and resume, controller slots.
-11. **USB keyboard, mouse and pads** through the I/O controller. Keyboards and mice work; pads and hubs are built but untested.
+11. **USB keyboard, mouse and pads** through the I/O controller. Keyboards, mice and pads work; hubs are untested.
 12. **Wi-Fi.** Modem registers, `cartpush`, NTP, firmware updates over Wi-Fi for both Picos.
 13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32.
 14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.

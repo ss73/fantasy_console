@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #define USB_PADS 4                                     // pads tracked at once
+#define USB_NOTE 160                                   // a line for the serial console
 
 typedef struct {
     uint8_t type;                                      // LINK_KEY or LINK_MOUSE
@@ -18,5 +19,6 @@ bool usbhost_event(usb_event *e);                      // core 0: the next keybo
 int usbhost_devices(void);                             // devices connected now
 // one line on what is connected, for the serial console: "2 devices: 1 keyboard, 1 mouse, 0 pads"
 void usbhost_describe(char *buf, int size);
+bool usbhost_note(char line[USB_NOTE]);                // core 0: the next line from the host to print
 // core 0: pad i's buttons (SNES order, 1 = pressed); false when no pad is there
 bool usbhost_pad(int i, uint16_t *buttons);

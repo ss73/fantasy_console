@@ -178,7 +178,7 @@ Installed under `~/pico` without admin rights:
 | `pico-sdk/` | Pico SDK 2.3.1 with its submodules |
 | `pico-examples/` | Raspberry Pi's examples, including the HSTX DVI demo this started from |
 | `bin/picotool` | Built without USB support (no libusb), so flash by copying the `.uf2` |
-| `Pico-PIO-USB/` | The I/O controller's USB host on PIO, at commit `fe9133f` (the one the SDK's TinyUSB names in `tools/get_deps.py`): `git clone https://github.com/sekigon-gonnoc/Pico-PIO-USB.git && git -C Pico-PIO-USB checkout fe9133f` |
+| `Pico-PIO-USB/` | The I/O controller's USB host on PIO, release 0.7.3 (the commit the SDK's TinyUSB names fails with low-speed pads): `git clone https://github.com/sekigon-gonnoc/Pico-PIO-USB.git && git -C Pico-PIO-USB checkout 0.7.3` |
 | `env.sh` | Sets `PICO_SDK_PATH` and `PATH`: `. ~/pico/env.sh` |
 
 ## Build and flash

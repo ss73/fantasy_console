@@ -15,6 +15,7 @@
 #include "hardware/clocks.h"
 #include "hardware/pio.h"
 #include "hardware/uart.h"
+#include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 
 #include "link.h"
@@ -119,6 +120,9 @@ int main(void) {
             if (source_in[slot] >= 0)
                 present |= (uint8_t)(1u << slot);
         }
+        char line[USB_NOTE];
+        while (stdio_usb_connected() && usbhost_note(line))   // (kept until a terminal is open)
+            printf("usb: %s\n", line);
         usb_event e;
         while (usbhost_event(&e))                      // keys and mouse movement, as they come
             send(e.type, e.data, e.len);
@@ -137,9 +141,11 @@ int main(void) {
         }
         static uint64_t last_lines;
         if (now - last_lines >= 2000000) {             // for checking the USB-A wiring
-            char what[64];
+            char what[64 + USB_NOTE];
             usbhost_describe(what, sizeof what);
-            printf("usb: %s; RP2350 A%d\n", what, rp2350_chip_version());
+            // (PIO-USB inverts both inputs: gpio_get is 1 for a low line)
+            printf("usb: %s; D+ %s D- %s; RP2350 A%d\n", what, gpio_get(16) ? "low" : "high",
+                   gpio_get(17) ? "low" : "high", rp2350_chip_version());
             last_lines = now;
         }
         if (now - last_hello >= HELLO_US) {
