@@ -2,6 +2,8 @@
 
 #include "link.h"
 
+#include <string.h>
+
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/uart.h"
@@ -59,10 +61,41 @@ static void devices(void) {
     st.devices_seq++;
 }
 
+static void wifi(void) {
+    st.wifi = rx.data[1];
+    st.wifi_rssi = (int8_t)rx.data[2];
+    for (int i = 0; i < 4; i++)
+        st.wifi_ip[i] = rx.data[3 + i];
+    int len = rx.data[7];
+    if (len > 32 || 8 + len > rx.len)
+        len = 0;
+    memcpy(st.wifi_ssid, rx.data + 8, (size_t)len);
+    st.wifi_ssid[len] = 0;
+    st.wifi_seq++;
+}
+
+static void nets(void) {
+    int n = 0, p = 1;
+    while (n < LINK_NETS && p + 3 <= rx.len) {
+        int len = rx.data[p + 2];
+        if (len > 32 || p + 3 + len > rx.len)
+            break;
+        link_net *w = &st.net[n++];
+        w->rssi = (int8_t)rx.data[p];
+        w->secured = rx.data[p + 1] != 0;
+        memcpy(w->ssid, rx.data + p + 3, (size_t)len);
+        w->ssid[len] = 0;
+        p += 3 + len;
+    }
+    st.nets = (uint8_t)n;
+    st.wifi_seq++;
+    st.nets_seq++;
+}
+
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len) {
     if (dma_ch < 0)
         return;
-    uint8_t buf[LINK_MAX + 4];
+    uint8_t buf[LINK_PAYLOAD_MAX + 4];
     int n = link_encode(buf, type, payload, len);
     uart_write_blocking(LINK_UART, buf, (size_t)n);
 }
@@ -92,6 +125,10 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             st.version = rx.data[2];
         else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
             devices();
+        else if (rx.len >= 8 && rx.data[0] == LINK_CTRL_WIFI)
+            wifi();
+        else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_WIFI_NETS)
+            nets();
         break;
     }
 }
@@ -112,6 +149,7 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.devices = 0;
         st.pairing = 0;
         st.version = 0;
+        st.wifi = LINK_WIFI_NO_RADIO;
     }
     return &st;
 }

@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "pico/flash.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pico/util/queue.h"
@@ -514,6 +515,9 @@ void tuh_hid_get_report_complete_cb(uint8_t dev, uint8_t idx, uint8_t report_id,
 // ---- core 1
 
 static void core1_main(void) {
+    // core 0's flash writes (Bluetooth keys, the Wi-Fi network) pause this core meanwhile; without
+    // this, flash_safe_execute refuses them
+    flash_safe_execute_core_init();
     sleep_ms(10);
     pio_usb_configuration_t cfg = PIO_USB_DEFAULT_CONFIG;
     cfg.pin_dp = USB_DP;

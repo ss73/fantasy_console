@@ -11,7 +11,7 @@
 
 #define LINK_BAUD 3000000
 #define LINK_SYNC 0xA5
-#define LINK_MAX 255
+#define LINK_PAYLOAD_MAX 255
 
 enum {
     LINK_PADS = 0x01,       // I/O -> console: slot 1 and 2 buttons (16 bits each, SNES order, 1 =
@@ -32,14 +32,29 @@ enum {
                             // the pad that was there takes its old one (or none)
     LINK_CTRL_PAIR = 0x04,  // console -> I/O: seconds to take new Bluetooth pads for (0 stops)
     LINK_CTRL_FORGET = 0x05, // console -> I/O: forget every paired Bluetooth pad
+    LINK_CTRL_WIFI = 0x06,  // I/O -> console when it changes and every second: state (LINK_WIFI_*,
+                            // ORed with LINK_WIFI_SCANNING), signal (dBm, signed), IP address (4
+                            // bytes, 0 when not connected), the length of the network's name, the name
+    LINK_CTRL_WIFI_SCAN = 0x07, // console -> I/O: look for networks
+    LINK_CTRL_WIFI_NETS = 0x08, // I/O -> console after a scan: for each network, strongest first (at
+                            // most LINK_NETS): signal (dBm, signed), 1 if it needs a password, the
+                            // length of its name, the name
+    LINK_CTRL_WIFI_JOIN = 0x09, // console -> I/O: name length, name, password length, password (empty
+                            // for an open network): stored on the I/O controller and joined
+    LINK_CTRL_WIFI_FORGET = 0x0A, // console -> I/O: leave the network and forget it
 };
+
+enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
+       LINK_WIFI_NOT_FOUND, LINK_WIFI_FAILED, LINK_WIFI_NO_RADIO };
+#define LINK_WIFI_SCANNING 0x80
+#define LINK_NETS 7
 
 enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE,
        LINK_DEV_BT_KEYBOARD, LINK_DEV_BT_MOUSE };
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 
-#define LINK_VERSION 2
+#define LINK_VERSION 3
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;
@@ -65,7 +80,7 @@ static inline int link_encode(uint8_t *out, uint8_t type, const uint8_t *payload
 // A receiver: feed it bytes; it returns true when a whole, checked packet is in type, len, data
 typedef struct {
     uint8_t state, type, len, pos, crc;
-    uint8_t data[LINK_MAX];
+    uint8_t data[LINK_PAYLOAD_MAX];
     uint32_t bad;           // packets dropped for their CRC
 } link_rx;
 

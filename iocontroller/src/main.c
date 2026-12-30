@@ -1,7 +1,7 @@
 // The I/O controller (Pico 2 W): reads the two SNES ports and the USB-A port (keyboards, mice,
 // pads, through a hub too) and Bluetooth pads, and sends what it sees to the console over the link
-// (common/link.h), which also carries the console's commands (the Controllers page) back. Wi-Fi is
-// still to come.
+// (common/link.h), which also carries the console's commands (the Controllers and Wi-Fi pages)
+// back. Wi-Fi (wifi.c) joins the network chosen in the console's Wi-Fi page.
 //
 // Pins (SPEC.md, I/O controller): link UART1 TX on GPIO 4 and RX on GPIO 5, crossed over to the
 // console's GPIO 5 and 4; SNES CLOCK on GPIO 10, LATCH on GPIO 11, DATA of port 1 and 2 on GPIO 12
@@ -24,6 +24,7 @@
 #include "snes.pio.h"
 #include "bt.h"
 #include "usbhost.h"
+#include "wifi.h"
 
 #define LINK_UART uart1
 #define LINK_TX 4
@@ -35,10 +36,10 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 4
+#define FW_VERSION 5
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
-    uint8_t buf[LINK_MAX + 4];
+    uint8_t buf[LINK_PAYLOAD_MAX + 4];
     int n = link_encode(buf, type, payload, len);
     uart_write_blocking(LINK_UART, buf, (size_t)n);
 }
@@ -166,6 +167,31 @@ static void command(void) {
     case LINK_CTRL_FORGET:
         bt_forget();
         break;
+    case LINK_CTRL_WIFI_SCAN:
+        bt_quiet(true);                                // (the radio's time is the scan's)
+        wifi_scan();
+        break;
+    case LINK_CTRL_WIFI_JOIN: {
+        char ssid[33], password[64];
+        int n = rx.len, p = 1, len = p < n ? rx.data[p++] : 0;
+        if (len > 32 || p + len >= n)
+            break;
+        memcpy(ssid, rx.data + p, (size_t)len);
+        ssid[len] = 0;
+        p += len;
+        len = rx.data[p++];
+        if (len > 63 || p + len > n)
+            break;
+        memcpy(password, rx.data + p, (size_t)len);
+        password[len] = 0;
+        wifi_join(ssid, password);
+        memset(password, 0, sizeof password);
+        memset(rx.data, 0, sizeof rx.data);            // (no copy of the password left behind)
+        break;
+    }
+    case LINK_CTRL_WIFI_FORGET:
+        wifi_forget();
+        break;
     }
 }
 
@@ -176,8 +202,11 @@ static uint sm;
 static uint16_t snes[2], pads[2], last_sent[2] = { 0xFFFF, 0xFFFF };
 static uint8_t present, last_present = 0xFF, snes_here;
 static uint64_t next_read, last_pads, last_hello, last_lines, last_devices;
-static uint8_t last_list[LINK_MAX];
+static uint8_t last_list[LINK_PAYLOAD_MAX];
 static int last_list_len;
+static uint8_t last_wifi[48];
+static int last_wifi_len;
+static uint64_t last_wifi_sent;
 static bool reading;
 
 static void tick(void) {
@@ -257,9 +286,38 @@ static void tick(void) {
         printf("usb: %s; D+ %s D- %s; RP2350 A%d\n", what, gpio_get(16) ? "low" : "high",
                gpio_get(17) ? "low" : "high", rp2350_chip_version());
         printf("bt: %s; slot 1: %s, slot 2: %s\n", radio, s1, s2);
+        char wifi[96];
+        wifi_describe(wifi, sizeof wifi);
+        printf("wifi: %s\n", wifi);
         last_lines = now;
     }
-    uint8_t list[LINK_MAX];
+    wifi_poll();
+    bt_poll();
+    uint8_t ws[48];
+    ws[0] = LINK_CTRL_WIFI;
+    int ws_len = 1 + wifi_status(ws + 1);
+    if (ws_len != last_wifi_len || memcmp(ws, last_wifi, (size_t)ws_len) || now - last_wifi_sent >= DEVICES_US) {
+        send(LINK_CTRL, ws, (uint8_t)ws_len);
+        memcpy(last_wifi, ws, (size_t)ws_len);
+        last_wifi_len = ws_len;
+        last_wifi_sent = now;
+    }
+    if (wifi_scanned()) {                              // what a scan found, strongest first
+        bt_quiet(false);
+        wifi_net nets[WIFI_NETS];
+        int count = wifi_networks(nets), n = 0;
+        uint8_t p[LINK_PAYLOAD_MAX];
+        p[n++] = LINK_CTRL_WIFI_NETS;
+        for (int i = 0; i < count && i < LINK_NETS; i++) {
+            int len = (int)strlen(nets[i].ssid);
+            p[n++] = (uint8_t)nets[i].rssi, p[n++] = nets[i].secured, p[n++] = (uint8_t)len;
+            memcpy(p + n, nets[i].ssid, (size_t)len);
+            n += len;
+        }
+        send(LINK_CTRL, p, (uint8_t)n);
+        printf("wifi: %d networks found\n", count);
+    }
+    uint8_t list[LINK_PAYLOAD_MAX];
     int list_len = device_list(list);
     if (list_len != last_list_len || memcmp(list, last_list, (size_t)list_len) ||
         now - last_devices >= DEVICES_US) {
@@ -293,8 +351,10 @@ int main(void) {
 
     while (!usbhost_ready())                           // (the USB host claims its DMA channel first)
         tight_loop_contents();
-    if (bt_start())
+    if (bt_start()) {
+        wifi_start();
         bt_run(tick);                                  // doesn't return
+    }
     for (;;)                                           // without the radio: pads by wire only
         tick();
 }

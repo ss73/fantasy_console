@@ -1379,9 +1379,10 @@ static void osd_line(int y, uint32_t *out) {
     uint32_t *q = out + OSD_X;
     for (int c = 0; c < OSD_COLS; c++, q += 8) {
         uint8_t ch = (uint8_t)osd_text[r][c];
-        if (ch <= 32 || ch >= 96)
+        if (ch <= 32 || ch >= 127)
             continue;
-        uint8_t bits = osd_font[ch - 32][gy];
+        // (lower case from the console's font, which is in RAM too)
+        uint8_t bits = ch < 96 ? osd_font[ch - 32][gy] : console_font[ch * 8 + gy];
         for (int b = 0; bits; b++, bits <<= 1)
             if (bits & 0x80)
                 q[b] = fg;
@@ -1397,12 +1398,19 @@ static COLD void dump_menu(void) {                     // for Ctrl-T: the menu's
     printf("---\n");
 }
 
-enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_ITEMS };
+enum { M_RESUME, M_RESET, M_QUIT, M_VOLUME, M_CONTROLLERS, M_WIFI, M_ITEMS };
 static int8_t menu_sel;
-static bool on_controllers;                            // the Controllers page instead of the menu
+enum { P_MENU, P_CONTROLLERS, P_WIFI, P_PASSWORD };
+static uint8_t page;                                   // what the menu shows
 static int8_t ctl_sel;                                 // its line: a device, then pair, then forget
 static bool forget_asked;                              // A once on forget: A again does it
-static uint8_t drawn_seq;                              // the device list the page shows
+static uint8_t drawn_seq, drawn_wifi;                  // the device list and Wi-Fi state the page shows
+static int8_t wifi_sel;                                // the Wi-Fi page's line: a network, scan, forget
+static bool scan_asked;                                // a scan sent for and not yet answered
+static uint8_t scan_seq;                               // nets_seq when it was sent for
+static char pw_ssid[33], pw[64];                       // the password page: the network, what is typed
+static uint8_t pw_len;
+static int8_t kb_r, kb_c;                              // the on-screen keyboard's key
 static uint8_t volume = 16;                            // 16ths
 static uint64_t frozen_at;                             // machine time when it opened
 static const link_state *menu_link;                    // the I/O controller, as last polled
@@ -1411,6 +1419,15 @@ static COLD void osd_put(int row, uint8_t kind, const char *s) {
     int i = 0;
     for (; s[i] && i < OSD_COLS; i++)
         osd_text[row][i] = (char)toupper((unsigned char)s[i]);
+    for (; i < OSD_COLS; i++)
+        osd_text[row][i] = ' ';
+    osd_kind[row] = kind;
+}
+
+static COLD void osd_put_case(int row, uint8_t kind, const char *s) {   // as it is: names, passwords
+    int i = 0;
+    for (; s[i] && i < OSD_COLS; i++)
+        osd_text[row][i] = s[i] >= 32 && s[i] < 127 ? s[i] : '?';
     for (; i < OSD_COLS; i++)
         osd_text[row][i] = ' ';
     osd_kind[row] = kind;
@@ -1473,7 +1490,7 @@ static COLD void controllers_key(int k) {
     } else if (k == 'D') {
         ctl_sel = (int8_t)((ctl_sel + 1) % lines);
     } else if (k == 'B') {
-        on_controllers = false;
+        page = P_MENU;
         menu_draw();
         return;
     } else if (ctl_sel < n) {                          // a device: L, R or A put a pad in a slot
@@ -1490,12 +1507,232 @@ static COLD void controllers_key(int k) {
     controllers_draw();
 }
 
+// ---- the Wi-Fi page: what the I/O controller is joined to, the networks around, choosing one
+
+static COLD void wifi_command(uint8_t what) {
+    link_send(LINK_CTRL, &what, 1);
+    if (what == LINK_CTRL_WIFI_SCAN) {
+        scan_asked = true;
+        scan_seq = menu_link ? menu_link->nets_seq : 0;
+    }
+}
+
+static COLD void wifi_join(const char *ssid, const char *password) {
+    uint8_t p[2 + 33 + 64];
+    int n = 0, a = (int)strlen(ssid), b = (int)strlen(password);
+    p[n++] = LINK_CTRL_WIFI_JOIN;
+    p[n++] = (uint8_t)a;
+    memcpy(p + n, ssid, (size_t)a);
+    n += a;
+    p[n++] = (uint8_t)b;
+    memcpy(p + n, password, (size_t)b);
+    n += b;
+    link_send(LINK_CTRL, p, (uint8_t)n);
+    memset(p, 0, sizeof p);
+}
+
+static COLD bool wifi_usable(void) {
+    return menu_link && menu_link->alive && menu_link->version >= 5;
+}
+
+static COLD void wifi_draw(void) {
+    const link_state *ls = menu_link;
+    char buf[64];
+    int n = wifi_usable() ? ls->nets : 0;
+    if (wifi_sel >= n + 2)
+        wifi_sel = (int8_t)(n + 1);
+    uint8_t s = ls ? ls->wifi & 0x7F : LINK_WIFI_NO_RADIO;
+    bool scanning = (ls && (ls->wifi & LINK_WIFI_SCANNING)) || (scan_asked && ls && ls->nets_seq == scan_seq);
+    const char *ssid = ls ? ls->wifi_ssid : "";
+    osd_put(0, OSD_HEADING, "             WI-FI");
+    if (!ls || !ls->alive) snprintf(buf, sizeof buf, " NO I/O CONTROLLER");
+    else if (ls->version < 5) snprintf(buf, sizeof buf, " UPDATE THE I/O CONTROLLER");
+    else if (s == LINK_WIFI_OFF) snprintf(buf, sizeof buf, " NO NETWORK CHOSEN");
+    else if (s == LINK_WIFI_CONNECTING) snprintf(buf, sizeof buf, " JOINING %s", ssid);
+    else if (s == LINK_WIFI_CONNECTED) snprintf(buf, sizeof buf, " CONNECTED TO %s", ssid);
+    else if (s == LINK_WIFI_BAD_PASSWORD) snprintf(buf, sizeof buf, " WRONG PASSWORD FOR %s", ssid);
+    else if (s == LINK_WIFI_NOT_FOUND) snprintf(buf, sizeof buf, " %s NOT FOUND", ssid);
+    else if (s == LINK_WIFI_FAILED) snprintf(buf, sizeof buf, " COULDN'T JOIN %s", ssid);
+    else snprintf(buf, sizeof buf, " NO RADIO");
+    osd_put_case(1, OSD_TEXT, buf);
+    if (s == LINK_WIFI_CONNECTED && wifi_usable())
+        snprintf(buf, sizeof buf, " %u.%u.%u.%u   %d DBM", ls->wifi_ip[0], ls->wifi_ip[1], ls->wifi_ip[2],
+                 ls->wifi_ip[3], ls->wifi_rssi);
+    else
+        buf[0] = 0;
+    osd_put(2, OSD_NOTE, buf);
+    for (int r = 0; r < LINK_NETS; r++) {
+        if (r >= n) {
+            osd_put(3 + r, OSD_NOTE, r ? "" : !wifi_usable() ? "" : scanning ? " LOOKING FOR NETWORKS..." :
+                                                                         " NO NETWORKS FOUND");
+            continue;
+        }
+        const link_net *w = &ls->net[r];
+        const char *bars = w->rssi >= -55 ? "####" : w->rssi >= -65 ? "###" : w->rssi >= -75 ? "##" : "#";
+        snprintf(buf, sizeof buf, " %-22.22s %-4s %s", w->ssid, bars, w->secured ? "*" : "");
+        osd_put_case(3 + r, r == wifi_sel ? OSD_CHOSEN : OSD_TEXT, buf);
+    }
+    osd_put(10, wifi_sel == n ? OSD_CHOSEN : OSD_TEXT, scanning ? " LOOKING..." : " SCAN AGAIN");
+    osd_put(11, wifi_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT,
+            forget_asked ? " A AGAIN: FORGET IT" : " FORGET THE NETWORK");
+    osd_put(12, OSD_NOTE, n ? " * NEEDS A PASSWORD" : "");
+    osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
+}
+
+static COLD void wifi_key(int k) {
+    int n = wifi_usable() ? menu_link->nets : 0, lines = n + 2;
+    if (k != '\r')
+        forget_asked = false;
+    if (k == 'U') {
+        wifi_sel = (int8_t)((wifi_sel + lines - 1) % lines);
+    } else if (k == 'D') {
+        wifi_sel = (int8_t)((wifi_sel + 1) % lines);
+    } else if (k == 'B') {
+        page = P_MENU;
+    } else if (k == '\r' && wifi_sel < n) {             // a network: joined, or its password asked for
+        const link_net *w = &menu_link->net[wifi_sel];
+        if (!w->secured) {
+            wifi_join(w->ssid, "");
+        } else {
+            snprintf(pw_ssid, sizeof pw_ssid, "%s", w->ssid);
+            memset(pw, 0, sizeof pw);
+            pw_len = 0;
+            kb_r = kb_c = 0;
+            page = P_PASSWORD;
+        }
+    } else if (k == '\r' && wifi_sel == n) {
+        wifi_command(LINK_CTRL_WIFI_SCAN);
+    } else if (k == '\r' && wifi_usable()) {
+        if (forget_asked)
+            wifi_command(LINK_CTRL_WIFI_FORGET);
+        forget_asked = !forget_asked;
+    }
+    menu_draw();
+}
+
+// ---- the password page: typed on a keyboard, or picked from an on-screen one with the pad
+
+#define KB_COLS 15
+#define KB_ROWS 7                                      // of characters; then SPACE, DELETE, DONE
+static const char kb_keys[] = "abcdefghijklmnopqrstuvwxyz.-_@ABCDEFGHIJKLMNOPQRSTUVWXYZ!?#$"
+                              "0123456789%&*+=()[]{}<>/\\|~^`'\",;:";
+
+static COLD int kb_row_len(int r) {
+    if (r == KB_ROWS)
+        return 3;
+    int left = (int)sizeof kb_keys - 1 - r * KB_COLS;
+    return left > KB_COLS ? KB_COLS : left;
+}
+
+static COLD void password_draw(void) {
+    char buf[80];
+    snprintf(buf, sizeof buf, " PASSWORD FOR %s", pw_ssid);
+    osd_put_case(0, OSD_HEADING, buf);
+    osd_put(1, OSD_TEXT, "");
+    int from = pw_len > 28 ? pw_len - 28 : 0;
+    snprintf(buf, sizeof buf, " %s_", pw + from);
+    osd_put_case(2, OSD_TEXT, buf);
+    osd_put(3, OSD_TEXT, "");
+    for (int r = 0; r <= KB_ROWS; r++) {
+        char row[OSD_COLS + 1];
+        memset(row, ' ', OSD_COLS);
+        row[OSD_COLS] = 0;
+        if (r < KB_ROWS) {
+            for (int c = 0; c < kb_row_len(r); c++)
+                row[2 * c + 1] = kb_keys[r * KB_COLS + c];
+            if (r == kb_r) {
+                row[2 * kb_c] = '[';
+                row[2 * kb_c + 2] = ']';
+            }
+        } else {
+            static const char *const action[3] = { "SPACE", "DELETE", "DONE" };
+            static const int at[3] = { 2, 11, 21 };
+            for (int a = 0; a < 3; a++) {
+                memcpy(row + at[a], action[a], strlen(action[a]));
+                if (r == kb_r && a == kb_c) {
+                    row[at[a] - 1] = '[';
+                    row[at[a] + strlen(action[a])] = ']';
+                }
+            }
+        }
+        osd_put_case(4 + r, r == kb_r ? OSD_CHOSEN : OSD_TEXT, row);
+    }
+    osd_put(12, OSD_NOTE, " OR TYPE IT, THEN ENTER");
+    osd_put(13, OSD_NOTE, " A: TYPE   B: DELETE OR BACK");
+}
+
+static COLD void password_char(int ch) {              // from a keyboard or the on-screen one
+    if (ch == '\r') {
+        wifi_join(pw_ssid, pw);
+        memset(pw, 0, sizeof pw);
+        pw_len = 0;
+        page = P_WIFI;
+        wifi_sel = 0;
+    } else if (ch == 8 || ch == 127) {
+        if (pw_len)
+            pw[--pw_len] = 0;
+    } else if (ch == 27) {
+        memset(pw, 0, sizeof pw);
+        pw_len = 0;
+        page = P_WIFI;
+    } else if (ch >= 32 && ch < 127 && pw_len < 63) {
+        pw[pw_len++] = (char)ch;
+    }
+    menu_draw();
+}
+
+static COLD void password_key(int k) {                 // the pad on the on-screen keyboard
+    if (k == 'U' || k == 'D') {
+        kb_r = (int8_t)((kb_r + (k == 'D' ? 1 : KB_ROWS)) % (KB_ROWS + 1));
+        if (kb_c >= kb_row_len(kb_r))
+            kb_c = (int8_t)(kb_row_len(kb_r) - 1);
+    } else if (k == 'L' || k == 'R') {
+        int len = kb_row_len(kb_r);
+        kb_c = (int8_t)((kb_c + (k == 'R' ? 1 : len - 1)) % len);
+    } else if (k == 'B') {
+        password_char(pw_len ? 8 : 27);
+        return;
+    } else if (k == '\r') {
+        if (kb_r < KB_ROWS)
+            password_char(kb_keys[kb_r * KB_COLS + kb_c]);
+        else
+            password_char(kb_c == 0 ? ' ' : kb_c == 1 ? 8 : '\r');
+        return;
+    }
+    menu_draw();
+}
+
+static COLD const char *wifi_summary(void) {           // for the menu's Wi-Fi line
+    if (!wifi_usable())
+        return "-";
+    switch (menu_link->wifi & 0x7F) {
+    case LINK_WIFI_CONNECTED: return menu_link->wifi_ssid;
+    case LINK_WIFI_CONNECTING: return "JOINING";
+    case LINK_WIFI_BAD_PASSWORD: return "WRONG PASSWORD";
+    case LINK_WIFI_NOT_FOUND: return "NOT FOUND";
+    case LINK_WIFI_FAILED: return "FAILED";
+    case LINK_WIFI_OFF: return "OFF";
+    default: return "-";
+    }
+}
+
 static COLD void menu_draw(void) {
-    if (on_controllers) {
+    drawn_seq = menu_link ? menu_link->devices_seq : 0;
+    drawn_wifi = menu_link ? menu_link->wifi_seq : 0;
+    if (page == P_CONTROLLERS) {
         controllers_draw();
         return;
     }
-    static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "CONTROLLERS" };
+    if (page == P_WIFI) {
+        wifi_draw();
+        return;
+    }
+    if (page == P_PASSWORD) {
+        password_draw();
+        return;
+    }
+    static const char *const items[M_ITEMS] = { "RESUME", "RESET", "QUIT TO LAUNCHER", "VOLUME", "CONTROLLERS",
+                                                "WI-FI" };
     char buf[64], title[33];
     osd_put(0, OSD_HEADING, "          SYSTEM MENU");
     osd_put(1, OSD_TEXT, "");
@@ -1511,12 +1748,13 @@ static COLD void menu_draw(void) {
             for (int d = 0; menu_link && d < menu_link->devices; d++)
                 pads += menu_link->device[d].slot != 0;
             snprintf(buf, sizeof buf, " %-13s%d PAD%s", items[i], pads, pads == 1 ? "" : "S");
+        } else if (i == M_WIFI) {
+            snprintf(buf, sizeof buf, " %-13s%.18s", items[i], wifi_summary());
         } else {
             snprintf(buf, sizeof buf, " %s", items[i]);
         }
         osd_put(2 + i, i == menu_sel ? OSD_CHOSEN : OSD_TEXT, buf);
     }
-    osd_put(7, OSD_TEXT, "");
     snprintf(buf, sizeof buf, " %s", cart < 0 ? "BASIC" : cart_title(cart, title));
     osd_put(8, OSD_NOTE, buf);
     snprintf(buf, sizeof buf, " %s", storage_status());
@@ -1540,7 +1778,9 @@ static COLD void menu_show(bool open) {               // at most at the next fra
     if (open) {
         frozen_at = M.now;
         menu_sel = M_RESUME;
-        on_controllers = false;
+        page = P_MENU;
+        memset(pw, 0, sizeof pw);
+        pw_len = 0;
         menu_draw();
     } else if (sid) {
         sidcart_paused(sid, M.now - frozen_at);
@@ -1550,8 +1790,16 @@ static COLD void menu_show(bool open) {               // at most at the next fra
 }
 
 static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' choose, 'B' back
-    if (on_controllers) {
+    if (page == P_CONTROLLERS) {
         controllers_key(k);
+        return;
+    }
+    if (page == P_WIFI) {
+        wifi_key(k);
+        return;
+    }
+    if (page == P_PASSWORD) {
+        password_key(k);
         return;
     }
     if (k == 'U') {
@@ -1562,9 +1810,15 @@ static COLD void menu_key(int k) {                     // 'U' 'D' 'L' 'R', '\r' 
         if (k == 'R' && volume < 16) volume++;
         if (k == 'L' && volume > 0) volume--;
     } else if ((k == 'R' || k == '\r') && menu_sel == M_CONTROLLERS) {
-        on_controllers = true;
+        page = P_CONTROLLERS;
         ctl_sel = 0;
         forget_asked = false;
+    } else if ((k == 'R' || k == '\r') && menu_sel == M_WIFI) {
+        page = P_WIFI;
+        wifi_sel = 0;
+        forget_asked = false;
+        if (wifi_usable())
+            wifi_command(LINK_CTRL_WIFI_SCAN);
     } else if (k == '\r' && menu_sel != M_VOLUME) {
         int c = cart;
         menu_show(false);
@@ -1641,6 +1895,10 @@ static COLD void key(int ch) {
         printf("\n[status %s]\n", show_status ? "on" : "off");
         return;
     }
+    if (menu_open && page == P_PASSWORD) {             // typed as it is
+        password_char(ch == '\n' ? '\r' : ch);
+        return;
+    }
     if (menu_open) {
         int c = toupper(ch);                           // W A S D: the D-pad
         menu_key(c == '\r' || c == '\n' || c == 'X' || c == ' ' ? '\r' :
@@ -1660,10 +1918,28 @@ static COLD void key(int ch) {
 
 static COLD void key(int ch);
 
+// A key's character on a US keyboard, as the kernal reads it (kernal.s, keymap); 0 for none
+static COLD int usage_char(uint8_t u, bool shift) {
+    static const char plain[] = "abcdefghijklmnopqrstuvwxyz1234567890\r\x1b\b\t -=[]\\\0;'`,./";
+    static const char shifted[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\r\x1b\b\t _+{}|\0:\"~<>?";
+    return u >= 4 && u <= 56 ? (unsigned char)(shift ? shifted : plain)[u - 4] : 0;
+}
+
 static COLD void link_key(uint8_t usage, bool released) {   // a key from the I/O controller
+    static uint8_t shift;                              // left and right Shift held (bits 1 and 5)
+    if (usage == 225 || usage == 229) {
+        uint8_t bit = (uint8_t)(1u << (usage - 224));
+        shift = (uint8_t)(released ? shift & ~bit : shift | bit);
+    }
     if (usage == 69) {                                 // F12: the system menu, never the program's
         if (!released)
             key(0x0F);
+        return;
+    }
+    if (menu_open && page == P_PASSWORD && !released && usage >= 4 && usage <= 56) {
+        int ch = usage_char(usage, shift != 0);
+        if (ch)
+            password_char(ch);
         return;
     }
     if (menu_open) {
@@ -1855,8 +2131,8 @@ static COLD void poll_keys(void) {
     menu_link = ls;
     uint16_t both = ls->pad[0] | ls->pad[1], down = both & ~link_prev;
     link_prev = both;
-    if (menu_open && on_controllers && ls->devices_seq != drawn_seq)
-        controllers_draw();                            // the list changed, or the pairing countdown
+    if (menu_open && page != P_PASSWORD && (ls->devices_seq != drawn_seq || ls->wifi_seq != drawn_wifi))
+        menu_draw();                                   // the device list or Wi-Fi changed (pairing counts down)
     if (menu_open) {
         if (down & PAD_UP) menu_key('U');
         if (down & PAD_DOWN) menu_key('D');

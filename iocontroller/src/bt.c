@@ -9,8 +9,10 @@
 //
 // Keyboards and mice become key and mouse events for the link, as USB ones do (usbhost.c).
 //
-// New pads are taken only while pairing is on (bt_pair, from the console's Controllers page); pads
-// already paired, whose keys BTstack keeps in flash, connect whenever they are switched on.
+// New pads are taken only while pairing is on (bt_pair, from the console's Controllers page), and
+// only then does the radio look for devices: looking takes the airtime Wi-Fi needs to find and join
+// networks. Paired classic pads (DualShock 3 and 4), whose keys BTstack keeps in flash, connect to
+// us whenever they are switched on; paired BLE pads need pairing turned on to be found again.
 
 #include "bt.h"
 
@@ -164,7 +166,7 @@ static void p_init_complete(void) {
         bt_addr[i] = a[i];
     bt_addr_ready = true;
     printf("bt: ready, address %s; pads that know it connect when switched on\n", bd_addr_to_str(a));
-    uni_bt_start_scanning_and_autoconnect_unsafe();   // (paired BLE pads are found by scanning too)
+    uni_bt_stop_scanning_unsafe();                     // (only while pairing: bt_pair)
     uni_bt_list_keys_unsafe();
 }
 
@@ -314,14 +316,39 @@ bool bt_pad_name(int i, char *buf, int size) {
     return true;
 }
 
+static bool quiet, looking;
+
+static void look(void) {                               // the radio looks for devices while pairing
+    bool want = bt_addr_ready && !quiet && bt_pairing() > 0;
+    if (want == looking)
+        return;
+    looking = want;
+    if (want)
+        uni_bt_start_scanning_and_autoconnect_unsafe();
+    else
+        uni_bt_stop_scanning_unsafe();
+}
+
 void bt_pair(int seconds) {
     pair_until = seconds > 0 ? time_us_64() + (uint64_t)seconds * 1000000 : 0;
-    printf("bt: %s\n", seconds > 0 ? "pairing: new pads are taken" : "pairing over");
+    printf("bt: %s\n", seconds > 0 ? "pairing: new devices are taken" : "pairing over");
+    look();
+}
+
+void bt_poll(void) {
+    if (looking && bt_pairing() == 0)
+        printf("bt: pairing over\n");
+    look();
 }
 
 int bt_pairing(void) {
     uint64_t now = time_us_64();
     return pair_until > now ? (int)((pair_until - now + 999999) / 1000000) : 0;
+}
+
+void bt_quiet(bool q) {
+    quiet = q;
+    look();
 }
 
 void bt_forget(void) {

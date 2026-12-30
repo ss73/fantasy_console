@@ -15,6 +15,12 @@ typedef struct {
 } link_device;
 
 typedef struct {
+    char ssid[33];
+    int8_t rssi;                                       // dBm
+    bool secured;
+} link_net;
+
+typedef struct {
     uint16_t pad[2];                                   // slot 1 and 2, SNES order, 1 = pressed
     uint8_t present;                                   // bit 0 slot 1 has a pad, bit 1 slot 2
     bool alive;                                        // the I/O controller is talking
@@ -23,6 +29,14 @@ typedef struct {
     uint8_t pairing;                                   // seconds of Bluetooth pairing left
     uint8_t devices_seq;                               // counts device lists received
     link_device device[LINK_DEVICES];
+    uint8_t wifi;                                      // LINK_WIFI_*, with LINK_WIFI_SCANNING
+    int8_t wifi_rssi;
+    uint8_t wifi_ip[4];
+    char wifi_ssid[33];                                // the network chosen
+    uint8_t nets;                                      // what the last scan found
+    link_net net[LINK_NETS];
+    uint8_t wifi_seq;                                  // counts Wi-Fi messages received
+    uint8_t nets_seq;                                  // counts scan results received
 } link_state;
 
 void link_init(void);

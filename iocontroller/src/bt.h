@@ -23,7 +23,11 @@ int bt_mice(void);          // "DUALSHOCK 4"
 // Pairing: for this many seconds new pads in pairing mode are taken (0 stops); paired pads always
 // connect. bt_pairing gives the seconds left.
 void bt_pair(int seconds);
+void bt_poll(void);                                    // core 0, every millisecond: ends pairing on time
 int bt_pairing(void);
+// Stops looking for Bluetooth devices meanwhile (true) and starts again (false): a Wi-Fi scan
+// shares the radio. Paired classic pads still connect.
+void bt_quiet(bool quiet);
 void bt_forget(void);                                  // disconnects and forgets every paired device
 // one line on the radio for the serial console: "98:FE:..., 1 pad" or "not started"
 void bt_describe(char *buf, int size);
