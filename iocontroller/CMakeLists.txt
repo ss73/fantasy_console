@@ -17,7 +17,7 @@ endif()
 
 pico_sdk_init()
 
-add_executable(iocontroller src/main.c src/usbhost.c)
+add_executable(iocontroller src/main.c src/usbhost.c src/bt.c)
 pico_generate_pio_header(iocontroller ${CMAKE_CURRENT_LIST_DIR}/src/snes.pio)
 target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/../common)
 target_compile_options(iocontroller PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -33,7 +33,19 @@ target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_USE_DEFAULT_DESCR
                            PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1 PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
                            PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1)   # (flash.sh's 1200-baud reboot)
 target_link_libraries(iocontroller pico_stdlib pico_multicore hardware_pio hardware_uart
-                      tinyusb_host tinyusb_pico_pio_usb)
+                      tinyusb_host tinyusb_pico_pio_usb
+                      pico_cyw43_arch_none pico_btstack_classic pico_btstack_ble pico_btstack_cyw43 bluepad32)
+
+# Bluepad32 (Bluetooth pads, keyboards and mice on BTstack): release 5.0.0-beta1 (the first written for the newer BTstack in the SDK), cloned beside the SDK
+# (see ../firmware/README.md, Toolchain); it runs on the SDK's own BTstack. src/bt holds its
+# configuration (btstack_config.h, sdkconfig.h), from its Pico W example.
+if(NOT DEFINED BLUEPAD32_ROOT)
+    set(BLUEPAD32_ROOT "$ENV{HOME}/pico/bluepad32")
+endif()
+target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/bt
+                           ${BLUEPAD32_ROOT}/src/components/bluepad32/include)
+include_directories(${CMAKE_CURRENT_LIST_DIR}/src/bt)        # (Bluepad32's own sources need them too)
+add_subdirectory(${BLUEPAD32_ROOT}/src/components/bluepad32 libbluepad32)
 pico_enable_stdio_usb(iocontroller 1)
 pico_enable_stdio_uart(iocontroller 0)
 pico_set_program_name(iocontroller "Pico Retro Console I/O controller")

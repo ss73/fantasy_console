@@ -179,6 +179,7 @@ Installed under `~/pico` without admin rights:
 | `pico-examples/` | Raspberry Pi's examples, including the HSTX DVI demo this started from |
 | `bin/picotool` | Built without USB support (no libusb), so flash by copying the `.uf2` |
 | `Pico-PIO-USB/` | The I/O controller's USB host on PIO, release 0.7.3 (the commit the SDK's TinyUSB names fails with low-speed pads): `git clone https://github.com/sekigon-gonnoc/Pico-PIO-USB.git && git -C Pico-PIO-USB checkout 0.7.3` |
+| `bluepad32/` | The I/O controller's Bluetooth pads, release 5.0.0-beta1 (the first written for the newer BTstack in the SDK; 4.2.0 doesn't build with it): `git clone https://github.com/ricardoquesada/bluepad32.git && git -C bluepad32 checkout 5.0.0-beta1`, no submodules needed |
 | `env.sh` | Sets `PICO_SDK_PATH` and `PATH`: `. ~/pico/env.sh` |
 
 ## Build and flash

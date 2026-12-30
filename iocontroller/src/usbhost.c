@@ -20,6 +20,7 @@
 #include "pio_usb.h"
 #include "tusb.h"
 
+#include "bt.h"
 #include "link.h"
 
 #define USB_DP 16                                      // and D- on 17
@@ -31,6 +32,9 @@ enum { S_B = 1 << 0, S_Y = 1 << 1, S_SELECT = 1 << 2, S_START = 1 << 3, S_UP = 1
        S_L = 1 << 10, S_R = 1 << 11 };
 
 static queue_t events;                                 // core 1 -> core 0
+static volatile bool host_ready;
+static uint8_t ds3_dev, ds3_idx;                       // a DualShock 3 waiting for the address
+static bool ds3_waiting;
 static queue_t notes;                                  // core 1 -> core 0: lines for the serial console
 static char last_note[USB_NOTE];                       // the latest, repeated in the status line
 static volatile bool queues_ready;                     // (TinyUSB may log before usbhost_start)
@@ -334,6 +338,7 @@ static void mouse_report(const uint8_t *r, uint16_t len) {
 // ---- TinyUSB's callbacks (core 1)
 
 static volatile int devices;
+static uint32_t mounted;                               // the device addresses fully set up
 
 static volatile int mice;
 
@@ -353,13 +358,16 @@ void usbhost_describe(char *buf, int size) {
 
 void tuh_mount_cb(uint8_t dev) {
     devices++;
+    mounted |= 1u << dev;
     uint16_t vid = 0, pid = 0;
     tuh_vid_pid_get(dev, &vid, &pid);
     note("device %u connected, %04x:%04x\n", dev, vid, pid);
 }
 
 void tuh_umount_cb(uint8_t dev) {
-    devices--;
+    if (mounted & (1u << dev))                     // (not one that never finished setting up)
+        devices--;
+    mounted &= ~(1u << dev);
     note("device %u disconnected\n", dev);
 }
 
@@ -396,6 +404,10 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t le
         for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
             if (known[i].vid == vid && known[i].pid == pid)
                 pd->map = known[i].map;
+        if (vid == 0x054C && pid == 0x0268) {          // a DualShock 3: pair it with our Bluetooth
+            ds3_dev = dev, ds3_idx = idx;
+            ds3_waiting = true;
+        }
         int nb = 0;
         for (int i = 0; i < 16; i++)
             nb += pd->button[i].size != 0;
@@ -443,6 +455,46 @@ void tuh_hid_report_received_cb(uint8_t dev, uint8_t idx, const uint8_t *r, uint
     tuh_hid_receive_report(dev, idx);
 }
 
+// ---- pairing a DualShock 3: over USB it is told the address of the Bluetooth host it should
+// connect to (feature report 0xF5: 1, 0, then the address), as the PS3 does; then, unplugged, it
+// connects to the console when its PS button is pressed
+
+
+static void ds3_pair(void) {
+    static uint8_t report[8];
+    if (!ds3_waiting || !bt_addr_ready)
+        return;
+    ds3_waiting = false;
+    report[0] = 0x01;
+    report[1] = 0x00;
+    for (int i = 0; i < 6; i++)
+        report[2 + i] = bt_addr[i];
+    bool ok = tuh_hid_set_report(ds3_dev, ds3_idx, 0xF5, HID_REPORT_TYPE_FEATURE, report, sizeof report);
+    note("DualShock 3: telling it to connect to %02X:%02X:%02X:%02X:%02X:%02X%s", report[2], report[3],
+         report[4], report[5], report[6], report[7], ok ? "" : " (the request couldn't be sent)");
+}
+
+static uint8_t ds3_readback[8];
+
+void tuh_hid_set_report_complete_cb(uint8_t dev, uint8_t idx, uint8_t report_id, uint8_t type, uint16_t len) {
+    if (report_id != 0xF5)
+        return;
+    note("DualShock 3: the address %s", len ? "was taken" : "was refused");
+    memset(ds3_readback, 0, sizeof ds3_readback);      // what it holds now, to be sure
+    tuh_hid_get_report(dev, idx, 0xF5, HID_REPORT_TYPE_FEATURE, ds3_readback, sizeof ds3_readback);
+}
+
+void tuh_hid_get_report_complete_cb(uint8_t dev, uint8_t idx, uint8_t report_id, uint8_t type, uint16_t len) {
+    if (report_id != 0xF5)
+        return;
+    const uint8_t *r = ds3_readback;
+    if (len >= 8)
+        note("DualShock 3: it will connect to %02X:%02X:%02X:%02X:%02X:%02X; unplug it and press PS",
+             r[2], r[3], r[4], r[5], r[6], r[7]);
+    else
+        note("DualShock 3: reading its address back failed (%u bytes)", len);
+}
+
 // ---- core 1
 
 static void core1_main(void) {
@@ -453,8 +505,15 @@ static void core1_main(void) {
     cfg.pio_rx_num = USB_PIO;
     tuh_configure(BOARD_TUH_RHPORT, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
     tuh_init(BOARD_TUH_RHPORT);
-    for (;;)
+    host_ready = true;
+    for (;;) {
         tuh_task();
+        ds3_pair();
+    }
+}
+
+bool usbhost_ready(void) {
+    return host_ready;
 }
 
 void usbhost_start(void) {

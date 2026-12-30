@@ -414,6 +414,14 @@ GPIO 23–25 and 29 are taken by the wireless chip on the board. GPIO 2, 3, 7–
 - **Report descriptors are taken loosely:** the first field of each button and the hat counts, but the last of each axis, since the SNES lookalikes call five bytes X, X, X, X, Y and the fourth is the X that moves. `USB_DEBUG_PADS` in `usbhost.c` prints a pad's descriptor and reports in hex, for mapping a new one.
 - Its USB serial port prints each device as it is found and, every 2 s, what is connected and the D+ and D− levels (PIO-USB inverts both inputs, so the firmware turns them back). Core 1 never prints itself: writing to the USB serial port from inside the host's callbacks locked both USB stacks up, so its lines go to core 0.
 
+**Bluetooth on the I/O controller now.** [Bluepad32](https://github.com/ricardoquesada/bluepad32) 5.0.0-beta1 on the SDK's BTstack and the CYW43 radio. BTstack's run loop owns core 0 and calls the rest of core 0's work (SNES ports, slots, the link) every millisecond, so no Bluetooth callback runs in an interrupt; core 1 keeps the USB host, which starts first since both claim DMA channels.
+
+- **Pads** reach Bluepad32 as its gamepad record (D-pad, face buttons by position, shoulders, triggers, Select, Start, sticks from −512 to 511) and map like USB pads: bottom, right, left, top to B, A, Y, X; shoulders and triggers to L and R; the left stick past half way as the D-pad. Up to two Bluetooth pads take slots after the SNES ports and USB pads; each gets its player light. Bluetooth keyboards and mice are turned away for now.
+- **Pairing:** the I/O controller always scans, so a pad in pairing mode (a PS4 pad: Share and PS held) connects within seconds, and BTstack keeps its key in flash for next time. A DualShock 3 can't pair over the air: plugged into the USB-A port, it is told the console's Bluetooth address (feature report 0xF5, written and read back), and from then on it connects when its PS button is pressed.
+- **Tested:** an original PS4 pad, paired over the air, every control mapped. A DualShock 3 clone took the address over USB (read back correctly) but its battery was flat, so its Bluetooth connection is untested.
+- **Power:** a pad charging from the USB-A port draws enough that, with the port fed from a computer's USB through the Pico's VBUS, the computer dropped the I/O controller's USB connection, and a second DualShock 3 clone failed to set up. The USB-A port wants its own 5 V supply (SPEC.md, Power), not the Pico's VBUS.
+- Every 2 s its serial port also prints the radio's address, how many Bluetooth pads are connected and what holds each slot.
+
 **Electrical.** The I/O controller and everything on its logic side run at 3.3 V, while the SNES pads always run at their original 5 V, so every pad, original or clone, sees the levels it was designed for. All four pad lines (CLOCK, LATCH and the two DATA lines) cross between 3.3 V and 5 V through a translator. A divider alone would not be enough: it can bring DATA down, but cannot raise CLOCK and LATCH, and a 3.3 V high is below the 3.5 V minimum that CD4000-series shift registers (such as the CD4021) require at 5 V.
 
 The translator is a BSS138 bidirectional level shifter on all four lines, in both the prototype (one 4-channel module) and the PCB (discrete BSS138s). Its rising edges come from pull-up resistors rather than active drive, so the design uses stiffer 4.7 kΩ pull-ups and clocks the pads at about 20 kHz (a full 17-bit read still takes under 1 ms). That keeps edges clean even with 2–3 m pad cables. The PCB adds 100–330 Ω series resistors at the pad connectors.
@@ -684,7 +692,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 10. **System menu.** Button, freeze and resume, controller slots.
 11. **USB keyboard, mouse and pads** through the I/O controller. Keyboards, mice and pads work; hubs are untested.
 12. **Wi-Fi.** Modem registers, `cartpush`, NTP, firmware updates over Wi-Fi for both Picos.
-13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32.
+13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32. Pads work (a PS4 pad tested); the pairing page and keyboards and mice are still to come.
 14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
 15. **Lua personality** on the same chips.
 16. **Hardware v2.** Custom PCB and enclosure (see PCB version).
