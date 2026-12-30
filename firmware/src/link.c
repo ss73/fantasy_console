@@ -107,7 +107,7 @@ static uint32_t f_head, f_tail;                        // bytes in fbuf: f_head 
 static uint32_t f_asked;                               // granted and not yet come
 static bool f_open;
 static uint8_t f_session, f_ended;                     // this session's number; the last one the console ended
-static uint64_t last_poll, longest_gap;               // (diagnostics: the ring holds only 256 bytes)
+static uint64_t last_poll, longest_gap;               // (diagnostics: the ring holds 1 KB, 3.4 ms at full rate)
 static uint32_t big_gaps;
 
 static void file_bytes(void) {

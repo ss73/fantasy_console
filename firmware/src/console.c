@@ -790,17 +790,23 @@ static COLD void reset_quietly(void) {
 
 // Slow work on core 0 while the machine stands still (the card, flash): called often meanwhile, it
 // keeps machine time AHEAD_FRAMES ahead of core 1, which so draws on without waiting for core 0
+// The lead costs a wait afterwards, though: the next frame waits for core 1 to catch up, without
+// reading the link meanwhile, so short work takes a short lead (lead_by)
 #define AHEAD_FRAMES 10
 
-static COLD void keep_ahead(void) {
+static COLD void lead_by(int frames) {
     if (lua_mode)                                      // core 1 doesn't wait for Lua anyway
         return;
-    uint64_t t = bus_core1_pos() - base + AHEAD_FRAMES * CYCLES_PER_FRAME;
+    uint64_t t = bus_core1_pos() - base + (uint64_t)frames * CYCLES_PER_FRAME;
     if (t > M.now) {
         M.frame_base = (t / CYCLES_PER_FRAME + 1) * CYCLES_PER_FRAME;
         M.now = M.frame_base;
         bus_idle_until(base + M.now);
     }
+}
+
+static COLD void keep_ahead(void) {
+    lead_by(AHEAD_FRAMES);
 }
 
 // Leaves Lua for machine time again, at the next frame start (the Lua heap goes with the RAM)
@@ -2680,10 +2686,18 @@ void console_run(void) {
                 want = -2;
             }
             // the launcher follows the card: put in, or taken out, the list is read again
+            // Checking a card takes microseconds; trying one without a card about 4 ms (sd_init's
+            // CMD0s at 400 kHz), so two frames' lead; a card that is slow pushes the lead further
+            // itself (sd_idle). A full lead here held the link unread for 200 ms each second
             if (in_launcher && want == -3) {
-                keep_ahead();
-                if (storage_mounted() ? !storage_present() : storage_mount())
-                    want = -2;
+                if (storage_mounted()) {
+                    if (!storage_present())
+                        want = -2;
+                } else {
+                    lead_by(2);
+                    if (storage_mount())
+                        want = -2;
+                }
             }
         }
     }
