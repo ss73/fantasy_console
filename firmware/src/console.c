@@ -1545,7 +1545,7 @@ static COLD void wifi_draw(void) {
     if (wifi_sel >= n + 3)
         wifi_sel = (int8_t)(n + 2);
     uint8_t s = ls ? ls->wifi & 0x3F : LINK_WIFI_NO_RADIO;
-    bool push = ls && (ls->wifi & LINK_WIFI_PUSH);
+    bool push = ls && (ls->wifi & LINK_WIFI_REMOTE);
     bool scanning = (ls && (ls->wifi & LINK_WIFI_SCANNING)) || (scan_asked && ls && ls->nets_seq == scan_seq);
     const char *ssid = ls ? ls->wifi_ssid : "";
     osd_put(0, OSD_HEADING, "             WI-FI");
@@ -1576,12 +1576,12 @@ static COLD void wifi_draw(void) {
         snprintf(buf, sizeof buf, " %-22.22s %-4s %s", w->ssid, bars, w->secured ? "*" : "");
         osd_put_case(3 + r, r == wifi_sel ? OSD_CHOSEN : OSD_TEXT, buf);
     }
-    snprintf(buf, sizeof buf, " %-22s%s", "CART PUSH", push ? "ON" : "OFF");
+    snprintf(buf, sizeof buf, " %-22s%s", "REMOTE ACCESS", push ? "ON" : "OFF");
     osd_put(9, wifi_sel == n ? OSD_CHOSEN : OSD_TEXT, buf);
     osd_put(10, wifi_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT, scanning ? " LOOKING..." : " SCAN AGAIN");
     osd_put(11, wifi_sel == n + 2 ? OSD_CHOSEN : OSD_TEXT,
             forget_asked ? " A AGAIN: FORGET IT" : " FORGET THE NETWORK");
-    osd_put(12, OSD_NOTE, wifi_sel == n ? (push ? " ANYONE ON THE NETWORK CAN PUSH" : " TOOLS/CARTPUSH, OFF FOR SAFETY")
+    osd_put(12, OSD_NOTE, wifi_sel == n ? (push ? " OPEN TO ANYONE ON THE NETWORK" : " CARTPUSH, CONSOLE: OFF IS SAFE")
                                         : n ? " * NEEDS A PASSWORD" : "");
     osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
 }
@@ -1608,7 +1608,7 @@ static COLD void wifi_key(int k) {
             page = P_PASSWORD;
         }
     } else if ((k == '\r' || k == 'L' || k == 'R') && wifi_sel == n && wifi_usable()) {
-        uint8_t m[2] = { LINK_CTRL_PUSH, (menu_link->wifi & LINK_WIFI_PUSH) ? 0 : 1 };   // (shown once it's done)
+        uint8_t m[2] = { LINK_CTRL_REMOTE, (menu_link->wifi & LINK_WIFI_REMOTE) ? 0 : 1 };   // (shown once it's done)
         if (k == 'L') m[1] = 0;
         if (k == 'R') m[1] = 1;
         link_send(LINK_CTRL, m, 2);

@@ -38,7 +38,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 6
+#define FW_VERSION 7
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -170,19 +170,21 @@ static void on_uart_rx(void) {
 }
 
 static void command(void) {
-    if (rx.type == LINK_FILE) {
-        push_reply(rx.data, rx.len);
+    if (rx.type == LINK_FILE || rx.type == LINK_TERM) {
+        push_reply(rx.type, rx.data, rx.len);
         return;
     }
     if (rx.type != LINK_CTRL || rx.len < 1)
         return;
     switch (rx.data[0]) {
     case LINK_CTRL_FILE_MORE:
+    case LINK_CTRL_TERM_MORE:
         if (rx.len >= 3)
-            push_more((uint32_t)(rx.data[1] | rx.data[2] << 8));
+            push_more(rx.data[0] == LINK_CTRL_FILE_MORE ? LINK_FILE : LINK_TERM,
+                      (uint32_t)(rx.data[1] | rx.data[2] << 8));
         break;
     case LINK_CTRL_FILE_CLOSE:
-        push_close();
+        push_close(LINK_FILE);
         break;
     case LINK_CTRL_SLOT:
         if (rx.len >= 3)
@@ -220,7 +222,7 @@ static void command(void) {
     case LINK_CTRL_WIFI_FORGET:
         wifi_forget();
         break;
-    case LINK_CTRL_PUSH:
+    case LINK_CTRL_REMOTE:
         if (rx.len >= 2)
             wifi_set_push(rx.data[1] != 0);
         break;
@@ -369,6 +371,7 @@ static void tick(void) {
 int main(void) {
     set_sys_clock_khz(120000, true);
     stdio_init_all();
+    push_init();                                       // (printf to the log port too, once allowed)
     for (int s = 0; s < SOURCES; s++)
         slot_of[s] = -1;
     usbhost_start();

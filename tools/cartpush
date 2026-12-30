@@ -7,7 +7,7 @@
   tools/cartpush [--host HOST] --rm NAME...    remove carts, or empty folders
 
 HOST is the console's name or address on the network: retro-console.local unless --host or
-CARTPUSH_HOST says otherwise. The console needs a network chosen in its system menu (Wi-Fi). A
+CARTPUSH_HOST says otherwise. The console needs a network chosen and remote access on in its system menu (Wi-Fi). A
 running program is left for the launcher first. The I/O controller listens on TCP port 6502 and
 passes the bytes to the console, which answers as over USB serial (see tools/sdput)."""
 import importlib.machinery, importlib.util, os, sys

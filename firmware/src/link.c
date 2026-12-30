@@ -4,6 +4,9 @@
 
 #include <string.h>
 
+#include "pico/stdio.h"
+#include "pico/stdio/driver.h"
+
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/uart.h"
@@ -24,6 +27,7 @@ static uint32_t rd;                                    // bytes read so far (mod
 static link_rx __scratch_x("link") rx;
 static link_state st;
 static uint64_t last_packet;
+static stdio_driver_t term_driver;                     // (below)
 
 void link_init(void) {
     uart_init(LINK_UART, LINK_BAUD);
@@ -40,6 +44,54 @@ void link_init(void) {
     channel_config_set_dreq(&c, uart_get_dreq(LINK_UART, false));
     dma_channel_configure((uint)dma_ch, &c, ring, &uart_get_hw(LINK_UART)->dr,
                           dma_encode_endless_transfer_count(), true);
+    stdio_set_driver_enabled(&term_driver, true);   // (silent until a client connects)
+}
+
+// ---- the terminal over the network: an stdio driver beside USB's, so whatever the console prints
+// goes to a connected client too, and its keys come in as USB serial's do (getchar)
+
+#define TERM_BUF 256
+static uint8_t tbuf[TERM_BUF];
+static uint32_t t_head, t_tail, t_asked;
+static bool t_open;
+
+static void term_bytes(void) {
+    for (int i = 0; i < rx.len && t_head - t_tail < TERM_BUF; i++)
+        tbuf[t_head++ % TERM_BUF] = rx.data[i];
+    t_asked = rx.len > t_asked ? 0 : t_asked - rx.len;
+}
+
+static void term_out(const char *buf, int len) {
+    while (t_open && dma_ch >= 0 && len > 0) {
+        int n = len > 200 ? 200 : len;
+        uint8_t pkt[LINK_PAYLOAD_MAX + 4];
+        int size = link_encode(pkt, LINK_TERM, (const uint8_t *)buf, (uint8_t)n);
+        uart_write_blocking(LINK_UART, pkt, (size_t)size);
+        buf += n, len -= n;
+    }
+}
+
+static int term_in(char *buf, int len) {
+    int n = 0;
+    while (n < len && t_tail != t_head)
+        buf[n++] = (char)tbuf[t_tail++ % TERM_BUF];
+    return n ? n : PICO_ERROR_NO_DATA;
+}
+
+static stdio_driver_t term_driver = {
+    .out_chars = term_out,
+    .in_chars = term_in,
+#if PICO_STDIO_ENABLE_CRLF_SUPPORT
+    .crlf_enabled = PICO_STDIO_DEFAULT_CRLF,
+#endif
+};
+
+static void term_grant(void) {                         // a frame's worth of keys at a time (the ring)
+    if (!t_open || t_asked || t_head != t_tail)
+        return;
+    uint8_t m[3] = { LINK_CTRL_TERM_MORE, 64, 0 };
+    link_send(LINK_CTRL, m, 3);
+    t_asked = 64;
 }
 
 // ---- the cart push stream
@@ -177,12 +229,21 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
         if (f_open)
             file_bytes();
         break;
+    case LINK_TERM:
+        if (t_open)
+            term_bytes();
+        break;
     case LINK_CTRL:
         if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_OPEN) {
             f_open = true;
             f_head = f_tail = f_asked = 0;
         } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_CLOSE) {
             f_open = false;
+        } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_TERM_OPEN) {
+            t_open = true;
+            t_head = t_tail = t_asked = 0;
+        } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_TERM_CLOSE) {
+            t_open = false;
         } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
             st.version = rx.data[2];
         else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
@@ -213,7 +274,9 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.version = 0;
         st.wifi = LINK_WIFI_NO_RADIO;
         f_open = false;
+        t_open = false;
     }
+    term_grant();
     return &st;
 }
 

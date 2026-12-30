@@ -59,7 +59,7 @@ class Net:
         try:
             self.sock = socket.create_connection((host, port), timeout=10)
         except ConnectionRefusedError:
-            sys.exit(f'{PROG}: the console at {host} refused: turn on cart push in its system menu (Wi-Fi)')
+            sys.exit(f'{PROG}: the console at {host} refused: turn on remote access in its system menu (Wi-Fi)')
         except OSError as e:
             sys.exit(f'{PROG}: can\'t reach the console at {host} ({e.strerror or e})')
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)

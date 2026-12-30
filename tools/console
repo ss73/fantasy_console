@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""console: the console's serial terminal over Wi-Fi, as over its USB port, with no cable.
+
+  tools/console [--host HOST]        the console: what it prints, and keys to it (Ctrl keys too)
+  tools/console [--host HOST] --io   the I/O controller's own log (read only)
+
+Ctrl-] leaves. HOST is the console's name or address on the network: retro-console.local unless
+--host or CARTPUSH_HOST says otherwise. Remote access must be on in the console's system menu
+(Wi-Fi); the I/O controller listens on TCP port 6503 (the terminal) and 6504 (its log)."""
+import os, select, socket, sys, termios, tty
+
+TERM_PORT, LOG_PORT = 6503, 6504
+QUIT = 0x1D                                            # Ctrl-]
+
+
+def main():
+    args = sys.argv[1:]
+    host = os.environ.get('CARTPUSH_HOST', 'retro-console.local')
+    port = TERM_PORT
+    while args:
+        if args[0] == '--host' and len(args) > 1:
+            host, args = args[1], args[2:]
+        elif args[0] == '--io':
+            port, args = LOG_PORT, args[1:]
+        else:
+            sys.exit(__doc__)
+    try:
+        sock = socket.create_connection((host, port), timeout=5)
+    except ConnectionRefusedError:
+        sys.exit(f'console: {host} refused: turn on remote access in its system menu (Wi-Fi)')
+    except OSError as e:
+        sys.exit(f'console: can\'t reach {host} ({e.strerror or e})')
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.settimeout(None)
+    what = 'the I/O controller\'s log' if port == LOG_PORT else 'the console'
+    sys.stderr.write(f'[{what} at {host}; Ctrl-] leaves]\r\n')
+
+    fd = sys.stdin.fileno()
+    tty_in = os.isatty(fd)
+    saved = termios.tcgetattr(fd) if tty_in else None
+    try:
+        if tty_in:
+            tty.setraw(fd)
+        while True:
+            ready, _, _ = select.select([sock, fd], [], [])
+            if sock in ready:
+                data = sock.recv(4096)
+                if not data:
+                    sys.stderr.write('\r\n[the connection closed]\r\n')
+                    break
+                os.write(sys.stdout.fileno(), data)
+            if fd in ready:
+                keys = os.read(fd, 1024)
+                if not keys or (tty_in and QUIT in keys):
+                    break
+                if port == TERM_PORT:
+                    sock.sendall(keys)
+    finally:
+        if saved:
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        sock.close()
+    sys.stderr.write('\n')
+
+
+main()

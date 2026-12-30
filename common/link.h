@@ -21,6 +21,9 @@ enum {
     LINK_FILE = 0x04,       // both ways: bytes of a cart push session (tools/cartpush), as tools/sdput
                             // sends and the console answers over USB serial; towards the console only
                             // as many as it has granted (LINK_CTRL_FILE_MORE)
+    LINK_TERM = 0x05,       // both ways: the console's terminal over the network (tools/console): keys
+                            // towards the console (only as granted, LINK_CTRL_TERM_MORE), what it
+                            // prints back, as its USB serial port carries them
     LINK_CTRL = 0x10,       // both ways: a subtype byte, then its data
 };
 
@@ -36,7 +39,7 @@ enum {
     LINK_CTRL_PAIR = 0x04,  // console -> I/O: seconds to take new Bluetooth pads for (0 stops)
     LINK_CTRL_FORGET = 0x05, // console -> I/O: forget every paired Bluetooth pad
     LINK_CTRL_WIFI = 0x06,  // I/O -> console when it changes and every second: state (LINK_WIFI_*,
-                            // ORed with LINK_WIFI_SCANNING and LINK_WIFI_PUSH), signal (dBm, signed), IP address (4
+                            // ORed with LINK_WIFI_SCANNING and LINK_WIFI_REMOTE), signal (dBm, signed), IP address (4
                             // bytes, 0 when not connected), the length of the network's name, the name
     LINK_CTRL_WIFI_SCAN = 0x07, // console -> I/O: look for networks
     LINK_CTRL_WIFI_NETS = 0x08, // I/O -> console after a scan: for each network, strongest first (at
@@ -49,13 +52,17 @@ enum {
     LINK_CTRL_FILE_CLOSE = 0x0C, // both ways: the session is over (the client went, or the console
                             // ends it)
     LINK_CTRL_FILE_MORE = 0x0D, // console -> I/O: it can take this many more LINK_FILE bytes (16 bits)
-    LINK_CTRL_PUSH = 0x0E,  // console -> I/O: 1 allows cart push (the I/O controller listens), 0 not
+    LINK_CTRL_REMOTE = 0x0E, // console -> I/O: 1 allows remote access (cart push, the terminal, the
+                            // I/O log: the I/O controller listens), 0 not
+    LINK_CTRL_TERM_OPEN = 0x0F, // I/O -> console: a terminal client connected
+    LINK_CTRL_TERM_CLOSE = 0x10, // I/O -> console: it went
+    LINK_CTRL_TERM_MORE = 0x11, // console -> I/O: it can take this many more LINK_TERM bytes (16 bits)
 };
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
        LINK_WIFI_NOT_FOUND, LINK_WIFI_FAILED, LINK_WIFI_NO_RADIO };
 #define LINK_WIFI_SCANNING 0x80
-#define LINK_WIFI_PUSH 0x40                            // cart push is allowed
+#define LINK_WIFI_REMOTE 0x40                          // remote access is allowed
 #define LINK_NETS 7
 
 enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE,
@@ -63,7 +70,7 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 
-#define LINK_VERSION 4
+#define LINK_VERSION 5
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

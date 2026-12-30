@@ -27,7 +27,7 @@ typedef struct {
     uint32_t magic;
     char ssid[33];                                     // "": no network chosen
     char password[64];
-    uint8_t push;                                      // 1: cart push allowed (push.c); else not
+    uint8_t push;                                      // 1: remote access allowed (push.c); else not
 } stored;
 
 static stored net;
@@ -254,7 +254,7 @@ int wifi_status(uint8_t *p) {
         cyw43_wifi_get_rssi(&cyw43_state, &rssi);
     const ip4_addr_t *ip = netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]);
     uint32_t a = s == LINK_WIFI_CONNECTED ? ip4_addr_get_u32(ip) : 0;   // (network order)
-    p[n++] = (uint8_t)(s | (scanning ? LINK_WIFI_SCANNING : 0) | (net.push == 1 ? LINK_WIFI_PUSH : 0));
+    p[n++] = (uint8_t)(s | (scanning ? LINK_WIFI_SCANNING : 0) | (net.push == 1 ? LINK_WIFI_REMOTE : 0));
     p[n++] = (uint8_t)(int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi);
     p[n++] = (uint8_t)a, p[n++] = (uint8_t)(a >> 8), p[n++] = (uint8_t)(a >> 16), p[n++] = (uint8_t)(a >> 24);
     int len = (int)strlen(net.ssid);
@@ -270,7 +270,7 @@ void wifi_describe(char *buf, int size) {
     wifi_status(p);
     uint8_t s = p[0] & 0x3F;
     if (s == LINK_WIFI_CONNECTED)
-        snprintf(buf, (size_t)size, "%s, %s, %u.%u.%u.%u, %d dBm; cart push %s", names[s], net.ssid, p[2], p[3],
+        snprintf(buf, (size_t)size, "%s, %s, %u.%u.%u.%u, %d dBm; remote access %s", names[s], net.ssid, p[2], p[3],
                  p[4], p[5], (int8_t)p[1], net.push == 1 ? "on" : "off");
     else
         snprintf(buf, (size_t)size, "%s%s%s", s < 7 ? names[s] : "?", net.ssid[0] ? ", " : "", net.ssid);
