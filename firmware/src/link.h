@@ -53,6 +53,15 @@ uint32_t link_bad_packets(void);
 // UTC in milliseconds since 1970, with the time zone and summer time rule; false: no time from the
 // network yet. It keeps running if the I/O controller goes quiet or restarts.
 bool link_clock(uint64_t *utc_ms, int8_t *zone, uint8_t *dst);
+
+// The modem's connection over the I/O controller's Wi-Fi, as the machine's host_if net_* hooks
+// (emulator/src/core/machine.h): open returns -1 at once without a connected network
+int link_net_open(void *ctx, const char *host, int port);
+int link_net_state(void *ctx);                         // LINK_NET_*
+uint32_t link_net_send(void *ctx, const uint8_t *src, uint32_t len);
+uint32_t link_net_recv(void *ctx, uint8_t *dst, uint32_t max);
+void link_net_close(void *ctx);
+void link_net_describe(char *buf, int size);          // for the status line
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller
 
 // A cart push session (LINK_FILE): what a client on the network sends, as over USB serial. Bytes

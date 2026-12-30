@@ -2,6 +2,7 @@
 
 #include "link.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "pico/stdio.h"
@@ -179,6 +180,132 @@ static void wifi(void) {
     st.wifi_seq++;
 }
 
+// ---- the modem's connection (link.h, link_net_*): what the I/O controller has sent waits in n_buf
+// until the modem takes it (modem_service, once a frame). Grants go out as link_poll empties the
+// ring, never leaving more than NET_FRAME bytes on their way, so they always fit the DMA ring beside
+// the rest of the traffic: 128 bytes a frame, 7.7 KB/s
+
+#define NET_FRAME 128
+static uint8_t n_buf[2 * NET_FRAME];
+static uint16_t n_head, n_count;
+static uint8_t n_id, n_state;                          // LINK_NET_*
+static uint32_t n_asked;                               // granted to the I/O controller, not yet come
+static uint32_t n_room;                                // what it can take from us
+static uint32_t n_in, n_out, n_dropped;                // bytes from the link, to the modem, thrown away
+
+static void net_reset(void) {
+    n_head = n_count = 0;
+    n_asked = n_room = 0;
+}
+
+static void net_bytes(void) {
+    if (n_state != LINK_NET_CONNECTED)
+        return;                                        // (the end of an earlier connection)
+    n_in += rx.len;
+    for (int i = 0; i < rx.len; i++) {
+        if (n_count == sizeof n_buf) {
+            n_dropped++;
+            continue;
+        }
+        n_buf[(n_head + n_count) % sizeof n_buf] = rx.data[i];
+        n_count++;
+    }
+    n_asked = rx.len < n_asked ? n_asked - rx.len : 0;
+}
+
+static void net_ctrl(void) {
+    if (rx.data[0] == LINK_CTRL_NET_STATE && rx.len >= 3 && rx.data[1] == n_id && n_state != LINK_NET_IDLE &&
+        n_state != LINK_NET_CLOSED)
+        n_state = rx.data[2];
+    else if (rx.data[0] == LINK_CTRL_NET_ROOM && rx.len >= 3 && n_state == LINK_NET_CONNECTED)
+        n_room += (uint32_t)(rx.data[1] | rx.data[2] << 8);
+}
+
+int link_net_open(void *ctx, const char *host, int port) {
+    (void)ctx;
+    link_net_close(NULL);
+    if (!st.alive || st.version < 10 || (st.wifi & 0x3F) != LINK_WIFI_CONNECTED) {
+        printf("modem: %s\n", !st.alive ? "no I/O controller" : st.version < 10 ? "the I/O controller needs an update"
+                                                                              : "no network (the Wi-Fi page)");
+        return -1;                                     // (NO CARRIER at once)
+    }
+    printf("modem: dialling %s:%d\n", host, port);
+    uint8_t p[LINK_PAYLOAD_MAX];
+    int len = (int)strlen(host);
+    if (len > LINK_PAYLOAD_MAX - 4)
+        return -1;
+    n_id++;
+    net_reset();
+    n_state = LINK_NET_CONNECTING;
+    p[0] = LINK_CTRL_NET_OPEN, p[1] = n_id, p[2] = (uint8_t)port, p[3] = (uint8_t)(port >> 8);
+    memcpy(p + 4, host, (size_t)len);
+    link_send(LINK_CTRL, p, (uint8_t)(4 + len));
+    return 0;
+}
+
+int link_net_state(void *ctx) {
+    (void)ctx;
+    return n_state;
+}
+
+uint32_t link_net_send(void *ctx, const uint8_t *src, uint32_t len) {
+    (void)ctx;
+    if (n_state != LINK_NET_CONNECTED)
+        return 0;
+    uint32_t sent = 0;
+    while (sent < len && n_room) {
+        uint32_t n = len - sent;
+        if (n > n_room) n = n_room;
+        if (n > LINK_PAYLOAD_MAX) n = LINK_PAYLOAD_MAX;
+        link_send(LINK_NET, src + sent, (uint8_t)n);
+        sent += n;
+        n_room -= n;
+    }
+    return sent;
+}
+
+uint32_t link_net_recv(void *ctx, uint8_t *dst, uint32_t max) {
+    (void)ctx;
+    uint32_t got = 0;
+    while (got < max && n_count) {
+        dst[got++] = n_buf[n_head];
+        n_head = (uint16_t)((n_head + 1) % sizeof n_buf);
+        n_count--;
+    }
+    n_out += got;
+    return got;
+}
+
+static void net_grant(void) {                          // from link_poll, the ring just emptied
+    if (n_state != LINK_NET_CONNECTED)
+        return;
+    uint32_t n = NET_FRAME - n_asked, space = sizeof n_buf - n_count - n_asked;
+    if (n > space)
+        n = space;                                     // (the cart is reading slowly: n_buf is the limit)
+    if (n < 32)
+        return;
+    uint8_t p[3] = { LINK_CTRL_NET_MORE, (uint8_t)n, (uint8_t)(n >> 8) };
+    link_send(LINK_CTRL, p, sizeof p);
+    n_asked += n;
+}
+
+void link_net_describe(char *buf, int size) {
+    static const char *const names[] = { "idle", "connecting", "connected", "closed" };
+    snprintf(buf, (size_t)size, "link %s, %u buffered, %lu asked, room %lu; in %lu, out %lu, dropped %lu",
+             n_state < 4 ? names[n_state] : "?", n_count, (unsigned long)n_asked, (unsigned long)n_room,
+             (unsigned long)n_in, (unsigned long)n_out, (unsigned long)n_dropped);
+}
+
+void link_net_close(void *ctx) {
+    (void)ctx;
+    if (n_state != LINK_NET_IDLE) {
+        uint8_t c = LINK_CTRL_NET_CLOSE;
+        link_send(LINK_CTRL, &c, 1);
+    }
+    n_state = LINK_NET_IDLE;
+    net_reset();
+}
+
 static uint64_t clock_ms, clock_at;                  // UTC when the last time came, and time_us_64 then
 
 static void time_msg(void) {
@@ -258,6 +385,9 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
         if (t_open)
             term_bytes();
         break;
+    case LINK_NET:
+        net_bytes();
+        break;
     case LINK_CTRL:
         if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_OPEN) {
             f_open = true;
@@ -279,6 +409,8 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             nets();
         else if (rx.len >= 13 && rx.data[0] == LINK_CTRL_TIME)
             time_msg();
+        else if (rx.len >= 1 && rx.data[0] >= LINK_CTRL_NET_STATE && rx.data[0] <= LINK_CTRL_NET_ROOM)
+            net_ctrl();
         break;
     }
 }
@@ -302,8 +434,11 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.wifi = LINK_WIFI_NO_RADIO;
         f_open = false;
         t_open = false;
+        if (n_state == LINK_NET_CONNECTING || n_state == LINK_NET_CONNECTED)
+            n_state = LINK_NET_CLOSED;                 // (NO CARRIER)
     }
     term_grant();
+    net_grant();
     return &st;
 }
 

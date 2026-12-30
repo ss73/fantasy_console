@@ -24,6 +24,8 @@ enum {
     LINK_TERM = 0x05,       // both ways: the console's terminal over the network (tools/console): keys
                             // towards the console (only as granted, LINK_CTRL_TERM_MORE), what it
                             // prints back, as its USB serial port carries them
+    LINK_NET = 0x06,        // both ways: bytes of the modem's connection (ATDT), each way only as
+                            // many as the other side has granted (LINK_CTRL_NET_MORE, LINK_CTRL_NET_ROOM)
     LINK_CTRL = 0x10,       // both ways: a subtype byte, then its data
 };
 
@@ -64,6 +66,13 @@ enum {
                             // at most 0xFFFF)
     LINK_CTRL_ZONE = 0x13,  // console -> I/O: time zone, summer time rule, as in LINK_CTRL_TIME:
                             // kept in the I/O controller's flash with the network
+    LINK_CTRL_NET_OPEN = 0x14, // console -> I/O: connection number, port (16 bits), the host's name or
+                            // address (the rest): hangs up any connection and dials this one
+    LINK_CTRL_NET_STATE = 0x15, // I/O -> console when it changes: connection number, LINK_NET_*
+    LINK_CTRL_NET_CLOSE = 0x16, // console -> I/O: hang up
+    LINK_CTRL_NET_MORE = 0x17, // console -> I/O: it can take this many more LINK_NET bytes (16 bits)
+    LINK_CTRL_NET_ROOM = 0x18, // I/O -> console: it can take this many more LINK_NET bytes (16 bits);
+                            // the whole of its buffer is granted when the connection is made
 };
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
@@ -77,9 +86,10 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 
-enum { LINK_DST_NONE, LINK_DST_EU, LINK_DST_US };   // summer time: none, the EU's, the US's
+enum { LINK_DST_NONE, LINK_DST_EU, LINK_DST_US };
+enum { LINK_NET_IDLE, LINK_NET_CONNECTING, LINK_NET_CONNECTED, LINK_NET_CLOSED };   // (CLOSED: failed or ended)   // summer time: none, the EU's, the US's
 
-#define LINK_VERSION 6
+#define LINK_VERSION 7
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

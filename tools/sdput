@@ -180,8 +180,19 @@ def remove(port, lines, name):
 
 def to_launcher(port):
     port.write(b'\x18')                                # Ctrl-X: to the launcher
-    time.sleep(2.0)
-    port.flush_input()
+    time.sleep(1.0)
+    end = time.time() + 15                             # (leaving a cart and reading the card can take a while)
+    while time.time() < end:                           # there once a listing is answered
+        port.flush_input()
+        port.write(b'\x0c\n')
+        got, until = b'', time.time() + 2.0
+        while time.time() < until and b'DONE' not in got and b'ERR' not in got:
+            got += port.read()
+        if b'DONE' in got or b'ERR' in got:
+            time.sleep(0.2)
+            port.flush_input()
+            return
+    sys.exit(f'{PROG}: the console didn\'t come back to the launcher')
 
 
 def main(args=None, connect=Serial, doc=None):

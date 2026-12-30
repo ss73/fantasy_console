@@ -27,6 +27,7 @@
 #include "usbhost.h"
 #include "wifi.h"
 #include "ntp.h"
+#include "dial.h"
 #include "fwupdate.h"
 #include "push.h"
 #include "update.h"
@@ -42,7 +43,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 9
+#define FW_VERSION 10
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -178,6 +179,10 @@ static void command(void) {
         push_reply(rx.type, rx.data, rx.len);
         return;
     }
+    if (rx.type == LINK_NET) {
+        dial_bytes(rx.data, rx.len);
+        return;
+    }
     if (rx.type != LINK_CTRL || rx.len < 1)
         return;
     switch (rx.data[0]) {
@@ -229,6 +234,22 @@ static void command(void) {
     case LINK_CTRL_REMOTE:
         if (rx.len >= 2)
             wifi_set_push(rx.data[1] != 0);
+        break;
+    case LINK_CTRL_NET_OPEN:
+        if (rx.len >= 5) {
+            char host[64];
+            int len = rx.len - 4 < (int)sizeof host - 1 ? rx.len - 4 : (int)sizeof host - 1;
+            memcpy(host, rx.data + 4, (size_t)len);
+            host[len] = 0;
+            dial_open(rx.data[1], host, (uint16_t)(rx.data[2] | rx.data[3] << 8));
+        }
+        break;
+    case LINK_CTRL_NET_CLOSE:
+        dial_close();
+        break;
+    case LINK_CTRL_NET_MORE:
+        if (rx.len >= 3)
+            dial_more((uint32_t)(rx.data[1] | rx.data[2] << 8));
         break;
     case LINK_CTRL_ZONE:
         if (rx.len >= 3)
@@ -328,9 +349,11 @@ static void tick(void) {
         printf("usb: %s; D+ %s D- %s; RP2350 A%d\n", what, gpio_get(16) ? "low" : "high",
                gpio_get(17) ? "low" : "high", rp2350_chip_version());
         printf("bt: %s; slot 1: %s, slot 2: %s\n", radio, s1, s2);
-        char wifi[96];
+        char wifi[128];
         wifi_describe(wifi, sizeof wifi);
         printf("wifi: %s\n", wifi);
+        dial_describe(wifi, sizeof wifi);
+        printf("modem: %s\n", wifi);
         uint64_t ms;
         int8_t zone;
         uint8_t dst;
@@ -353,6 +376,7 @@ static void tick(void) {
     }
     wifi_poll();
     ntp_poll();
+    dial_poll(send);
     bt_poll();
     push_poll(send);
     update_poll();

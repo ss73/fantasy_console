@@ -17,7 +17,7 @@ endif()
 
 pico_sdk_init()
 
-add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/ntp.c src/push.c src/update.c
+add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/ntp.c src/dial.c src/push.c src/update.c
                ../common/fwupdate.c)
 # updates are tried before they are kept (common/fwupdate.h): the boot ROM boots an image so flagged
 # only for a flash update boot, and goes back to the old one unless it keeps itself

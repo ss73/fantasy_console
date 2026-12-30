@@ -899,7 +899,7 @@ static COLD void start(int which) {                    // at a frame start
     adir_len = 0;
     for (int h = 0; h < 4; h++)
         assets[h].open = false;
-    machine_set_network_allowed(&M, false);
+    machine_set_network_allowed(&M, which < 0);       // BASIC may use the modem; a cart says (HEAD)
     uint8_t boot = 0;                                  // 0: the kernal starts BASIC
     int personality = which >= 0 ? cart_personality(which) : 0;
     bool is_lua = personality == 1;
@@ -913,7 +913,9 @@ static COLD void start(int which) {                    // at a frame start
             uint32_t len = le32(d + pos + 4);
             if (len > n - pos - 8)
                 break;
-            if (!memcmp(tag, "ROM ", 4)) {
+            if (!memcmp(tag, "HEAD", 4) && len >= 7) {
+                machine_set_network_allowed(&M, (c[6] & 1) != 0);   // the network flag
+            } else if (!memcmp(tag, "ROM ", 4)) {
                 cart_rom = c;
                 cart_rom_len = len;
                 boot = 1;
@@ -1326,12 +1328,18 @@ static COLD void dump_text(void) {
     dump_menu();
     if (!(v->dc_ctrl & 0x04) || (v->layer[1].config & 0x04))   // layer 1 off, or not tiles
         return;
-    uint32_t map = (uint32_t)v->layer[1].map_base * 512;
+    const vdp_layer *l = &v->layer[1];
+    uint32_t map = (uint32_t)l->map_base * 512;
+    // as the screen shows it: from the scrolled-to tile, the map wrapping (vdp_render.c)
+    int tshift = (l->config & 8) ? 4 : 3;
+    int mapw = 32 << ((l->config >> 4) & 3), maph = 32 << ((l->config >> 6) & 3);
+    int top = l->scroll_y >> tshift, left = l->scroll_x >> tshift;
     printf("\n--- layer 1 text ---\n");
     for (int row = 0; row < 30; row++) {
         char line[41];
         for (int col = 0; col < 40; col++) {
-            uint8_t c = v->vram[(map + (uint32_t)(row * 64 + col) * 2) & (VRAM_SIZE - 1)];
+            int r = (top + row) & (maph - 1), k = (left + col) & (mapw - 1);
+            uint8_t c = v->vram[(map + (uint32_t)(r * mapw + k) * 2) & (VRAM_SIZE - 1)];
             line[col] = c >= 32 && c < 127 ? (char)c : c ? '.' : ' ';
         }
         int n = 40;
@@ -2548,6 +2556,12 @@ static COLD void status(void) {
                    (unsigned long)link_bad_packets());
         else
             printf("link: no I/O controller\n");
+        char net[128];
+        link_net_describe(net, sizeof net);
+        printf("cpu: pc $%04x%s%s, irq status $%02x enable $%02x; modem: %s%s, rx %u, tx %u; %s\n", M.cpu.pc,
+               M.cpu.waiting ? ", waiting" : "", M.cpu.stopped ? ", stopped" : "", M.irq_status, M.irq_enable,
+               M.mdm.command_mode ? "command mode" : "data", M.mdm.carrier ? ", carrier" : "", M.mdm.rx_count,
+               M.mdm.tx_count, net);
         printf("%s\n", storage_status());
     }
     if (show_status && lua_mode)
@@ -2577,6 +2591,11 @@ COLD void console_init(void) {
     h.file_read = file_read;
     h.file_write = file_write;
     h.file_close = file_close;
+    h.net_open = link_net_open;                        // the modem, through the I/O controller's Wi-Fi
+    h.net_state = link_net_state;
+    h.net_send = link_net_send;
+    h.net_recv = link_net_recv;
+    h.net_close = link_net_close;
     sd_idle = keep_ahead;
     for (int c = 0; c < 64; c++)                       // the menu's characters, where core 1 can read them
         memcpy(osd_font[c], &console_font[(32 + c) * 8], 8);
