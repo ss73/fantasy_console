@@ -1,5 +1,5 @@
 // lwIP for the I/O controller's Wi-Fi: no OS, polled from core 0's loop (pico_cyw43_arch_lwip_poll),
-// IPv4 with DHCP and DNS, TCP for the modem and cart push, UDP for NTP. Based on the Pico W
+// IPv4 with DHCP and DNS, TCP for the modem and cart push, UDP for NTP, mDNS for the name. Based on the Pico W
 // examples' common settings.
 #pragma once
 
@@ -38,3 +38,10 @@
 #define MEMP_STATS 0
 #define LINK_STATS 0
 #define LWIP_STATS 0
+
+// mDNS: the console answers to retro-console.local (tools/cartpush finds it so)
+#define LWIP_MDNS_RESPONDER 1
+#define LWIP_IGMP 1
+#define LWIP_NUM_NETIF_CLIENT_DATA 1
+#define MDNS_RESP_USENETIF_EXTCALLBACK 1
+#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 3)

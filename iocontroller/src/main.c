@@ -25,6 +25,8 @@
 #include "bt.h"
 #include "usbhost.h"
 #include "wifi.h"
+#include "push.h"
+#include "hardware/irq.h"
 
 #define LINK_UART uart1
 #define LINK_TX 4
@@ -36,7 +38,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 5
+#define FW_VERSION 6
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -152,10 +154,36 @@ static int device_list(uint8_t *p) {
 
 static link_rx rx;
 
+// The link from the console, by interrupt into a ring, as a cart push session's answers can come
+// faster than the 1 ms loop would take them out of the UART's 32-byte FIFO
+#define RX_RING 1024
+static uint8_t rx_ring[RX_RING];
+static volatile uint32_t rx_head;
+static uint32_t rx_tail;
+
+static void on_uart_rx(void) {
+    while (uart_is_readable(LINK_UART)) {
+        uint8_t b = (uint8_t)uart_getc(LINK_UART);
+        if (rx_head - rx_tail < RX_RING)               // (full: dropped; the CRC throws the packet away)
+            rx_ring[rx_head++ % RX_RING] = b;
+    }
+}
+
 static void command(void) {
+    if (rx.type == LINK_FILE) {
+        push_reply(rx.data, rx.len);
+        return;
+    }
     if (rx.type != LINK_CTRL || rx.len < 1)
         return;
     switch (rx.data[0]) {
+    case LINK_CTRL_FILE_MORE:
+        if (rx.len >= 3)
+            push_more((uint32_t)(rx.data[1] | rx.data[2] << 8));
+        break;
+    case LINK_CTRL_FILE_CLOSE:
+        push_close();
+        break;
     case LINK_CTRL_SLOT:
         if (rx.len >= 3)
             move(rx.data[1], rx.data[2] - 1);
@@ -191,6 +219,10 @@ static void command(void) {
     }
     case LINK_CTRL_WIFI_FORGET:
         wifi_forget();
+        break;
+    case LINK_CTRL_PUSH:
+        if (rx.len >= 2)
+            wifi_set_push(rx.data[1] != 0);
         break;
     }
 }
@@ -231,8 +263,8 @@ static void tick(void) {
             snes_here = (uint8_t)(here ? snes_here | (1u << p) : snes_here & ~(1u << p));
         }
     }
-    while (uart_is_readable(LINK_UART))                // the console's commands
-        if (link_feed(&rx, (uint8_t)uart_getc(LINK_UART)))
+    while (rx_tail != rx_head)                         // the console's commands
+        if (link_feed(&rx, rx_ring[rx_tail++ % RX_RING]))
             command();
     bool here[SOURCES];
     uint16_t buttons[SOURCES];
@@ -293,6 +325,7 @@ static void tick(void) {
     }
     wifi_poll();
     bt_poll();
+    push_poll(send);
     uint8_t ws[48];
     ws[0] = LINK_CTRL_WIFI;
     int ws_len = 1 + wifi_status(ws + 1);
@@ -343,6 +376,9 @@ int main(void) {
     gpio_set_function(LINK_TX, GPIO_FUNC_UART);
     gpio_set_function(LINK_RX, GPIO_FUNC_UART);
     gpio_pull_up(LINK_RX);                             // idle high with no console wired
+    irq_set_exclusive_handler(UART1_IRQ, on_uart_rx);
+    irq_set_enabled(UART1_IRQ, true);
+    uart_set_irq_enables(LINK_UART, true, false);
 
     sm = (uint)pio_claim_unused_sm(pio, true);
     uint offset = pio_add_program(pio, &snes_program);

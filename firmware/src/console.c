@@ -35,6 +35,7 @@
 
 #include <ctype.h>
 #include <stddef.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1531,6 +1532,8 @@ static COLD void wifi_join(const char *ssid, const char *password) {
     memset(p, 0, sizeof p);
 }
 
+#define WIFI_ROWS 6                                    // networks shown
+
 static COLD bool wifi_usable(void) {
     return menu_link && menu_link->alive && menu_link->version >= 5;
 }
@@ -1538,10 +1541,11 @@ static COLD bool wifi_usable(void) {
 static COLD void wifi_draw(void) {
     const link_state *ls = menu_link;
     char buf[64];
-    int n = wifi_usable() ? ls->nets : 0;
-    if (wifi_sel >= n + 2)
-        wifi_sel = (int8_t)(n + 1);
-    uint8_t s = ls ? ls->wifi & 0x7F : LINK_WIFI_NO_RADIO;
+    int n = wifi_usable() ? (ls->nets < WIFI_ROWS ? ls->nets : WIFI_ROWS) : 0;
+    if (wifi_sel >= n + 3)
+        wifi_sel = (int8_t)(n + 2);
+    uint8_t s = ls ? ls->wifi & 0x3F : LINK_WIFI_NO_RADIO;
+    bool push = ls && (ls->wifi & LINK_WIFI_PUSH);
     bool scanning = (ls && (ls->wifi & LINK_WIFI_SCANNING)) || (scan_asked && ls && ls->nets_seq == scan_seq);
     const char *ssid = ls ? ls->wifi_ssid : "";
     osd_put(0, OSD_HEADING, "             WI-FI");
@@ -1561,7 +1565,7 @@ static COLD void wifi_draw(void) {
     else
         buf[0] = 0;
     osd_put(2, OSD_NOTE, buf);
-    for (int r = 0; r < LINK_NETS; r++) {
+    for (int r = 0; r < WIFI_ROWS; r++) {
         if (r >= n) {
             osd_put(3 + r, OSD_NOTE, r ? "" : !wifi_usable() ? "" : scanning ? " LOOKING FOR NETWORKS..." :
                                                                          " NO NETWORKS FOUND");
@@ -1572,15 +1576,18 @@ static COLD void wifi_draw(void) {
         snprintf(buf, sizeof buf, " %-22.22s %-4s %s", w->ssid, bars, w->secured ? "*" : "");
         osd_put_case(3 + r, r == wifi_sel ? OSD_CHOSEN : OSD_TEXT, buf);
     }
-    osd_put(10, wifi_sel == n ? OSD_CHOSEN : OSD_TEXT, scanning ? " LOOKING..." : " SCAN AGAIN");
-    osd_put(11, wifi_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT,
+    snprintf(buf, sizeof buf, " %-22s%s", "CART PUSH", push ? "ON" : "OFF");
+    osd_put(9, wifi_sel == n ? OSD_CHOSEN : OSD_TEXT, buf);
+    osd_put(10, wifi_sel == n + 1 ? OSD_CHOSEN : OSD_TEXT, scanning ? " LOOKING..." : " SCAN AGAIN");
+    osd_put(11, wifi_sel == n + 2 ? OSD_CHOSEN : OSD_TEXT,
             forget_asked ? " A AGAIN: FORGET IT" : " FORGET THE NETWORK");
-    osd_put(12, OSD_NOTE, n ? " * NEEDS A PASSWORD" : "");
+    osd_put(12, OSD_NOTE, wifi_sel == n ? (push ? " ANYONE ON THE NETWORK CAN PUSH" : " TOOLS/CARTPUSH, OFF FOR SAFETY")
+                                        : n ? " * NEEDS A PASSWORD" : "");
     osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
 }
 
 static COLD void wifi_key(int k) {
-    int n = wifi_usable() ? menu_link->nets : 0, lines = n + 2;
+    int n = wifi_usable() ? (menu_link->nets < WIFI_ROWS ? menu_link->nets : WIFI_ROWS) : 0, lines = n + 3;
     if (k != '\r')
         forget_asked = false;
     if (k == 'U') {
@@ -1600,7 +1607,12 @@ static COLD void wifi_key(int k) {
             kb_r = kb_c = 0;
             page = P_PASSWORD;
         }
-    } else if (k == '\r' && wifi_sel == n) {
+    } else if ((k == '\r' || k == 'L' || k == 'R') && wifi_sel == n && wifi_usable()) {
+        uint8_t m[2] = { LINK_CTRL_PUSH, (menu_link->wifi & LINK_WIFI_PUSH) ? 0 : 1 };   // (shown once it's done)
+        if (k == 'L') m[1] = 0;
+        if (k == 'R') m[1] = 1;
+        link_send(LINK_CTRL, m, 2);
+    } else if (k == '\r' && wifi_sel == n + 1) {
         wifi_command(LINK_CTRL_WIFI_SCAN);
     } else if (k == '\r' && wifi_usable()) {
         if (forget_asked)
@@ -1705,7 +1717,7 @@ static COLD void password_key(int k) {                 // the pad on the on-scre
 static COLD const char *wifi_summary(void) {           // for the menu's Wi-Fi line
     if (!wifi_usable())
         return "-";
-    switch (menu_link->wifi & 0x7F) {
+    switch (menu_link->wifi & 0x3F) {
     case LINK_WIFI_CONNECTED: return menu_link->wifi_ssid;
     case LINK_WIFI_CONNECTING: return "JOINING";
     case LINK_WIFI_BAD_PASSWORD: return "WRONG PASSWORD";
@@ -1973,10 +1985,57 @@ static COLD void link_mouse(int dx, int dy, int wheel, uint8_t buttons) {   // a
         machine_mouse_event(&M, dx, dy, wheel, buttons);
 }
 
+// Where the commands below (Ctrl-U, Ctrl-R, Ctrl-L, Ctrl-G) come from and their answers go: USB
+// serial (tools/sdput), or a cart push client on the network through the I/O controller
+// (tools/cartpush), which sends and gets the very same bytes
+enum { SRC_SERIAL, SRC_NET };
+static uint8_t src;
+
+static COLD void reply(const char *fmt, ...) {
+    char buf[96];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n < 0)
+        return;
+    if (n >= (int)sizeof buf)
+        n = (int)sizeof buf - 1;
+    if (src == SRC_NET)
+        link_file_write((const uint8_t *)buf, n);
+    else
+        fwrite(buf, 1, (size_t)n, stdout);
+}
+
 // Ctrl-U in the launcher: a cart from the computer into /carts on the card (tools/sdput). It sends
 // "NAME\nSIZE\n"; the console answers "OK" or "ERR reason", then takes the bytes in 4 KB blocks,
 // answering "." after writing each, and "DONE" (or "ERR reason") at the end.
+// A cart push client's bytes are asked for ahead: up to 480 while a block is read (what the block
+// still needs, never more, so none is still coming while the card is written and the link isn't
+// polled), else 64 (a command's line)
+static uint32_t net_need;                              // bytes the block being read still needs
+
 static COLD int get_timed(void) {                     // a byte, or -1 after 2 s without one
+    if (src == SRC_NET) {                              // a cart push client: as fast as it comes
+        uint64_t until = time_us_64() + 2000000, kept = 0;
+        while (time_us_64() < until && link_file_open()) {
+            link_poll(NULL, NULL);
+            int ch = link_file_getc();
+            if (ch >= 0) {
+                if (net_need)
+                    net_need--;
+                return ch;
+            }
+            int target = net_need ? (net_need < 480 ? (int)net_need : 480) : 64, pending = link_file_pending();
+            if (pending <= target / 2)                 // (in pieces of half or more, not byte by byte)
+                link_file_grant(target - pending);
+            if (time_us_64() - kept > 1000) {
+                keep_ahead();
+                kept = time_us_64();
+            }
+        }
+        return -1;
+    }
     for (int i = 0; i < 2000; i++) {
         int ch = getchar_timeout_us(1000);
         if (ch >= 0)
@@ -2003,13 +2062,16 @@ static COLD bool get_line(char *buf, int max) {
 static COLD bool fill_from_serial(uint8_t *buf, uint32_t n, void *ctx) {
     uint32_t *done = ctx;
     if (*done) {                                       // the block before this one is written
-        printf(".\n");
+        reply(".\n");
         stdio_flush();
     }
+    net_need = src == SRC_NET ? n : 0;
     for (uint32_t i = 0; i < n; i++) {
         int ch = get_timed();
-        if (ch < 0)
+        if (ch < 0) {
+            net_need = 0;
             return false;
+        }
         buf[i] = (uint8_t)ch;
     }
     *done += n;
@@ -2026,21 +2088,21 @@ static COLD void receive_file(void) {
     char name[CART_PATH_MAX + 1], size_s[16];
     keep_ahead();
     if (!get_line(name, sizeof name) || !get_line(size_s, sizeof size_s)) {
-        printf("ERR no name and size\n");
+        reply("ERR no name and size\n");
         return;
     }
     uint32_t size = (uint32_t)strtoul(size_s, NULL, 10), done = 0;
     if (!size) {
-        printf("ERR empty file\n");
+        reply("ERR empty file\n");
         return;
     }
-    printf("OK\n");
+    reply("OK\n");
     stdio_flush();
     const char *err = storage_put_cart(name, size, &console_vdp.vram[STAGING], fill_from_serial, &done);
     if (err)
-        printf("ERR %s\n", err);
+        reply("ERR %s\n", err);
     else
-        printf("DONE\n");
+        reply("DONE\n");
     stdio_flush();
     want = -2;                                         // the launcher again, with the new list
 }
@@ -2052,14 +2114,14 @@ static COLD void remove_file(void) {
     char name[CART_PATH_MAX + 1];
     keep_ahead();
     if (!get_line(name, sizeof name)) {
-        printf("ERR no name\n");
+        reply("ERR no name\n");
         return;
     }
     const char *err = storage_remove_cart(name);
     if (err)
-        printf("ERR %s\n", err);
+        reply("ERR %s\n", err);
     else
-        printf("DONE\n");
+        reply("DONE\n");
     stdio_flush();
     want = -2;                                         // the launcher again, with the new list
 }
@@ -2067,9 +2129,9 @@ static COLD void remove_file(void) {
 static COLD void list_entry(void *ctx, const char *name, uint32_t size, const uint8_t head[128], bool is_folder) {
     (void)ctx, (void)head;
     if (is_folder)
-        printf("DIR %s\n", name);
+        reply("DIR %s\n", name);
     else
-        printf("FILE %s %lu\n", name, (unsigned long)size);
+        reply("FILE %s %lu\n", name, (unsigned long)size);
     keep_ahead();
 }
 
@@ -2077,14 +2139,60 @@ static COLD void list_files(void) {
     char folder[FOLDER_MAX + 2];
     keep_ahead();
     if (!get_line(folder, sizeof folder)) {
-        printf("ERR no folder\n");
+        reply("ERR no folder\n");
         return;
     }
     if (!storage_mount() || storage_list_carts(folder, list_entry, NULL) < 0)
-        printf("ERR no such folder (or no card)\n");
+        reply("ERR no such folder (or no card)\n");
     else
-        printf("DONE\n");
+        reply("DONE\n");
     stdio_flush();
+}
+
+// Ctrl-G: "NAME\n", a cart to start (sdput and cartpush --run), as BASIC's CART"name" finds it;
+// answered "DONE" or "ERR reason"
+static COLD void run_file(void) {
+    char name[CART_PATH_MAX + 1];
+    keep_ahead();
+    if (!get_line(name, sizeof name)) {
+        reply("ERR no name\n");
+        return;
+    }
+    menu_show(false);
+    if (start_program(NULL, name) == 0)
+        reply("DONE\n");
+    else
+        reply("ERR no such cart\n");
+    stdio_flush();
+}
+
+// What a cart push client sends, taken between frames as USB serial's keys are; only the commands
+// count (Ctrl-X to the launcher first, then Ctrl-U, Ctrl-R, Ctrl-L, Ctrl-G)
+static COLD void poll_net(void) {
+    if (!link_file_open())
+        return;
+    if (link_file_pending() == 0)
+        link_file_grant(64);                           // (a frame's worth: the ring is drained once a frame)
+    int ch;
+    while ((ch = link_file_getc()) >= 0) {
+        src = SRC_NET;
+        if (ch == 0x18) {
+            menu_show(false);
+            want = -2;
+        } else if (ch == 0x15 || ch == 0x12 || ch == 0x0C) {
+            if (!in_launcher || want != -3)
+                reply("ERR not in the launcher yet\n");
+            else if (ch == 0x15)
+                receive_file();
+            else if (ch == 0x12)
+                remove_file();
+            else
+                list_files();
+        } else if (ch == 0x07) {
+            run_file();
+        }
+        src = SRC_SERIAL;
+    }
 }
 
 static COLD void poll_keys(void) {
@@ -2109,6 +2217,10 @@ static COLD void poll_keys(void) {
         }
         if (ch == 0x0C && in_launcher) {                // Ctrl-L: what a folder holds
             list_files();
+            continue;
+        }
+        if (ch == 0x07) {                              // Ctrl-G: start a cart
+            run_file();
             continue;
         }
         if (ch == 27) {
@@ -2336,6 +2448,7 @@ void console_run(void) {
     for (;;) {
         frames++;
         poll_keys();
+        poll_net();
         if (save_dirty)
             write_save();
         if (want != -3) {

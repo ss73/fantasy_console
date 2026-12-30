@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """sdput: copies carts onto the console's microSD card, through the console's USB serial port.
 
-  tools/sdput [--to FOLDER] FILE...     copy carts (.cart or .sid) to the card
+  tools/sdput [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the card; --run starts
+                                              the last one
   tools/sdput --ls [FOLDER]             list /carts, or one of its folders
   tools/sdput --rm NAME...              remove carts (NAME as --ls shows it: game.cart, sid/tune.sid),
                                         or empty folders
+
+tools/cartpush does the same over Wi-Fi.
 
 A running program is left for the launcher first. Each file goes to /carts, or to /carts/FOLDER
 (made if it isn't there), under its own name, replacing any cart of that name once it has arrived
@@ -12,31 +15,80 @@ whole. Close any terminal (screen) on the port first.
 The protocol (firmware/src/console.c, receive_file): Ctrl-U, "NAME\\nSIZE\\n", then the bytes in
 4 KB blocks, each acknowledged with "." once written; "OK", "DONE" or "ERR reason" in between.
 Ctrl-R "NAME\\n" removes, answered "DONE" or "ERR reason"; Ctrl-L "FOLDER\\n" lists, answered with
-"FILE NAME SIZE" and "DIR NAME" lines, then "DONE" or "ERR reason"."""
-import os, subprocess, sys, termios, time
+"FILE NAME SIZE" and "DIR NAME" lines, then "DONE" or "ERR reason"; Ctrl-G "NAME\\n" starts a cart,
+answered "DONE" or "ERR reason"."""
+import os, select, socket, subprocess, sys, termios, time
 
 BLOCK = 4096
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def open_port():
-    port = subprocess.run([os.path.join(HERE, 'pico-port'), 'Retro Console'],
-                          capture_output=True, text=True).stdout.strip()
-    if not port:
-        sys.exit('sdput: the console is not connected')
-    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
-    attr = termios.tcgetattr(fd)
-    attr[0] = attr[1] = attr[3] = 0
-    attr[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-    attr[6][termios.VMIN] = 0
-    attr[6][termios.VTIME] = 1                         # reads return after 0.1 s without data
-    termios.tcsetattr(fd, termios.TCSANOW, attr)
-    return fd
+PROG = 'sdput'
+
+
+class Serial:
+    """The console's USB serial port."""
+    def __init__(self):
+        port = subprocess.run([os.path.join(HERE, 'pico-port'), 'Retro Console'],
+                              capture_output=True, text=True).stdout.strip()
+        if not port:
+            sys.exit(f'{PROG}: the console is not connected')
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+        attr = termios.tcgetattr(self.fd)
+        attr[0] = attr[1] = attr[3] = 0
+        attr[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attr[6][termios.VMIN] = 0
+        attr[6][termios.VTIME] = 1                     # reads return after 0.1 s without data
+        termios.tcsetattr(self.fd, termios.TCSANOW, attr)
+
+    def write(self, data):
+        os.write(self.fd, data)
+
+    def read(self):
+        return os.read(self.fd, 4096)
+
+    def flush_input(self):
+        termios.tcflush(self.fd, termios.TCIFLUSH)
+
+    streams = False                                    # each 4 KB block waits for the console's "."
+
+
+class Net:
+    """The console on the network: the I/O controller's cart push port (tools/cartpush)."""
+    def __init__(self, host, port=6502):
+        try:
+            self.sock = socket.create_connection((host, port), timeout=10)
+        except ConnectionRefusedError:
+            sys.exit(f'{PROG}: the console at {host} refused: turn on cart push in its system menu (Wi-Fi)')
+        except OSError as e:
+            sys.exit(f'{PROG}: can\'t reach the console at {host} ({e.strerror or e})')
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+    def write(self, data):
+        self.sock.sendall(data)
+
+    def read(self):
+        r, _, _ = select.select([self.sock], [], [], 0.1)
+        if not r:
+            return b''
+        data = self.sock.recv(4096)
+        if not data:
+            sys.exit(f'{PROG}: the console closed the connection')
+        return data
+
+    def flush_input(self):
+        while self.read():
+            pass
+
+    # The whole file at once, the "." answers checked as they come: the I/O controller forwards
+    # only what the console has room for and TCP holds the rest back, so waiting for each block
+    # would only add a network round trip per 4 KB
+    streams = True
 
 
 class Lines:
-    def __init__(self, fd):
-        self.fd, self.buf = fd, b''
+    def __init__(self, port):
+        self.port, self.buf = port, b''
 
     def expect(self, *words, timeout=10.0):
         """The first line starting with one of words (status output and the like are skipped)."""
@@ -47,42 +99,54 @@ class Lines:
                 text = line.decode(errors='replace').strip()
                 if text.startswith(words):
                     return text
-            self.buf += os.read(self.fd, 4096)
-        sys.exit(f'sdput: no answer from the console (is it showing the launcher?)')
+            self.buf += self.port.read()
+        sys.exit(f'{PROG}: no answer from the console (is it showing the launcher?)')
 
 
-def put(fd, lines, path, folder):
+def put(port, lines, path, folder):
     name = os.path.basename(path)
     if folder:
         name = f'{folder}/{name}'
     data = open(path, 'rb').read()
-    os.write(fd, b'\x15' + f'{name}\n{len(data)}\n'.encode())
+    port.write(b'\x15' + f'{name}\n{len(data)}\n'.encode())
     answer = lines.expect('OK', 'ERR')
     if answer != 'OK':
-        sys.exit(f'sdput: {name}: {answer[4:]}')
+        sys.exit(f'{PROG}: {name}: {answer[4:]}')
     t0 = time.time()
+    if port.streams:
+        port.write(data)
     for pos in range(0, len(data), BLOCK):
-        os.write(fd, data[pos:pos + BLOCK])
+        if not port.streams:
+            port.write(data[pos:pos + BLOCK])
         if pos + BLOCK < len(data):
             answer = lines.expect('.', 'ERR', timeout=30)
             if answer != '.':
-                sys.exit(f'sdput: {name}: {answer[4:]}')
+                sys.exit(f'{PROG}: {name}: {answer[4:]}')
         print(f'\r{name}: {min(pos + BLOCK, len(data)) // 1024} of {len(data) // 1024} KB', end='', flush=True)
     answer = lines.expect('DONE', 'ERR', timeout=30)
     if answer != 'DONE':
-        sys.exit(f'\nsdput: {name}: {answer[4:]}')
+        sys.exit(f'\n{PROG}: {name}: {answer[4:]}')
     print(f'\r{name}: {len(data) // 1024} KB in {time.time() - t0:.1f} s')
     time.sleep(1.0)                                    # the launcher comes back with the new list
+    return name
 
 
-def listing(fd, lines, folder):
-    os.write(fd, b'\x0c' + f'{folder}\n'.encode())
+def run(port, lines, name):
+    port.write(b'\x07' + f'{name}\n'.encode())
+    answer = lines.expect('DONE', 'ERR')
+    if answer != 'DONE':
+        sys.exit(f'{PROG}: {name}: {answer[4:]}')
+    print(f'{name}: started')
+
+
+def listing(port, lines, folder):
+    port.write(b'\x0c' + f'{folder}\n'.encode())
     while True:
         line = lines.expect('FILE ', 'DIR ', 'DONE', 'ERR')
         if line == 'DONE':
             return
         if line.startswith('ERR'):
-            sys.exit(f'sdput: {folder or "/carts"}: {line[4:]}')
+            sys.exit(f'{PROG}: {folder or "/carts"}: {line[4:]}')
         if line.startswith('DIR '):
             print(f'{line[4:]}/')
         else:
@@ -90,44 +154,55 @@ def listing(fd, lines, folder):
             print(f'{name:40} {int(size) // 1024:6} KB')
 
 
-def remove(fd, lines, name):
-    os.write(fd, b'\x12' + f'{name}\n'.encode())
+def remove(port, lines, name):
+    port.write(b'\x12' + f'{name}\n'.encode())
     answer = lines.expect('DONE', 'ERR')
     if answer != 'DONE':
-        sys.exit(f'sdput: {name}: {answer[4:]}')
+        sys.exit(f'{PROG}: {name}: {answer[4:]}')
     print(f'{name}: removed')
     time.sleep(1.0)                                    # the launcher comes back with the new list
 
 
-def main():
-    args, folder = sys.argv[1:], ''
+def to_launcher(port):
+    port.write(b'\x18')                                # Ctrl-X: to the launcher
+    time.sleep(2.0)
+    port.flush_input()
+
+
+def main(args=None, connect=Serial, doc=None):
+    args, folder, start = list(sys.argv[1:] if args is None else args), '', False
+    doc = doc or __doc__
     if args[:1] in (['--ls'], ['--rm']):
         if args[0] == '--rm' and len(args) < 2 or args[0] == '--ls' and len(args) > 2:
-            sys.exit(__doc__)
-        fd = open_port()
-        lines = Lines(fd)
-        os.write(fd, b'\x18')
-        time.sleep(2.0)
-        termios.tcflush(fd, termios.TCIFLUSH)
+            sys.exit(doc)
+        port = connect()
+        lines = Lines(port)
+        to_launcher(port)
         if args[0] == '--ls':
-            listing(fd, lines, args[1].strip('/') if len(args) > 1 else '')
+            listing(port, lines, args[1].strip('/') if len(args) > 1 else '')
         else:
             for name in args[1:]:
-                remove(fd, lines, name.strip('/'))
+                remove(port, lines, name.strip('/'))
         return
-    if args[:1] == ['--to'] and len(args) >= 2:
+    while args[:1] in (['--to'], ['--run']):
+        if args[0] == '--run':
+            start, args = True, args[1:]
+            continue
+        if len(args) < 2:
+            sys.exit(doc)
         folder, args = args[1].strip('/'), args[2:]
         if '/' in folder or not folder or len(folder) > 31:
-            sys.exit('sdput: a folder is one name of up to 31 characters, inside /carts')
+            sys.exit(f'{PROG}: a folder is one name of up to 31 characters, inside /carts')
     if not args:
-        sys.exit(__doc__)
-    fd = open_port()
-    lines = Lines(fd)
-    os.write(fd, b'\x18')                              # Ctrl-X: to the launcher
-    time.sleep(2.0)
-    termios.tcflush(fd, termios.TCIFLUSH)
+        sys.exit(doc)
+    port = connect()
+    lines = Lines(port)
+    to_launcher(port)
+    name = None
     for path in args:
-        put(fd, lines, path, folder)
+        name = put(port, lines, path, folder)
+    if start:
+        run(port, lines, name)
 
 
 if __name__ == '__main__':

@@ -42,6 +42,59 @@ void link_init(void) {
                           dma_encode_endless_transfer_count(), true);
 }
 
+// ---- the cart push stream
+
+#define FILE_BUF 512
+static uint8_t fbuf[FILE_BUF];
+static uint32_t f_head, f_tail;                        // bytes in fbuf: f_head - f_tail
+static uint32_t f_asked;                               // granted and not yet come
+static bool f_open;
+
+static void file_bytes(void) {
+    for (int i = 0; i < rx.len && f_head - f_tail < FILE_BUF; i++)
+        fbuf[f_head++ % FILE_BUF] = rx.data[i];
+    f_asked = rx.len > f_asked ? 0 : f_asked - rx.len;
+}
+
+bool link_file_open(void) {
+    return f_open;
+}
+
+int link_file_getc(void) {
+    return f_tail == f_head ? -1 : fbuf[f_tail++ % FILE_BUF];
+}
+
+int link_file_pending(void) {
+    return (int)(f_head - f_tail + f_asked);
+}
+
+void link_file_grant(int n) {
+    int room = FILE_BUF - link_file_pending();
+    if (n > room)
+        n = room;
+    if (!f_open || n <= 0)
+        return;
+    uint8_t m[3] = { LINK_CTRL_FILE_MORE, (uint8_t)n, (uint8_t)(n >> 8) };
+    link_send(LINK_CTRL, m, 3);
+    f_asked += (uint32_t)n;
+}
+
+void link_file_write(const uint8_t *data, int len) {
+    while (f_open && len > 0) {
+        int n = len > 200 ? 200 : len;
+        link_send(LINK_FILE, data, (uint8_t)n);
+        data += n, len -= n;
+    }
+}
+
+void link_file_close(void) {
+    if (!f_open)
+        return;
+    uint8_t m = LINK_CTRL_FILE_CLOSE;
+    link_send(LINK_CTRL, &m, 1);
+    f_open = false;
+}
+
 static void devices(void) {
     int n = 0, p = 2;
     st.pairing = rx.data[1];
@@ -120,8 +173,17 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             mouse((int16_t)(rx.data[0] | rx.data[1] << 8), (int16_t)(rx.data[2] | rx.data[3] << 8),
                   (int8_t)rx.data[5], rx.data[4]);
         break;
+    case LINK_FILE:
+        if (f_open)
+            file_bytes();
+        break;
     case LINK_CTRL:
-        if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
+        if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_OPEN) {
+            f_open = true;
+            f_head = f_tail = f_asked = 0;
+        } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_FILE_CLOSE) {
+            f_open = false;
+        } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_HELLO)
             st.version = rx.data[2];
         else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_DEVICES)
             devices();
@@ -150,6 +212,7 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
         st.pairing = 0;
         st.version = 0;
         st.wifi = LINK_WIFI_NO_RADIO;
+        f_open = false;
     }
     return &st;
 }

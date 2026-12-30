@@ -17,7 +17,7 @@ endif()
 
 pico_sdk_init()
 
-add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c)
+add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/push.c)
 pico_generate_pio_header(iocontroller ${CMAKE_CURRENT_LIST_DIR}/src/snes.pio)
 target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/../common)
 target_compile_options(iocontroller PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -36,7 +36,7 @@ target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_USE_DEFAULT_DESCR
                            PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1)   # (flash.sh's 1200-baud reboot)
 target_link_libraries(iocontroller pico_stdlib pico_multicore hardware_pio hardware_uart
                       tinyusb_host tinyusb_pico_pio_usb
-                      pico_cyw43_arch_lwip_poll pico_btstack_classic pico_btstack_ble pico_btstack_cyw43 bluepad32)
+                      pico_cyw43_arch_lwip_poll pico_lwip_mdns pico_btstack_classic pico_btstack_ble pico_btstack_cyw43 bluepad32)
 
 # Bluepad32 (Bluetooth pads, keyboards and mice on BTstack): release 5.0.0-beta1 (the first written for the newer BTstack in the SDK), cloned beside the SDK
 # (see ../firmware/README.md, Toolchain); it runs on the SDK's own BTstack. src/bt holds its

@@ -11,11 +11,13 @@
 #include <string.h>
 
 #include "hardware/flash.h"
+#include "lwip/apps/mdns.h"
 #include "lwip/netif.h"
 #include "pico/btstack_flash_bank.h"
 #include "pico/cyw43_arch.h"
 #include "pico/flash.h"
 #include "pico/time.h"
+#include "push.h"
 
 #define STORE_OFFSET (PICO_FLASH_BANK_STORAGE_OFFSET - FLASH_SECTOR_SIZE)
 #define MAGIC 0x49464957u                              // "WIFI"
@@ -23,11 +25,16 @@
 
 typedef struct {
     uint32_t magic;
-    char ssid[33];
+    char ssid[33];                                     // "": no network chosen
     char password[64];
+    uint8_t push;                                      // 1: cart push allowed (push.c); else not
 } stored;
 
-static stored net;                                     // magic 0: no network chosen
+static stored net;
+
+static bool has_net(void) {
+    return net.magic == MAGIC && net.ssid[0];
+}
 static bool started, joining, gave_up;
 static uint64_t retry_at;
 
@@ -62,7 +69,7 @@ static void load(void) {
 // ---- joining
 
 static void join(void) {
-    if (!started || net.magic != MAGIC)
+    if (!started || !has_net())
         return;
     uint32_t auth = net.password[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
     int err = cyw43_arch_wifi_connect_async(net.ssid, net.password[0] ? net.password : NULL, auth);
@@ -79,7 +86,10 @@ void wifi_start(void) {
     // reply (the radio sleeps between beacons)
     cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
     started = true;
-    if (net.magic == MAGIC)
+    mdns_resp_init();                                  // retro-console.local, once it has an address
+    mdns_resp_add_netif(&cyw43_state.netif[CYW43_ITF_STA], CYW43_HOST_NAME);
+    push_allow(net.push == 1);
+    if (has_net())
         join();
     else
         printf("wifi: no network chosen (the console's Wi-Fi page)\n");
@@ -96,7 +106,7 @@ void wifi_poll(void) {
         scanning = false;
         scan_done = true;
     }
-    if (net.magic != MAGIC || gave_up)
+    if (!has_net() || gave_up)
         return;
     int s = link_status();
     if (s == CYW43_LINK_BADAUTH) {
@@ -178,22 +188,43 @@ int wifi_networks(wifi_net *out) {
 void wifi_join(const char *ssid, const char *password) {
     if (!started || !ssid[0] || strlen(ssid) > 32 || strlen(password) > 63)
         return;
-    if (net.magic == MAGIC)
+    if (has_net())
         cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    uint8_t push = net.push;
     memset(&net, 0, sizeof net);
     net.magic = MAGIC;
+    net.push = push;
     strcpy(net.ssid, ssid);
     strcpy(net.password, password);
     store();
     join();
 }
 
+bool wifi_push(void) {
+    return net.push == 1;
+}
+
+void wifi_set_push(bool on) {
+    if (!started || (net.push == 1) == on)
+        return;
+    if (net.magic != MAGIC) {                          // (nothing stored yet)
+        memset(&net, 0, sizeof net);
+        net.magic = MAGIC;
+    }
+    net.push = on ? 1 : 0;
+    store();
+    push_allow(on);
+}
+
 void wifi_forget(void) {
     if (!started)
         return;
-    if (net.magic == MAGIC)
+    if (has_net())
         cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+    uint8_t push = net.push;                           // (the cart push setting stays)
     memset(&net, 0, sizeof net);
+    net.magic = MAGIC;
+    net.push = push;
     store();
     joining = gave_up = false;
     printf("wifi: network forgotten\n");
@@ -204,7 +235,7 @@ void wifi_forget(void) {
 static uint8_t state(void) {
     if (!started)
         return LINK_WIFI_NO_RADIO;
-    if (net.magic != MAGIC)
+    if (!has_net())
         return LINK_WIFI_OFF;
     switch (link_status()) {
     case CYW43_LINK_UP: return LINK_WIFI_CONNECTED;
@@ -223,7 +254,7 @@ int wifi_status(uint8_t *p) {
         cyw43_wifi_get_rssi(&cyw43_state, &rssi);
     const ip4_addr_t *ip = netif_ip4_addr(&cyw43_state.netif[CYW43_ITF_STA]);
     uint32_t a = s == LINK_WIFI_CONNECTED ? ip4_addr_get_u32(ip) : 0;   // (network order)
-    p[n++] = (uint8_t)(s | (scanning ? LINK_WIFI_SCANNING : 0));
+    p[n++] = (uint8_t)(s | (scanning ? LINK_WIFI_SCANNING : 0) | (net.push == 1 ? LINK_WIFI_PUSH : 0));
     p[n++] = (uint8_t)(int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi);
     p[n++] = (uint8_t)a, p[n++] = (uint8_t)(a >> 8), p[n++] = (uint8_t)(a >> 16), p[n++] = (uint8_t)(a >> 24);
     int len = (int)strlen(net.ssid);
@@ -237,10 +268,10 @@ void wifi_describe(char *buf, int size) {
                                          "network not found", "failed", "no radio" };
     uint8_t p[48];
     wifi_status(p);
-    uint8_t s = p[0] & 0x7F;
+    uint8_t s = p[0] & 0x3F;
     if (s == LINK_WIFI_CONNECTED)
-        snprintf(buf, (size_t)size, "%s, %s, %u.%u.%u.%u, %d dBm", names[s], net.ssid, p[2], p[3], p[4], p[5],
-                 (int8_t)p[1]);
+        snprintf(buf, (size_t)size, "%s, %s, %u.%u.%u.%u, %d dBm; cart push %s", names[s], net.ssid, p[2], p[3],
+                 p[4], p[5], (int8_t)p[1], net.push == 1 ? "on" : "off");
     else
         snprintf(buf, (size_t)size, "%s%s%s", s < 7 ? names[s] : "?", net.ssid[0] ? ", " : "", net.ssid);
 }

@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""cartpush: copies carts onto the console's microSD card over Wi-Fi, as tools/sdput does over USB.
+
+  tools/cartpush [--host HOST] [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the
+                                        card; --run starts the last one
+  tools/cartpush [--host HOST] --ls [FOLDER]   list /carts, or one of its folders
+  tools/cartpush [--host HOST] --rm NAME...    remove carts, or empty folders
+
+HOST is the console's name or address on the network: retro-console.local unless --host or
+CARTPUSH_HOST says otherwise. The console needs a network chosen in its system menu (Wi-Fi). A
+running program is left for the launcher first. The I/O controller listens on TCP port 6502 and
+passes the bytes to the console, which answers as over USB serial (see tools/sdput)."""
+import importlib.machinery, importlib.util, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+loader = importlib.machinery.SourceFileLoader('sdput', os.path.join(HERE, 'sdput'))
+spec = importlib.util.spec_from_loader('sdput', loader)
+sdput = importlib.util.module_from_spec(spec)
+loader.exec_module(sdput)
+
+args = sys.argv[1:]
+host = os.environ.get('CARTPUSH_HOST', 'retro-console.local')
+if args[:1] == ['--host']:
+    if len(args) < 2:
+        sys.exit(__doc__)
+    host, args = args[1], args[2:]
+sdput.PROG = 'cartpush'
+sdput.main(args, connect=lambda: sdput.Net(host), doc=__doc__)

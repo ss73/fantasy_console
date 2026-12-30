@@ -18,6 +18,9 @@ enum {
                             // pressed), then a byte: bit 0 slot 1 has a pad, bit 1 slot 2
     LINK_KEY = 0x02,        // I/O -> console: HID usage, then flags: bit 0 released
     LINK_MOUSE = 0x03,      // I/O -> console: X and Y movement (signed 16 bits), buttons, wheel
+    LINK_FILE = 0x04,       // both ways: bytes of a cart push session (tools/cartpush), as tools/sdput
+                            // sends and the console answers over USB serial; towards the console only
+                            // as many as it has granted (LINK_CTRL_FILE_MORE)
     LINK_CTRL = 0x10,       // both ways: a subtype byte, then its data
 };
 
@@ -33,7 +36,7 @@ enum {
     LINK_CTRL_PAIR = 0x04,  // console -> I/O: seconds to take new Bluetooth pads for (0 stops)
     LINK_CTRL_FORGET = 0x05, // console -> I/O: forget every paired Bluetooth pad
     LINK_CTRL_WIFI = 0x06,  // I/O -> console when it changes and every second: state (LINK_WIFI_*,
-                            // ORed with LINK_WIFI_SCANNING), signal (dBm, signed), IP address (4
+                            // ORed with LINK_WIFI_SCANNING and LINK_WIFI_PUSH), signal (dBm, signed), IP address (4
                             // bytes, 0 when not connected), the length of the network's name, the name
     LINK_CTRL_WIFI_SCAN = 0x07, // console -> I/O: look for networks
     LINK_CTRL_WIFI_NETS = 0x08, // I/O -> console after a scan: for each network, strongest first (at
@@ -42,11 +45,17 @@ enum {
     LINK_CTRL_WIFI_JOIN = 0x09, // console -> I/O: name length, name, password length, password (empty
                             // for an open network): stored on the I/O controller and joined
     LINK_CTRL_WIFI_FORGET = 0x0A, // console -> I/O: leave the network and forget it
+    LINK_CTRL_FILE_OPEN = 0x0B, // I/O -> console: a cart push client connected
+    LINK_CTRL_FILE_CLOSE = 0x0C, // both ways: the session is over (the client went, or the console
+                            // ends it)
+    LINK_CTRL_FILE_MORE = 0x0D, // console -> I/O: it can take this many more LINK_FILE bytes (16 bits)
+    LINK_CTRL_PUSH = 0x0E,  // console -> I/O: 1 allows cart push (the I/O controller listens), 0 not
 };
 
 enum { LINK_WIFI_OFF, LINK_WIFI_CONNECTING, LINK_WIFI_CONNECTED, LINK_WIFI_BAD_PASSWORD,
        LINK_WIFI_NOT_FOUND, LINK_WIFI_FAILED, LINK_WIFI_NO_RADIO };
 #define LINK_WIFI_SCANNING 0x80
+#define LINK_WIFI_PUSH 0x40                            // cart push is allowed
 #define LINK_NETS 7
 
 enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, LINK_DEV_MOUSE,
@@ -54,7 +63,7 @@ enum { LINK_DEV_SNES = 1, LINK_DEV_USB_PAD, LINK_DEV_BT_PAD, LINK_DEV_KEYBOARD, 
 #define LINK_NAME 20
 #define LINK_DEVICES 10                                // at most this many in LINK_CTRL_DEVICES
 
-#define LINK_VERSION 3
+#define LINK_VERSION 4
 
 static inline uint8_t link_crc8(uint8_t crc, uint8_t b) {
     crc ^= b;

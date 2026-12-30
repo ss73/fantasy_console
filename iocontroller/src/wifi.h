@@ -22,6 +22,9 @@ bool wifi_scanned(void);                               // a scan finished since 
 int wifi_networks(wifi_net *out);                      // what the last scan found
 void wifi_join(const char *ssid, const char *password);   // stored, then joined
 void wifi_forget(void);                                // leaves and forgets the network
+// Cart push (push.c): off unless turned on in the console's Wi-Fi page; kept in flash with the network
+bool wifi_push(void);
+void wifi_set_push(bool on);
 // The link's LINK_CTRL_WIFI payload (after the subtype): state, signal, IP, the network's name
 int wifi_status(uint8_t *p);
 void wifi_describe(char *buf, int size);               // one line for the serial console

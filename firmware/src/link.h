@@ -47,3 +47,13 @@ typedef void (*link_mouse_fn)(int dx, int dy, int wheel, uint8_t buttons);
 const link_state *link_poll(link_key_fn key, link_mouse_fn mouse);
 uint32_t link_bad_packets(void);
 void link_send(uint8_t type, const uint8_t *payload, uint8_t len);   // to the I/O controller
+
+// A cart push session (LINK_FILE): what a client on the network sends, as over USB serial. Bytes
+// come only as granted: link_file_grant asks for n more (as many as fit the 512-byte buffer), and
+// link_poll must then run often enough to take them as they come (the ring holds 256 bytes).
+bool link_file_open(void);                             // a client is connected
+int link_file_getc(void);                              // the next byte, or -1
+int link_file_pending(void);                           // bytes buffered or granted and still to come
+void link_file_grant(int n);
+void link_file_write(const uint8_t *data, int len);    // to the client
+void link_file_close(void);                            // ends the session
