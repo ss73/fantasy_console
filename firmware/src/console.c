@@ -1780,7 +1780,9 @@ static COLD void menu_draw(void) {
     else
         snprintf(buf, sizeof buf, " NO I/O CONTROLLER");
     osd_put(10, OSD_NOTE, buf);
-    osd_put(11, OSD_NOTE, " FIRMWARE " __DATE__);
+    int part = fw_boot_partition();
+    snprintf(buf, sizeof buf, " FIRMWARE %s%s", __DATE__, part < 0 ? "" : part ? ", B" : ", A");
+    osd_put(11, OSD_NOTE, buf);
     osd_put(12, OSD_TEXT, "");
     osd_put(13, OSD_NOTE, " UP DOWN, A: CHOOSE   B: BACK");
 }
@@ -2107,6 +2109,50 @@ static COLD void receive_file(void) {
     want = -2;                                         // the launcher again, with the new list
 }
 
+// Ctrl-F in the launcher: new firmware for the console (tools/fwpush console), "SIZE CRC\n" (decimal,
+// then the CRC-32 in hex), answered "OK" or "ERR reason"; then the image (the build's console.bin)
+// in 4 KB blocks as for Ctrl-U, into the partition not running (common/fwupdate.h), and "DONE" once
+// it is checked, after which the console restarts into it to try it (or "ERR reason").
+static COLD void receive_firmware(void) {
+    char line[32];
+    keep_ahead();
+    if (!get_line(line, sizeof line)) {
+        reply("ERR no size and CRC\n");
+        return;
+    }
+    char *end;
+    uint32_t size = (uint32_t)strtoul(line, &end, 10), crc = (uint32_t)strtoul(end, NULL, 16), done = 0;
+    fw_partition p;
+    uint8_t *buf = &console_vdp.vram[STAGING];
+    const char *err = fw_target(&p, buf, 4096);   // (STAGING holds 4 KB)
+    if (!err && (!size || size > p.size))
+        err = "too large for the partition";
+    if (err) {
+        reply("ERR %s\n", err);
+        stdio_flush();
+        return;
+    }
+    reply("OK\n");
+    stdio_flush();
+    err = storage_put_firmware(size, crc, buf, fill_from_serial, &done, &p);
+    if (err) {
+        reply("ERR %s\n", err);
+        stdio_flush();
+        want = -2;
+        return;
+    }
+    reply("DONE\n");
+    stdio_flush();
+    if (in_launcher)
+        launcher_message("NEW FIRMWARE: RESTARTING");
+    printf("firmware: %lu bytes written at %luK and checked; restarting to try it\n", (unsigned long)size,
+           (unsigned long)(p.start / 1024));
+    uint64_t until = time_us_64() + 300000;            // (the answers go out first)
+    while (time_us_64() < until)
+        keep_ahead();
+    fw_restart(&p);
+}
+
 // Ctrl-R in the launcher: "NAME\n", a cart (or an empty folder) to remove from /carts (sdput --rm);
 // the console answers "DONE" or "ERR reason". Ctrl-L: "FOLDER\n" ("" for /carts itself), answered
 // with a "FILE NAME SIZE" or "DIR NAME" line for each, then "DONE" (or "ERR reason").
@@ -2179,11 +2225,13 @@ static COLD void poll_net(void) {
         if (ch == 0x18) {
             menu_show(false);
             want = -2;
-        } else if (ch == 0x15 || ch == 0x12 || ch == 0x0C) {
+        } else if (ch == 0x15 || ch == 0x12 || ch == 0x0C || ch == 0x06) {
             if (!in_launcher || want != -3)
                 reply("ERR not in the launcher yet\n");
             else if (ch == 0x15)
                 receive_file();
+            else if (ch == 0x06)
+                receive_firmware();
             else if (ch == 0x12)
                 remove_file();
             else
@@ -2209,6 +2257,10 @@ static COLD void poll_keys(void) {
         }
         if (ch == 0x15 && in_launcher) {                // Ctrl-U: a cart arrives
             receive_file();
+            continue;
+        }
+        if (ch == 0x06 && in_launcher) {                // Ctrl-F: new firmware
+            receive_firmware();
             continue;
         }
         if (ch == 0x12 && in_launcher) {                // Ctrl-R: a cart goes
@@ -2449,6 +2501,13 @@ void console_run(void) {
         frames++;
         poll_keys();
         poll_net();
+        if (frames == 120) {                           // two seconds in: a firmware being tried is kept
+            const char *err = storage_keep_firmware(&console_vdp.vram[STAGING]);
+            if (err)
+                printf("firmware: couldn't keep it (%s): the old one comes back at the next start\n", err);
+            else if (fw_boot_partition() >= 0)
+                printf("firmware: partition %c\n", fw_boot_partition() ? 'B' : 'A');
+        }
         if (save_dirty)
             write_save();
         if (want != -3) {

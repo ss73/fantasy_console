@@ -15,6 +15,10 @@ static void __no_inline_not_in_flash_func(set_flash_divider)(uint32_t div) {
     __compiler_memory_barrier();
 }
 
+void __no_inline_not_in_flash_func(console_flash_divider)(void) {
+    set_flash_divider(3);
+}
+
 void console_clocks_init(void) {
     set_flash_divider(3);
     // 252 MHz is above the RP2350's rated 150 MHz; one regulator step (1.15 V) gives it margin

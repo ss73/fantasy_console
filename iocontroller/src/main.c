@@ -25,7 +25,9 @@
 #include "bt.h"
 #include "usbhost.h"
 #include "wifi.h"
+#include "fwupdate.h"
 #include "push.h"
+#include "update.h"
 #include "hardware/irq.h"
 
 #define LINK_UART uart1
@@ -38,7 +40,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 7
+#define FW_VERSION 8
 
 static void send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uint8_t buf[LINK_PAYLOAD_MAX + 4];
@@ -323,11 +325,22 @@ static void tick(void) {
         char wifi[96];
         wifi_describe(wifi, sizeof wifi);
         printf("wifi: %s\n", wifi);
+        int part = fw_boot_partition();
+        printf("firmware: v%d, %s%s\n", FW_VERSION, part < 0 ? "no A/B partitions" : part ? "partition B" : "partition A",
+               fw_buy_pending() ? ", being tried" : "");
         last_lines = now;
     }
     wifi_poll();
     bt_poll();
     push_poll(send);
+    update_poll();
+    static uint64_t first_tick;
+    if (!first_tick)
+        first_tick = now;
+    else if (first_tick != 1 && now - first_tick > 2000000) {
+        first_tick = 1;                                // (once)
+        update_keep();                                 // two seconds of this loop: a new image is kept
+    }
     uint8_t ws[48];
     ws[0] = LINK_CTRL_WIFI;
     int ws_len = 1 + wifi_status(ws + 1);

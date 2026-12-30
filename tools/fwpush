@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""fwpush: new firmware for the console or the I/O controller, over Wi-Fi.
+
+  tools/fwpush [--host HOST] console [FILE]   the console (default firmware/build/console.bin)
+  tools/fwpush [--host HOST] io [FILE]        the I/O controller (default iocontroller/build/iocontroller.bin)
+  tools/fwpush --usb console [FILE]           the console through its USB serial port
+
+The board writes the image into its flash partition not running, checks it, and restarts to try it;
+it keeps it once it has run for two seconds, and otherwise goes back to the old one by itself
+(common/fwupdate.h). Each board needs its flash partitioned once, over USB (tools/partition).
+HOST is the console's name or address: retro-console.local unless --host or CARTPUSH_HOST says
+otherwise; remote access must be on in its system menu (Wi-Fi). The console goes to the launcher
+first, as for tools/cartpush.
+
+The protocols: the console takes Ctrl-F, "SIZE CRC\\n" (CRC-32 in hex), then 4 KB blocks as for an
+upload (tools/sdput; firmware/src/console.c, receive_firmware); the I/O controller takes "RCFW", the
+size and the CRC-32 as 32-bit little-endian numbers, then the image, on TCP port 6505, and answers
+"OK", then "DONE", or "ERR reason" (iocontroller/src/update.h)."""
+import importlib.machinery, importlib.util, os, socket, struct, subprocess, sys, time, zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+loader = importlib.machinery.SourceFileLoader('sdput', os.path.join(HERE, 'sdput'))
+spec = importlib.util.spec_from_loader('sdput', loader)
+sdput = importlib.util.module_from_spec(spec)
+loader.exec_module(sdput)
+sdput.PROG = PROG = 'fwpush'
+
+BOARDS = {
+    'console': (os.path.join(ROOT, 'firmware/build/console.bin'), b'RETRO-FIRMWARE:console'),
+    'io': (os.path.join(ROOT, 'iocontroller/build/iocontroller.bin'), b'RETRO-FIRMWARE:iocontroller'),
+}
+UPDATE_PORT = 6505
+
+
+def push_console(data, connect, usb):
+    port = connect()
+    lines = sdput.Lines(port)
+    sdput.to_launcher(port)
+    port.write(b'\x06' + f'{len(data)} {zlib.crc32(data):08x}\n'.encode())
+    answer = lines.expect('OK', 'ERR')
+    if answer != 'OK':
+        sys.exit(f'{PROG}: console: {answer[4:]}')
+    sdput.send_blocks(port, lines, data, 'console')
+    port.close()                                       # (the I/O controller takes one client at a time)
+    print('console: checked; restarting into it')
+    t0 = time.time()
+    time.sleep(3)
+    while time.time() - t0 < 40:                       # back: it answers a listing again
+        try:
+            if usb:
+                found = subprocess.run([os.path.join(HERE, 'pico-port'), 'Retro Console'],
+                                       capture_output=True, text=True).stdout.strip()
+                if found:
+                    print(f'console: back after {time.time() - t0:.0f} s')
+                    return
+            else:
+                s = socket.create_connection((connect.host, 6502), timeout=3)
+                s.sendall(b'\x0c\n')                   # Ctrl-L: the list of /carts
+                s.settimeout(3)
+                got = b''
+                while b'DONE' not in got and b'ERR' not in got:
+                    more = s.recv(4096)
+                    if not more:
+                        break
+                    got += more
+                s.close()
+                if b'DONE' in got or b'ERR' in got:
+                    print(f'console: back after {time.time() - t0:.0f} s')
+                    return
+        except OSError:
+            pass
+        time.sleep(1)
+    sys.exit(f'{PROG}: console: no answer 40 s after the restart')
+
+
+def push_io(data, host):
+    try:
+        s = socket.create_connection((host, UPDATE_PORT), timeout=10)
+    except ConnectionRefusedError:
+        sys.exit(f'{PROG}: {host} refused: turn on remote access in the console\'s system menu (Wi-Fi)')
+    except OSError as e:
+        sys.exit(f'{PROG}: can\'t reach {host} ({e.strerror or e})')
+    s.settimeout(30)
+    buf = b''
+
+    def answer():
+        nonlocal buf
+        while b'\n' not in buf:
+            more = s.recv(256)
+            if not more:
+                sys.exit(f'\n{PROG}: io: the controller closed the connection')
+            buf += more
+        line, buf = buf.split(b'\n', 1)
+        return line.decode(errors='replace').strip()
+
+    s.sendall(b'RCFW' + struct.pack('<II', len(data), zlib.crc32(data)))
+    a = answer()
+    if a != 'OK':
+        sys.exit(f'{PROG}: io: {a[4:] if a.startswith("ERR") else a}')
+    t0 = time.time()
+    for pos in range(0, len(data), 16384):
+        s.sendall(data[pos:pos + 16384])
+        print(f'\rio: {min(pos + 16384, len(data)) // 1024} of {len(data) // 1024} KB', end='', flush=True)
+    a = answer()
+    if a != 'DONE':
+        sys.exit(f'\n{PROG}: io: {a[4:] if a.startswith("ERR") else a}')
+    print(f'\rio: {len(data) // 1024} KB in {time.time() - t0:.1f} s, checked; restarting into it')
+    s.close()
+    t0 = time.time()
+    time.sleep(3)
+    while time.time() - t0 < 60:                       # back: its update port answers again
+        try:
+            socket.create_connection((host, UPDATE_PORT), timeout=2).close()
+            print(f'io: back on the network after {time.time() - t0:.0f} s')
+            return
+        except OSError:
+            time.sleep(1)
+    sys.exit(f'{PROG}: io: not back on the network 60 s after the restart')
+
+
+def main():
+    args = sys.argv[1:]
+    host = os.environ.get('CARTPUSH_HOST', 'retro-console.local')
+    usb = False
+    while args[:1] in (['--host'], ['--usb']):
+        if args[0] == '--usb':
+            usb, args = True, args[1:]
+        elif len(args) > 1:
+            host, args = args[1], args[2:]
+        else:
+            sys.exit(__doc__)
+    if not args or args[0] not in BOARDS or len(args) > 2 or (usb and args[0] != 'console'):
+        sys.exit(__doc__)
+    board = args[0]
+    path, marker = BOARDS[board]
+    path = args[1] if len(args) > 1 else path
+    try:
+        data = open(path, 'rb').read()
+    except OSError as e:
+        sys.exit(f'{PROG}: {path}: {e.strerror}')
+    if marker not in data:
+        sys.exit(f'{PROG}: {path} is not {board} firmware with update support (no {marker.decode()})')
+    if board == 'io':
+        push_io(data, host)
+    elif usb:
+        push_console(data, sdput.Serial, True)
+    else:
+        connect = lambda: sdput.Net(host)
+        connect.host = host
+        push_console(data, connect, False)
+
+
+main()

@@ -29,6 +29,9 @@
 #include "teapot.h"
 #include "testcard.h"
 #include "vdpdemo.h"
+#if CONSOLE_MACHINE
+#include "storage.h"
+#endif
 
 #ifndef CONSOLE_TESTCARD
 #define CONSOLE_TESTCARD 0
@@ -100,6 +103,9 @@ static void print_blit(const char *name, uint32_t host, uint32_t model) {
 
 int COLD main(void) {
     console_clocks_init();
+#if CONSOLE_MACHINE
+    storage_map_flash();                               // (before anything reads the cart slot)
+#endif
     stdio_init_all();
 
     gpio_init(PICO_DEFAULT_LED_PIN);

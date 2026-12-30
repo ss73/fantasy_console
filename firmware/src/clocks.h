@@ -10,3 +10,5 @@
 // Slows the flash interface, raises the core voltage a step and switches clk_sys to 252 MHz and
 // clk_hstx to 126 MHz. Call first thing in main(), before stdio.
 void console_clocks_init(void);
+// Sets the flash interface's divider again (after the boot ROM has used flash); runs from RAM
+void console_flash_divider(void);

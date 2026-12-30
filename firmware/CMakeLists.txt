@@ -115,6 +115,12 @@ if(CONSOLE_MACHINE)
     target_sources(console PRIVATE ${FATFS_DIR}/ff.c ${FATFS_DIR}/ffunicode.c src/fatfs/diskio.c
                    src/sd.c src/storage.c)
     target_link_libraries(console hardware_spi)
+    # firmware updates (common/fwupdate.h), tried before they are kept: the boot ROM boots an image
+    # so flagged only for a flash update boot, and goes back to the old one unless it keeps itself
+    target_sources(console PRIVATE ../common/fwupdate.c)
+    target_include_directories(console PRIVATE ../common)
+    target_compile_definitions(console PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1)
+    target_link_libraries(console hardware_flash boot_uf2_headers boot_picoboot_headers)
     target_sources(console PRIVATE src/console.c src/link.c ${ROMS_S} ${CORE}/cpu65c02.c ${CORE}/machine.c
         ${CORE}/mxu.c ${CORE}/modem.c)
     # the machine without the VDP and APU state core 1 keeps, its RAM only up to the I/O page; the

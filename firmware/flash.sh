@@ -2,6 +2,7 @@
 # Builds the firmware and flashes it onto the Pico 2 over USB.
 #
 #   ./flash.sh          build, then flash
+#   ./flash.sh --wifi   build, then update it over Wi-Fi (tools/fwpush console)
 #
 # If the running firmware is ours, it is rebooted into BOOTSEL by opening its USB serial port at
 # 1200 baud; otherwise hold BOOTSEL while plugging the Pico in. The .uf2 is then copied to the
@@ -12,6 +13,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 [ -d "$HERE/build" ] || cmake -S "$HERE" -B "$HERE/build" -G Ninja -DPICOTOOL_FETCH_FROM_GIT_PATH="$HOME/pico/picotool-src" > /dev/null
 ninja -C "$HERE/build"
+[ "${1:-}" = --wifi ] && exec "$HERE/../tools/fwpush" console
 
 if [ ! -d /Volumes/RP2350 ]; then
     # the console by its USB name ("Pico" before it had one), never the I/O controller

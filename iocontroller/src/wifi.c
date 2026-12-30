@@ -60,7 +60,8 @@ static void store(void) {
 }
 
 static void load(void) {
-    memcpy(&net, (const void *)(XIP_BASE + STORE_OFFSET), sizeof net);
+    // (untranslated: XIP_BASE is the running partition's start, common/fwupdate.h)
+    memcpy(&net, (const void *)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + STORE_OFFSET), sizeof net);
     if (net.magic != MAGIC || memchr(net.ssid, 0, sizeof net.ssid) == NULL ||
         memchr(net.password, 0, sizeof net.password) == NULL)
         memset(&net, 0, sizeof net);

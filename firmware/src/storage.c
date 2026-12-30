@@ -13,7 +13,11 @@
 #include "hardware/structs/scb.h"
 #include "hardware/sync.h"
 #include "hardware/xip_cache.h"
+#include "clocks.h"
+#include "hardware/structs/qmi.h"
 #include "sd.h"
+
+static const char fw_marker[] = FW_MARKER_CONSOLE;
 
 static FATFS fs;
 static bool mounted;
@@ -171,7 +175,12 @@ typedef struct {
 } slot_header;
 
 static const slot_header *slot_head(void) {
-    return (const slot_header *)(XIP_BASE + SLOT_OFS);
+    return (const slot_header *)(STORAGE_FLASH + SLOT_OFS);
+}
+
+void storage_map_flash(void) {                         // window 1 (runtime 4-8 MB): flash 0-4 MB
+    qmi_hw->atrans[1] = (0x400u << QMI_ATRANS1_SIZE_LSB) | (0u << QMI_ATRANS1_BASE_LSB);   // (4 KB units)
+    xip_cache_invalidate_all();
 }
 
 extern char __flash_binary_end;
@@ -229,7 +238,7 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
         return NULL;
     }
     const slot_header *h = slot_head();
-    const uint8_t *data = (const uint8_t *)(XIP_BASE + SLOT_OFS + FLASH_SECTOR_SIZE);
+    const uint8_t *data = (const uint8_t *)(STORAGE_FLASH + SLOT_OFS + FLASH_SECTOR_SIZE);
     *size = (uint32_t)fi.fsize;
     if (h->magic == SLOT_MAGIC && h->size == fi.fsize && h->fdate == fi.fdate && h->ftime == fi.ftime &&
         !strcmp(h->name, name))
@@ -256,10 +265,10 @@ COLD const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t 
         uint32_t ofs = SLOT_OFS + FLASH_SECTOR_SIZE + pos;
         flash_sector(ofs, NULL, keep[0], keep[1]);
         flash_sector(ofs, buf, keep[0], keep[1]);
-        if (memcmp((const void *)(XIP_BASE + ofs), buf, FLASH_SECTOR_SIZE)) {
+        if (memcmp((const void *)(STORAGE_FLASH + ofs), buf, FLASH_SECTOR_SIZE)) {
             stale++;
             xip_cache_invalidate_all();
-            if (memcmp((const void *)(XIP_BASE + ofs), buf, FLASH_SECTOR_SIZE)) {
+            if (memcmp((const void *)(STORAGE_FLASH + ofs), buf, FLASH_SECTOR_SIZE)) {
                 f_close(&f);
                 *err = "flash write failed";
                 return NULL;
@@ -329,6 +338,52 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
     // for the copy of the old one in flash: that copy goes
     forget_slot(name);
     return NULL;
+}
+
+// ---- firmware updates
+
+COLD const char *storage_put_firmware(uint32_t size, uint32_t crc, uint8_t *buf,
+                                      bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx,
+                                      fw_partition *p) {
+    const char *err = fw_target(p, buf, FLASH_SECTOR_SIZE);
+    if (err)
+        return err;
+    if (!size || size > p->size)
+        return "too large for the partition";
+    uint32_t keep[2];
+    ram_irqs(keep);
+    for (uint32_t pos = 0; pos < size; pos += FLASH_SECTOR_SIZE) {
+        uint32_t n = size - pos < FLASH_SECTOR_SIZE ? size - pos : FLASH_SECTOR_SIZE;
+        if (!fill(buf, n, ctx))
+            return "transfer stopped";
+        memset(buf + n, 0xFF, FLASH_SECTOR_SIZE - n);
+        flash_sector(p->start + pos, NULL, keep[0], keep[1]);
+        flash_sector(p->start + pos, buf, keep[0], keep[1]);
+    }
+    return fw_check(p, size, crc, fw_marker, buf, FLASH_SECTOR_SIZE);
+}
+
+// fw_buy with only the interrupts whose handlers are in SRAM left on (as flash_sector), and the
+// flash interface's divider set again after the boot ROM's flash work
+static int __no_inline_not_in_flash_func(buy_held)(uint8_t *buf, uint32_t keep0, uint32_t keep1) {
+    uint32_t on0 = nvic_hw->iser[0], on1 = nvic_hw->iser[1];
+    nvic_hw->icer[0] = on0 & ~keep0;
+    nvic_hw->icer[1] = on1 & ~keep1;
+    __dsb();
+    __isb();
+    int rc = fw_buy(buf, FLASH_SECTOR_SIZE);
+    console_flash_divider();
+    nvic_hw->iser[0] = on0;
+    nvic_hw->iser[1] = on1;
+    return rc;
+}
+
+COLD const char *storage_keep_firmware(uint8_t *buf) {
+    if (!fw_buy_pending())
+        return NULL;
+    uint32_t keep[2];
+    ram_irqs(keep);
+    return buy_held(buf, keep[0], keep[1]) ? "the boot ROM refused" : NULL;
 }
 
 COLD const char *storage_remove_cart(const char *name) {

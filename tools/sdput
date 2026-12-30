@@ -50,6 +50,9 @@ class Serial:
     def flush_input(self):
         termios.tcflush(self.fd, termios.TCIFLUSH)
 
+    def close(self):
+        os.close(self.fd)
+
     streams = False                                    # each 4 KB block waits for the console's "."
 
 
@@ -79,6 +82,9 @@ class Net:
     def flush_input(self):
         while self.read():
             pass
+
+    def close(self):
+        self.sock.close()
 
     # The whole file at once, the "." answers checked as they come: the I/O controller forwards
     # only what the console has room for and TCP holds the rest back, so waiting for each block
@@ -112,6 +118,13 @@ def put(port, lines, path, folder):
     answer = lines.expect('OK', 'ERR')
     if answer != 'OK':
         sys.exit(f'{PROG}: {name}: {answer[4:]}')
+    send_blocks(port, lines, data, name)
+    time.sleep(1.0)                                    # the launcher comes back with the new list
+    return name
+
+
+def send_blocks(port, lines, data, name):
+    """The bytes after an "OK", in 4 KB blocks each answered "." once written, then "DONE"."""
     t0 = time.time()
     if port.streams:
         port.write(data)
@@ -121,14 +134,12 @@ def put(port, lines, path, folder):
         if pos + BLOCK < len(data):
             answer = lines.expect('.', 'ERR', timeout=30)
             if answer != '.':
-                sys.exit(f'{PROG}: {name}: {answer[4:]}')
+                sys.exit(f'\n{PROG}: {name}: {answer[4:]}')
         print(f'\r{name}: {min(pos + BLOCK, len(data)) // 1024} of {len(data) // 1024} KB', end='', flush=True)
     answer = lines.expect('DONE', 'ERR', timeout=30)
     if answer != 'DONE':
         sys.exit(f'\n{PROG}: {name}: {answer[4:]}')
     print(f'\r{name}: {len(data) // 1024} KB in {time.time() - t0:.1f} s')
-    time.sleep(1.0)                                    # the launcher comes back with the new list
-    return name
 
 
 def run(port, lines, name):

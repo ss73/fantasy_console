@@ -1,0 +1,70 @@
+#!/bin/bash
+# Partitions a board's flash for firmware updates (common/fwupdate.h), once, over USB, then flashes
+# its firmware into the first partition.
+#
+#   tools/partition console     the console (firmware/partitions.json)
+#   tools/partition io          the I/O controller (iocontroller/partitions.json)
+#
+# The board is rebooted into BOOTSEL by opening its USB serial port at 1200 baud (or hold BOOTSEL
+# while plugging it in), the partition table is copied to the RP2350 drive (which erases the start of
+# flash, so the old firmware stops booting and the drive comes back), then the firmware's .uf2. Flash
+# outside the partitions is kept: the console's cart slot, the I/O controller's Wi-Fi network and
+# Bluetooth pairings. Running it again on a partitioned board is harmless.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$HERE")"
+. "$HOME/pico/env.sh"
+
+case "${1:-}" in
+    console) dir=firmware; uf2=console.uf2; names=("Retro Console" "Pico") ;;
+    io) dir=iocontroller; uf2=iocontroller.uf2; names=("Retro IO") ;;
+    *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+picotool partition create --quiet "$ROOT/$dir/partitions.json" "$tmp/pt.uf2" --abs-block
+ninja -C "$ROOT/$dir/build" > /dev/null
+
+wait_drive() {                                         # until the RP2350 drive is there (or not)
+    for _ in $(seq 1 100); do
+        if [ "$1" = there ] && [ -d /Volumes/RP2350 ]; then return 0; fi
+        if [ "$1" = gone ] && [ ! -d /Volumes/RP2350 ]; then return 0; fi
+        sleep 0.2
+    done
+    return 1
+}
+
+copy() {                                               # the drive can appear before it takes writes
+    for _ in $(seq 1 20); do
+        cp "$1" /Volumes/RP2350/ 2>/dev/null && return 0
+        sleep 0.5
+    done
+    echo "could not write to the RP2350 drive" >&2
+    exit 1
+}
+
+if [ ! -d /Volumes/RP2350 ]; then
+    port="$("$HERE/pico-port" "${names[@]}")"
+    if [ -n "$port" ]; then
+        echo "rebooting $port into BOOTSEL"
+        stty -f "$port" 1200 || true
+    fi
+    wait_drive there || { echo "no RP2350 drive: hold BOOTSEL while plugging the board in, then run this again" >&2; exit 1; }
+fi
+echo "writing the partition table"
+copy "$tmp/pt.uf2"
+wait_drive gone || { echo "the board didn't restart after the partition table" >&2; exit 1; }   # it restarts, finds nothing to boot ...
+wait_drive there || { echo "the RP2350 drive didn't come back" >&2; exit 1; }   # ... and is a drive again
+echo "writing the firmware"
+copy "$ROOT/$dir/build/$uf2"
+for _ in $(seq 1 75); do                               # it boots it, and keeps it after 2 s
+    port="$("$HERE/pico-port" "${names[@]}")"
+    if [ -n "$port" ]; then
+        echo "done: $port is back"
+        exit 0
+    fi
+    sleep 0.2
+done
+echo "the board didn't come back on USB" >&2
+exit 1

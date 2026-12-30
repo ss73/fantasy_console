@@ -37,6 +37,22 @@ const uint8_t *storage_load_cart(const char *name, uint32_t *size, uint8_t *buf,
 // The name of the cart in the slot, "" if none
 const char *storage_slot_name(void);
 
+// Flash by its own offsets: the image runs from a partition (common/fwupdate.h), where XIP_BASE is
+// the partition's start, so storage_map_flash maps the whole flash at STORAGE_FLASH, cached (QMI
+// address translation window 1). Call it first thing in main().
+#define STORAGE_FLASH (XIP_BASE + 0x400000u)
+void storage_map_flash(void);
+
+// Firmware updates (common/fwupdate.h; Ctrl-F, tools/fwpush console): SIZE bytes, from fill as for
+// storage_put_cart, into the partition not running, then checked against CRC; NULL when it is whole
+// (p then says where, for fw_restart), else what went wrong. buf: 4 KB of scratch RAM, word aligned.
+#include "fwupdate.h"
+const char *storage_put_firmware(uint32_t size, uint32_t crc, uint8_t *buf,
+                                 bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx, fw_partition *p);
+// Keeps the image being tried, if this start is a try (an update, or a flash over USB): call once it
+// has run a while. NULL if there was nothing to keep or it is kept, else what went wrong.
+const char *storage_keep_firmware(uint8_t *buf);
+
 // Writes /carts/NAME (a .cart or .sid, perhaps in a folder, which is made if it isn't there) of SIZE
 // bytes, replacing any file of that name once it is whole:
 // fill(buf, n, ctx) supplies the next n bytes (at most 4 KB at a time) and returns false to give up.

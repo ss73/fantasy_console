@@ -4,6 +4,7 @@
 // kept in a ring and sent from there too.
 
 #include "push.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -152,7 +153,9 @@ void push_allow(bool on) {
             s->listener = NULL;
         }
     }
-    printf("push: remote access %s (ports %d, %d, %d)\n", on ? "on" : "off", PUSH_PORT, TERM_PORT, LOG_PORT);
+    update_allow(on);
+    printf("push: remote access %s (ports %d, %d, %d, %d)\n", on ? "on" : "off", PUSH_PORT, TERM_PORT, LOG_PORT,
+           UPDATE_PORT);
 }
 
 void push_poll(push_send_fn send) {

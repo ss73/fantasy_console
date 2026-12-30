@@ -17,7 +17,11 @@ endif()
 
 pico_sdk_init()
 
-add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/push.c)
+add_executable(iocontroller src/main.c src/usbhost.c src/bt.c src/wifi.c src/push.c src/update.c
+               ../common/fwupdate.c)
+# updates are tried before they are kept (common/fwupdate.h): the boot ROM boots an image so flagged
+# only for a flash update boot, and goes back to the old one unless it keeps itself
+target_compile_definitions(iocontroller PRIVATE PICO_CRT0_IMAGE_TYPE_TBYB=1)
 pico_generate_pio_header(iocontroller ${CMAKE_CURRENT_LIST_DIR}/src/snes.pio)
 target_include_directories(iocontroller PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/../common)
 target_compile_options(iocontroller PRIVATE -Wall -Wextra -Wno-unused-parameter)
@@ -34,7 +38,7 @@ target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_DEVICE_SELF_POWER
 target_compile_definitions(iocontroller PRIVATE PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=1
                            PICO_STDIO_USB_ENABLE_TINYUSB_INIT=1 PICO_STDIO_USB_ENABLE_IRQ_BACKGROUND_TASK=1
                            PICO_ENABLE_USB_RESET_VIA_BAUD_RATE=1)   # (flash.sh's 1200-baud reboot)
-target_link_libraries(iocontroller pico_stdlib pico_multicore hardware_pio hardware_uart
+target_link_libraries(iocontroller pico_stdlib pico_multicore hardware_pio hardware_uart hardware_flash boot_uf2_headers boot_picoboot_headers
                       tinyusb_host tinyusb_pico_pio_usb
                       pico_cyw43_arch_lwip_poll pico_lwip_mdns pico_btstack_classic pico_btstack_ble pico_btstack_cyw43 bluepad32)
 
