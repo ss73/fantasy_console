@@ -4,6 +4,7 @@
 #   scripts/build.sh            footprints, symbol library, schematic (+ ERC), wiring diagram
 #   scripts/build.sh board      also places, autoroutes and checks the PCB, then renders it
 #   scripts/build.sh fab        only writes the order package for the current board to hardware/fab/
+#   scripts/build.sh case       only rewrites the 3D models and the board's STEP file for the case (hardware/case/)
 #
 # Needs KiCad 10 (KICAD_APP, default ~/Applications/KiCad/KiCad.app) and, for "board", Java 17+ and
 # Freerouting 1.9 (FREEROUTING, path to freerouting-1.9.0.jar). Work files go to hardware/build/.
@@ -19,6 +20,23 @@ KPY="$KICAD_APP/Contents/Frameworks/Python.framework/Versions/Current/bin/python
 export KICAD_SHARE="${KICAD_SHARE:-$KICAD_APP/Contents/SharedSupport}"
 mkdir -p "$BUILD"
 
+export_case() {
+    # the assembled board, VRML models replaced by their STEP twins; zipped (about 12 MB unzipped)
+    "$KC" pcb export step --subst-models --force -o "$BUILD/console-board.step" "$PRJ/console.kicad_pcb" 2>&1 \
+        | grep -E "created|rror" || true
+    rm -f "$HERE/../case/console-board.step.zip"
+    ( cd "$BUILD" && zip -q -X -9 "$HERE/../case/console-board.step.zip" console-board.step )
+    echo "wrote case/console-board.step.zip"
+}
+
+if [ "${1:-}" = "case" ]; then
+    echo "== models and the board's STEP file"
+    python3 "$HERE/model_snes_socket.py" "$PRJ/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
+    python3 "$HERE/model_picos.py" "$PRJ/console.3dshapes"
+    export_case
+    exit 0
+fi
+
 if [ "${1:-}" = "fab" ]; then
     echo "== order package"
     python3 "$HERE/fab.py" "$KC" "$PRJ" "$HERE/../fab"
@@ -32,6 +50,7 @@ done
 python3 "$HERE/gen_symlib.py" "$PRJ/console.kicad_sym"
 python3 "$HERE/fp_smd_parts.py" "$PRJ/console.pretty"
 python3 "$HERE/model_snes_socket.py" "$PRJ/console.3dshapes/SNES_Controller_Socket_RightAngle.wrl"
+python3 "$HERE/model_picos.py" "$PRJ/console.3dshapes"
 
 echo "== schematic"
 python3 "$HERE/gen_kicad.py" "$PRJ" | tail -1
@@ -84,4 +103,5 @@ f = open(sys.argv[2], 'w'); json.dump(d, f, indent=2); f.write('\n')
     -o "$PRJ/render-angle.png" "$PRJ/console.kicad_pcb" > /dev/null 2>&1
 "$KC" pcb render --side top --width 2400 --height 1600 --quality high --rotate '-62,0,75' --zoom 1.3 \
     -o "$PRJ/render-ports.png" "$PRJ/console.kicad_pcb" > /dev/null 2>&1
+export_case
 echo "done: see $BUILD/drc.rpt"

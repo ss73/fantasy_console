@@ -65,3 +65,17 @@ for x in PINS:
     parts.append(prism(circle(0.45, x, CZ, 12), 'y', EDGE - 0.6, EDGE - 0.42, PIN))    # pin tip seen in it
     parts.append(box(x - 0.3, x + 0.3, -0.3, 0.3, -3.0, 0.2, PIN))                       # down into the board
 write(sys.argv[1], 'SNES controller socket, right angle, simplified', parts)
+
+# The same socket as STEP solids, beside the VRML file under the same name: kicad-cli's STEP export of the board
+# (--subst-models) uses it in place of the VRML model, which a STEP file can't hold. Without the contact holes.
+import step
+S = step.colour(0.55, 0.56, 0.58)
+solids = [
+    step.tube(outer, inner, 'y', EDGE - FLANGE, EDGE, S),
+    step.tube(housing, inner, 'y', EDGE - SLOT, EDGE - FLANGE, S),
+    step.prism(island(PINS[0] - 2.5, PINS[3] + 2.4, False), 'y', EDGE - SLOT, EDGE - 0.5, S),
+    step.prism(island(PINS[4] - 2.5, PINS[6] + 2.5, True), 'y', EDGE - SLOT, EDGE - 0.5, S),
+    step.prism(housing, 'y', BACKFACE, EDGE - SLOT, S),
+    step.box(PINS[0] - 1.8, PINS[6] + 1.8, -0.5, BACKFACE + 0.1, 0, LEDGE, S),
+] + [step.box(x - 0.3, x + 0.3, -0.3, 0.3, -3.0, 0.2, step.NICKEL) for x in PINS]
+step.write(os.path.splitext(sys.argv[1])[0] + '.step', 'SNES controller socket, right angle, simplified', solids)

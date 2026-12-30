@@ -7,6 +7,7 @@
 | --- | --- |
 | [`../schematic.svg`](../schematic.svg) | Breadboard prototype wiring: the modules and how they connect |
 | `console-pcb/` | KiCad 10 project: PCB schematic and board |
+| [`case/`](case/README.md) | Brief for a 3D-printed case: the assembled board as a STEP file, openings, heights |
 | `scripts/` | The generators that produce everything above (see Regenerating) |
 
 ## Board placement suggestion

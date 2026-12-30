@@ -583,5 +583,16 @@
 		(remove_unused_layers no)
 		(uuid "8e4501df-504b-594c-88fc-fcb512f5582a")
 	)
+	(model "${KIPRJMOD}/console.3dshapes/RaspberryPi_Pico_DVI_Sock_Socketed.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
 	(embedded_fonts no)
 )

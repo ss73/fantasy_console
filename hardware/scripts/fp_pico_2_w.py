@@ -6,7 +6,7 @@ keep-out comes from Module:RaspberryPi_Pico_W_SMD, moved from its centred origin
 at the pin 20/21 end."""
 import copy, os, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sexp import Sym as S, dump, parse, find, first, KICAD
+from sexp import Sym as S, dump, parse, find, first, model, KICAD
 
 NAME = 'RaspberryPi_Pico_2_W_Socketed'
 NS = uuid.UUID('5c0e7a21-3b8d-4f62-a1e9-0d7c4b2a9f13')
@@ -59,8 +59,8 @@ for p in find(src, 'pad'):
         for c in q:
             if isinstance(c, list) and c and c[0] == 'uuid': c[1] = uid()
         fp.append(q)
+fp.append(model('${KIPRJMOD}/console.3dshapes/RaspberryPi_Pico_2_W_Socketed.step'))   # model_picos.py, sockets included
 fp.append([S('embedded_fonts'), S('no')])
-# No 3D model: the renders show the socket through-holes and the parts underneath
 out = sys.argv[1]
 open(os.path.join(out, NAME + '.kicad_mod'), 'w').write(dump(fp) + '\n')
 print('wrote', NAME)

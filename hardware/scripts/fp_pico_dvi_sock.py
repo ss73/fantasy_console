@@ -2,7 +2,7 @@
 """Pico 2 with a Pico DVI Sock, plugged into two 1x15 sockets (pins 1-15 and 26-40)."""
 import copy, os, sys, uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sexp import Sym as S, dump, parse, find, first, KICAD
+from sexp import Sym as S, dump, parse, find, first, model, KICAD
 
 NAME = 'RaspberryPi_Pico_DVI_Sock_Socketed'
 NS = uuid.UUID('9d3f0e2a-5b1c-4f7e-8a61-3c2b1d0e9f44')
@@ -57,8 +57,8 @@ for p in find(src, 'pad'):
         for c in q:
             if isinstance(c, list) and c and c[0] == 'uuid': c[1] = uid()
         fp.append(q)
+fp.append(model('${KIPRJMOD}/console.3dshapes/RaspberryPi_Pico_DVI_Sock_Socketed.step'))   # model_picos.py, sockets included
 fp.append([S('embedded_fonts'), S('no')])
-# No 3D model: the renders show the socket through-holes and the parts underneath
 out = sys.argv[1]
 open(os.path.join(out, NAME + '.kicad_mod'), 'w').write(dump(fp) + '\n')
 print('pads', sum(1 for p in find(src, 'pad') if p[1] in KEEP))

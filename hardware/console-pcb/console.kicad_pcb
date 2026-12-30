@@ -5034,6 +5034,17 @@
 			(uuid "b031f791-a223-48b5-8669-1dec71ba0a83")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/console.3dshapes/RaspberryPi_Pico_DVI_Sock_Socketed.step"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Resistor_SMD:R_0603_1608Metric"
 		(layer "F.Cu")
@@ -10599,6 +10610,17 @@
 			(uuid "79b77ddf-6b50-43cf-9a75-b97273be6cf2")
 		)
 		(embedded_fonts no)
+		(model "${KIPRJMOD}/console.3dshapes/RaspberryPi_Pico_2_W_Socketed.step"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
 	)
 	(footprint "Resistor_SMD:R_0603_1608Metric"
 		(layer "F.Cu")
