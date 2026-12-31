@@ -1,0 +1,19 @@
+# bars.mus - music for the bars demo (tools/mus.py format).
+# An original 4-bar loop in A minor: Am - F - C - G.
+
+instrument lead wave=pulse width=5 attack=0 decay=6 sustain=8 release=6 volume=42
+instrument bass wave=triangle attack=0 decay=5 sustain=11 release=3 volume=52
+instrument pad  wave=saw attack=4 decay=6 sustain=7 release=6 volume=26
+instrument zap  wave=noise attack=0 decay=4 sustain=0 release=2 volume=50
+
+song loop speed=3
+  1: @lead o5 l8 $
+  1:   e4 a g e4 c d      e4. c a4 r4      g4 e c d4 e g       d2 r4 c d
+  2: @bass o2 l8 $
+  2:   a a >a< a a a >a< a     f f >f< f f f >f< f     c c >c< c c c >c< c     g g >g< g g g >g< g
+  3: @pad o4 l2 $
+  3:   a e   a f   g e   g d
+  4: $ %kick r8 %hat r8 %snare r8 %hat r8 %kick r8 %hat r8 %snare r8 %kick r8
+
+sfx zap speed=1
+  1: @zap o5 l32 g f e d c d e

@@ -28,6 +28,7 @@ typedef struct emu_host {
     /* Lua personality: the cart's CODE chunk and the running program */
     char *lua_code;
     size_t lua_len;
+    uint32_t mus_len, pcm_len;      /* its MUS and PCM chunks, in RAM banks 14-15 and 6-13 */
     struct luacart *lua;
     /* SID personality: the .sid file and its player */
     uint8_t *sid_data;

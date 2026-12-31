@@ -62,6 +62,9 @@ run() {   # name, then fcrun arguments
     echo "lua-audio $(shasum -a 256 "$OUT/lua.wav" | cut -d' ' -f1)"
     python3 tools/cartpack.py -o "$OUT/lua_error.cart" --title "Broken" --lua tests/lua_error.lua
     run lua-error "$OUT/lua_error.cart" --frames 10
+    # raster callbacks (a colour change every 4 lines), and the music driver with an effect and a sample
+    run bars $BUILD/bars.cart --frames 200 --pads "0*100,1*3,0*20,100*3,0*74" --wav "$OUT/bars.wav"
+    echo "bars-audio $(shasum -a 256 "$OUT/bars.wav" | cut -d' ' -f1)"
     # Lamplighter: its title, then the first room (Start held): tile layer, display list, palette
     run lamp-title $BUILD/lamplighter.cart --frames 90
     # Stackfall: its title, then a game with Start and Down held until it is over

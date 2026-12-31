@@ -170,7 +170,9 @@ static void start_lua(emu_host *h)
 {
     char err[200];
     luacart_stop(h->lua);
-    h->lua = luacart_start(h->m, h->lua_code, h->lua_len, h->title[0] ? h->title : "cart", err, sizeof err);
+    luacart_sound snd = { h->mus_len ? h->m->ram_bank[14] : NULL, h->pcm_len ? h->m->ram_bank[6] : NULL,
+                          h->mus_len, h->pcm_len };
+    h->lua = luacart_start(h->m, h->lua_code, h->lua_len, h->title[0] ? h->title : "cart", &snd, err, sizeof err);
     if (!h->lua) fprintf(stderr, "lua: %s\n", err);
 }
 
@@ -251,6 +253,7 @@ static int load_cart(machine *m, emu_host *h, const char *path, const uint8_t *b
     long adat = -1;
     bool head = false, rom = false;
     uint8_t personality = 0;
+    h->mus_len = h->pcm_len = 0;
     while (pos + 8 <= n) {
         const uint8_t *tag = buf + pos;
         uint32_t len = le32(buf + pos + 4);
@@ -290,6 +293,7 @@ static int load_cart(machine *m, emu_host *h, const char *path, const uint8_t *b
             bool mus = tag[0] == 'M';
             if (len > (mus ? 16384u : 65536u)) { snprintf(err, errlen, "%.4s chunk too large", (const char *)tag); return -1; }
             machine_poke(m, 0xA000, mus ? 14 : 6, d, len);
+            *(mus ? &h->mus_len : &h->pcm_len) = len;
         } else if (!memcmp(tag, "ADIR", 4)) {
             h->nassets = 0;
             for (uint32_t p = 0; p + 32 <= len && h->nassets < EMU_MAX_ASSETS; p += 32) {

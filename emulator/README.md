@@ -51,6 +51,7 @@ or in the current folder).
 | Monitor Break | `BRK` into the monitor with registers shown; `K_MONITOR` |
 | Stackfall | A complete falling-block game in 6502 assembly: an 8 bpp bitmap well drawn with pixel-mode blitter copies from a block sheet (only changed cells), a display-list sky that changes with the level, the kernal text layer for the panels, the music driver for an original tune and effects, decimal-mode scoring |
 | Lua Starfield | The Lua personality: helpers, sprites, sound |
+| Raster Bars | Lua raster callbacks: the background colour changed every 4 lines, a bar moving down; the music driver from Lua with an original loop, an effect (A) and a drum sample (B) |
 | Lamplighter | A complete game in Lua: a puzzle platformer in 30 rooms, where light makes glowglass solid and melts shadowstone, with crates, plates, gates, lamps and vines to wall-jump off. Layer 1 as a 16×16 tile layer set up with `poke`, a display-list sky gradient, palette lighting, sprites in two palette banks, music and effects; the rooms are an asset (`demos/lamplighter.levels`) read from VRAM |
 | Borough | A small town builder in Lua on a 40×40 isometric map, drawn with Kenney's CC0 isometric tiles: grow to 4,000 people by 1930 while fires break out and the budget stays tight. Layer 1 as an 8 bpp bitmap set up with `poke`, every tile and building a pixel-mode KEY blit from a 256-colour sheet in VRAM (made by `tools/townsheet.py`), cars blitted in depth order with only their patch redrawn, text through the VDP data port, 8 bpp sprites for the cursor, smoke and flames, a tune and effects |
 | Ramparts | A tower defence game in Lua on three isometric maps from Kenney's CC0 Tower Defense pack: archer, cannon and frost towers, each raised twice, against fifteen waves of slimes, goblins, knights, bats and ogres. Towers stacked from the pack's pieces by `tools/keepsheet.py`, monsters blitted into the 8 bpp bitmap in depth order so towers hide them, sprites for the shots, explosions and range ring, a march and effects |
@@ -114,8 +115,9 @@ chunk. Play them with `K_MUSIC_PLAY`, `K_SFX_PLAY` and `K_PCM_PLAY`.
 **Lua.** `cartpack.py --lua main.lua` makes a Lua cart. Define `init()`,
 `update()` and `draw()`; use `peek`/`poke` on the I/O page, or the helpers
 `cls`, `rect`, `line`, `tri`, `text`, `pal`, `spr`, `sprdef`, `btn`, `btnp`,
-`sound`, `quiet`, `vpeek`, `vpoke`, `vcopy`, `vload` and `frame`. See
-`demos/stars.lua` and the Lua section of `SPEC.md`. `demos/lamplighter.lua`
+`sound`, `quiet`, `music`, `sfx`, `sample`, `raster`, `vpeek`, `vpoke`, `vcopy`,
+`vload`, `wait` and `frame`. See `demos/stars.lua`, `demos/bars.lua` (raster
+callbacks, music, an effect and a sample) and the Lua section of `SPEC.md`. `demos/lamplighter.lua`
 goes further and drives the VDP directly for a tile layer and a display list.
 `tools/lampsolve.lua` proves each of its rooms can be finished, and can check
 that a wrong move makes a room impossible (it needs a standalone Lua 5.4; see
@@ -145,6 +147,5 @@ present, and the title from a `; title:` (or `-- title:`) line.
 ## Not done yet
 
 BASIC still uses Microsoft's own 5-byte floating point rather than the MXU.
-Lua carts have no raster-line callback and no access to the kernal music
-driver. See "Emulator v0 decisions" in `SPEC.md` for details the spec left open
+See "Emulator v0 decisions" in `SPEC.md` for details the spec left open
 and how the emulator settles them.

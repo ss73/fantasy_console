@@ -58,5 +58,7 @@ void bus_idle(int y);                       // core 1: work ahead while it waits
 void bus_blit_commit(const blit_job *j);    // a job completes now: core 1 runs it at this point
 void bus_blit_drain(void);                  // wait until core 1 has run every committed job
 uint8_t bus_vram_read(uint32_t addr);       // VRAM as the CPU sees it, its pending writes included
+uint32_t bus_mark(void);                    // the writes queued so far (and publishes them)
+bool bus_reached(uint32_t mark);            // core 1 has applied them and finished every blit
 void bus_wait_core1(uint64_t cycle);        // wait until core 1 has drawn every line before cycle
 bool bus_apu_idle(void);                    // the mixer has taken every APU write

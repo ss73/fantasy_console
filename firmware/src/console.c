@@ -57,6 +57,8 @@
 #include "hardware/gpio.h"
 #include "hardware/structs/m33.h"
 #include "hardware/sync.h"
+#include "hardware/timer.h"
+#include "hardware/irq.h"
 #include "hardware/watchdog.h"
 #include "machine.h"
 #include "pico/stdlib.h"
@@ -127,11 +129,49 @@ uint8_t *luacart_vram(machine *m) {
     return console_vdp.vram;
 }
 
-void luacart_vram_sync(machine *m) {                   // core 1 has applied and drawn everything
+COLD uint64_t luacart_now(machine *m) {
+    return bus_core1_pos() - base;
+}
+
+// While Lua runs, a timer interrupt every 250 us (some 4 lines) has it run the music's tick and the
+// raster callback once they are due (luacart.h). The handler is in flash (COLD), so flash writes hold
+// it off (storage.c keeps only interrupts handled from RAM), as they must: it calls into Lua
+#define LUA_POLL_US 250
+static int lua_alarm = -1;
+
+static COLD void lua_alarm_irq(void) {
+    timer_hw->intr = 1u << lua_alarm;
+    timer_hw->alarm[lua_alarm] = timer_hw->timerawl + LUA_POLL_US;
+    if (lua_mode && lua && luacart_due(lua))
+        luacart_interrupt(lua);
+}
+
+static COLD void lua_alarm_on(bool on) {
+    if (lua_alarm < 0) {
+        lua_alarm = hardware_alarm_claim_unused(true);
+        irq_set_exclusive_handler(TIMER0_IRQ_0 + lua_alarm, lua_alarm_irq);
+        irq_set_priority(TIMER0_IRQ_0 + lua_alarm, PICO_LOWEST_IRQ_PRIORITY);
+        irq_set_enabled(TIMER0_IRQ_0 + lua_alarm, true);
+    }
+    if (on) {
+        timer_hw->alarm[lua_alarm] = timer_hw->timerawl + LUA_POLL_US;
+        hw_set_bits(&timer_hw->inte, 1u << lua_alarm);
+    } else {
+        hw_clear_bits(&timer_hw->inte, 1u << lua_alarm);
+        timer_hw->intr = 1u << lua_alarm;
+    }
+}
+
+// Core 1 has applied and drawn everything queued before. Meanwhile (a full-screen blit can take a few
+// ms) the music's tick and the raster callback run when due, as Lua runs no instructions for
+// luacart_interrupt's hook; what they queue, stamped ahead, isn't waited for
+COLD void luacart_vram_sync(machine *m) {
     lua_clock();
     sync();
-    bus_quiesce();
-    bus_blit_drain();
+    uint32_t mark = bus_mark();
+    while (!bus_reached(mark))
+        if (lua && luacart_due(lua))
+            luacart_poll(lua);
 }
 
 void *luacart_realloc(void *p, size_t n) {
@@ -794,9 +834,13 @@ static COLD void reset_quietly(void) {
 // reading the link meanwhile, so short work takes a short lead (lead_by)
 #define AHEAD_FRAMES 10
 
+static COLD void lua_idle(void);
+
 static COLD void lead_by(int frames) {
-    if (lua_mode)                                      // core 1 doesn't wait for Lua anyway
+    if (lua_mode) {                                    // core 1 doesn't wait for Lua anyway, but the
+        lua_idle();                                    // music and the raster callback go on
         return;
+    }
     uint64_t t = bus_core1_pos() - base + (uint64_t)frames * CYCLES_PER_FRAME;
     if (t > M.now) {
         M.frame_base = (t / CYCLES_PER_FRAME + 1) * CYCLES_PER_FRAME;
@@ -813,6 +857,7 @@ static COLD void keep_ahead(void) {
 static COLD void lua_end(void) {
     if (!lua_mode)
         return;
+    lua_alarm_on(false);
     lua = NULL;
     M.frame_hook = NULL;
     M.frame_hook_ctx = NULL;
@@ -849,17 +894,34 @@ static COLD void lua_heap_init(void) {
 static struct {
     const uint8_t *code;
     uint32_t len;
+    luacart_sound snd;                                 // the cart's MUS and PCM, in flash
     char name[33];
-    char err[120];
+    char err[104];
 } lua_boot;
 
 static COLD void lua_start_on_stack(void *arg) {
-    lua = luacart_start(&M, (const char *)lua_boot.code, lua_boot.len, lua_boot.name, lua_boot.err,
-                        sizeof lua_boot.err);
+    lua = luacart_start(&M, (const char *)lua_boot.code, lua_boot.len, lua_boot.name, &lua_boot.snd,
+                        lua_boot.err, sizeof lua_boot.err);
 }
 
 static void lua_hook_on_stack(void *arg) {
     M.frame_hook(&M, M.frame_hook_ctx);
+}
+
+static COLD void lua_poll_on_stack(void *arg) {
+    luacart_poll(lua);
+}
+
+// The card's waits in a Lua cart (sd_idle): what is due runs, on Lua's stack (already on it when
+// Lua itself reads or writes the card)
+static COLD void lua_idle(void) {
+    if (!lua || !luacart_due(lua))
+        return;
+    uint8_t *sp = (uint8_t *)__builtin_frame_address(0);
+    if (sp >= kernal && sp < lua_stack_top)
+        luacart_poll(lua);
+    else
+        call_on_stack(NULL, lua_poll_on_stack, lua_stack_top);
 }
 
 #define LOAD_FRAMES 2                                  // frames of machine time a cart takes to load
@@ -911,6 +973,7 @@ static COLD void start(int which) {                    // at a frame start
     bool is_lua = personality == 1;
     const uint8_t *code = NULL;
     uint32_t code_len = 0;
+    memset(&lua_boot.snd, 0, sizeof lua_boot.snd);
     if (which >= 0 && personality != 2) {
         const uint8_t *d = cart_at(which)->data;
         uint32_t n = cart_at(which)->size, pos = 0;
@@ -942,9 +1005,14 @@ static COLD void start(int which) {                    // at a frame start
                         console_vdp.vram[(addr + i) & (VRAM_SIZE - 1)] = c[p + 8 + i];
                     p += 8 + vl;
                 }
-            } else if (!is_lua && (!memcmp(tag, "MUS ", 4) || !memcmp(tag, "PCM ", 4))) {
+            } else if (!memcmp(tag, "MUS ", 4) || !memcmp(tag, "PCM ", 4)) {
                 bool mus = tag[0] == 'M';                  // the banks are contiguous: copy straight in
-                if (len <= (mus ? 16384u : 65536u))
+                if (len > (mus ? 16384u : 65536u))
+                    ;
+                else if (is_lua)                           // read where it is (the RAM is Lua's heap)
+                    *(mus ? &lua_boot.snd.mus : &lua_boot.snd.pcm) = c,
+                    *(mus ? &lua_boot.snd.mus_len : &lua_boot.snd.pcm_len) = len;
+                else
                     memcpy(M.ram_bank[mus ? 14 : 6], c, len);
             } else if (!memcmp(tag, "ADIR", 4)) {
                 adir = c;
@@ -985,6 +1053,7 @@ static COLD void start(int which) {                    // at a frame start
             printf("lua: %s\n", lua_boot.err);
         else
             printf("lua: %s started, heap %lu bytes\n", lua_boot.name, (unsigned long)lheap_used());
+        lua_alarm_on(lua != NULL);
         return;
     }
     if (which >= 0) {                                  // its save, if the card holds one
@@ -2768,22 +2837,31 @@ static void vblank(void) {
     machine_raise_irq(&M, irq);
 }
 
-// A Lua frame: once core 1 is drawing the last lines of a frame, the hook shows the finished buffer
-// (the flip lands at the next frame's start, since it's stamped just before it, and what follows it
-// in the queue waits behind it) and runs update() and draw() into the other one, in real time. A
-// frame that takes longer leaves the last one on screen until it is done
-static void lua_frame(void) {
-    // the hook starts with the frame's picture drawn: it writes the palette and the sprite table
-    // straight into VRAM, which must not change under core 1's lines
-    uint64_t c = bus_core1_pos(), f = c / CYCLES_PER_FRAME;
-    uint64_t blank = f * CYCLES_PER_FRAME + (uint64_t)SCREEN_H * 2 * CYCLES_PER_DVI_LINE;
-    if (c < blank)
-        bus_wait_core1(blank);
-    uint64_t next = (f + 1) * CYCLES_PER_FRAME - base; // machine cycle of the next frame's start
-    if (M.now < next - 1)
-        M.now = next - 1;
-    M.frame_base = next - CYCLES_PER_FRAME;
-    sync();
+// A Lua frame. Once core 1 has drawn the last frame's last line (bus_idle; or has started the next,
+// if it was late), the finished buffer is shown: the flip lands at the next frame's start, since it's
+// stamped just before it, and the palette and the sprite table go straight into VRAM, which must not
+// change under core 1's lines. Once core 1 has started the next frame, update() and draw() draw the
+// one after into the other buffer, in real time (started any earlier, their blits would hold core 1
+// up as the frame starts). A frame that takes longer leaves the last one on screen until it is done
+static COLD void lua_frame(void) {
+    uint64_t next = (bus_core1_pos() / CYCLES_PER_FRAME + 1) * CYCLES_PER_FRAME - base;   // machine cycle
+    if (next <= M.frame_base + CYCLES_PER_FRAME)       // of the next frame's start (not one already begun)
+        next = M.frame_base + 2 * CYCLES_PER_FRAME;
+    for (int step = 0; step < 2; step++) {             // its last line drawn, then the next frame started
+        uint64_t until = base + next + (step ? 1 : -1);
+        while (bus_core1_pos() < until)                // the music and the raster callback meanwhile
+            if (lua && luacart_due(lua))
+                call_on_stack(NULL, lua_poll_on_stack, lua_stack_top);
+        bus_wait_core1(until);                         // (publishes what was queued)
+        if (!step) {
+            if (M.now < next - 1)
+                M.now = next - 1;
+            M.frame_base = next - CYCLES_PER_FRAME;
+            sync();
+            if (lua)
+                luacart_begin_frame(lua);
+        }
+    }
     uint32_t t0 = m33_hw->dwt_cyccnt;
     if (M.frame_hook)
         call_on_stack(NULL, lua_hook_on_stack, lua_stack_top);

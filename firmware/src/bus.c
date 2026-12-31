@@ -43,6 +43,7 @@ vdp console_vdp;
 #define EVENTS 1024                                    // pending register writes; a power of two
 #endif
 #define AHEAD (30 * 2 * CYCLES_PER_DVI_LINE)          // how far the program may run past core 1
+#define FREE_AHEAD (150 * CYCLES_PER_DVI_LINE)         // ...in Lua mode (stamps ahead: luacart.c's raster)
 
 #define EV_BLIT 0xFF                                   // a blitter job completes here (console.c)
 #define EV_VDP_RESET 0xFE                              // the VDP's registers reset (console.c)
@@ -159,12 +160,13 @@ static void BUS_FAST publish(uint64_t t) {                      // every write b
 static void BUS_FAST gate(void) {
     if (cpu_now <= gate_limit)                         // core 1 only moves on: still allowed
         return;
-    gate_limit = rd64(&core1_pos) + AHEAD;
+    uint64_t ahead = free_run ? FREE_AHEAD : AHEAD;
+    gate_limit = rd64(&core1_pos) + ahead;
     if (cpu_now <= gate_limit)
         return;
     publish(cpu_now - 1);
     uint32_t t0 = m33_hw->dwt_cyccnt;
-    while (cpu_now > (gate_limit = rd64(&core1_pos) + AHEAD))
+    while (cpu_now > (gate_limit = rd64(&core1_pos) + ahead))
         tight_loop_contents();
     idle += m33_hw->dwt_cyccnt - t0;
 }
@@ -430,6 +432,15 @@ void bus_blit_drain(void) {
     idle += m33_hw->dwt_cyccnt - t0;
 }
 
+COLD uint32_t bus_mark(void) {
+    publish(cpu_now);
+    return ev_head;
+}
+
+COLD bool bus_reached(uint32_t mark) {
+    return (int32_t)(ev_tail - mark) >= 0 && !blit_pending();
+}
+
 uint8_t bus_vram_read(uint32_t addr) {
     // the newest pending write to addr, if core 1 hasn't applied it yet; core 1 only moves the tail,
     // so whatever it applies meanwhile is in VRAM by the time we look there
@@ -454,6 +465,7 @@ void bus_wait_core1(uint64_t t) {
 
 void bus_free_run(bool on) {
     free_run = on;
+    gate_limit = 0;                                    // (it may have been reached with FREE_AHEAD)
 }
 
 uint64_t bus_core1_pos(void) {
@@ -543,17 +555,28 @@ static void apply_until(uint64_t t) {
 void bus_frame(uint32_t f) {
     frame = f;
     blit_stats_frame();
-    apply_until(line_cycle(f, 0));
+    apply_until(line_cycle(f, 0) + free_run);          // (Lua's raster writes for line 0 land at the frame's
+                                                       // very start, after its palette is copied in: luacart.c)
     vdp_dlist_begin(&console_vdp);
     console_vdp.collisions = 0;
 }
 
 // Core 1, waiting for the output in Lua mode: the next write or blit due before line y (the next
 // frame's first for y = DVI_HEIGHT), one at a time, so that the renderer goes on as soon as the
-// output has room for a line
+// output has room for a line. Once the frame's last line is drawn, its position says so (the cycle
+// before the next frame's first line), until the vertical blank starts the next frame: Lua's frame
+// starts there (console.c), with nothing on screen left to draw
 void bus_idle(int y) {
-    if (free_run)
-        (void)apply_step(y >= DVI_HEIGHT ? line_cycle(frame + 1, 0) : line_cycle(frame, y), true);
+    if (!free_run)
+        return;
+    if (y >= DVI_HEIGHT) {
+        uint64_t done = line_cycle(frame + 1, 0) - 1;
+        if (rd64(&core1_pos) < done)
+            wr64(&core1_pos, done);
+        (void)apply_step(done + 1, true);
+    } else {
+        (void)apply_step(line_cycle(frame, y), true);
+    }
 }
 
 void bus_line(int y) {

@@ -160,7 +160,8 @@ $(BUILD)/%.cart: $(BUILD)/%.bin tools/cartpack.py demos/%.s $$(wildcard demos/$$
 		$(if $(wildcard demos/$*.mus),--mus $(BUILD)/$*.mus.bin) \
 		$(if $(wildcard demos/$*.samples),--pcm $(BUILD)/$*.pcm.bin)
 
-# Lua carts: demos/NAME.lua (title from a "-- title:" line).
+# Lua carts: demos/NAME.lua (title from a "-- title:" line), with music and samples as above
+# (songs and samples numbered in file order: music(0), sample(0)).
 # - Art drawn by code at build time: the code between "-- ART BEGIN" and "-- ART END" lines runs
 #   once in the emulator (the whole file, as a cart, for a frame), VRAM from the "-- art: ADDR LEN"
 #   line (hex) becomes the cart asset "art", and the cart gets the file without that code.
@@ -188,12 +189,15 @@ $(BUILD)/luac: third_party/lua/luac.c $(BUILD)/liblua.a
 	$(CC) -O2 -std=gnu99 -w $(LUA_SEED) -Ithird_party/lua $^ -lm -o $@
 
 $(BUILD)/%.cart: $(LUA_DEPS) $$(if $$(call lua_art,$$*),$(BUILD)/$$*.art) \
-		$$(if $$(call lua_bytecode,$$*),$(BUILD)/$$*.luac,$(BUILD)/$$*.code.lua) | $(BUILD)
+		$$(if $$(call lua_bytecode,$$*),$(BUILD)/$$*.luac,$(BUILD)/$$*.code.lua) \
+		$$(if $$(wildcard demos/$$*.mus),$(BUILD)/$$*.mus.bin) $$(if $$(wildcard demos/$$*.samples),$(BUILD)/$$*.pcm.bin) | $(BUILD)
 	$(PYTHON) tools/cartpack.py -o $@ --title "$(or $(shell sed -n 's/^-- title: //p' $<),$*)" \
 		--lua $(if $(call lua_bytecode,$*),$(BUILD)/$*.luac,$(BUILD)/$*.code.lua) \
 		$(if $(wildcard demos/$*.assets),--assets-file demos/$*.assets) \
 		$(if $(call lua_art,$*),--asset art=$(BUILD)/$*.art) \
-		$(if $(wildcard demos/$*.label.png),--label demos/$*.label.png)
+		$(if $(wildcard demos/$*.label.png),--label demos/$*.label.png) \
+		$(if $(wildcard demos/$*.mus),--mus $(BUILD)/$*.mus.bin) \
+		$(if $(wildcard demos/$*.samples),--pcm $(BUILD)/$*.pcm.bin)
 
 # ---- convenience ------------------------------------------------------------
 test: $(BUILD)/cputest $(BUILD)/mxutest $(BUILD)/fcrun demos
