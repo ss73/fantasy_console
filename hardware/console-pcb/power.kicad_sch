@@ -3858,8 +3858,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "b5873525-963c-501e-80e6-82529b877eab")
-		(property "Reference" "#PWR049"
+		(uuid "3da24479-1d7f-592c-9a00-33cb021cc279")
+		(property "Reference" "#PWR055"
 			(at 154.94 73.66 0)
 			(effects
 				(font
@@ -3913,12 +3913,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "05eefa06-dedf-5de1-9ea2-df664b172333")
+			(uuid "55026c5f-eb81-54ad-bad9-05c88576413d")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR049")
+					(reference "#PWR055")
 					(unit 1)
 				)
 			)
@@ -3944,8 +3944,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "fab79ec2-20d2-5e98-a231-99c69e12ba09")
-		(property "Reference" "#PWR050"
+		(uuid "b7b2adaf-2bc9-5bab-88da-ed93da4e9e6e")
+		(property "Reference" "#PWR056"
 			(at 154.94 88.9 0)
 			(effects
 				(font
@@ -3999,12 +3999,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "cfb95f08-924e-52bd-b25f-c66223a0c133")
+			(uuid "ccbe209d-c44c-5008-8a05-d16c17ecfff2")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR050")
+					(reference "#PWR056")
 					(unit 1)
 				)
 			)
@@ -4117,8 +4117,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "331a2e67-8fac-5846-b29e-c1b54ee8ebfb")
-		(property "Reference" "#PWR051"
+		(uuid "6cd0826d-7387-59f5-bc8f-7c99d5cf8578")
+		(property "Reference" "#PWR057"
 			(at 167.64 73.66 0)
 			(effects
 				(font
@@ -4172,12 +4172,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "2a28b2af-a92a-5ab1-9e52-f8003e4424d9")
+			(uuid "1f131e08-8732-530f-9966-1d5dcde5bb6c")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR051")
+					(reference "#PWR057")
 					(unit 1)
 				)
 			)
@@ -4203,8 +4203,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "a209503e-3b0a-53c7-8f59-0817cec6bbfb")
-		(property "Reference" "#PWR052"
+		(uuid "bce32d44-a75c-5da6-9b7c-915587555dd0")
+		(property "Reference" "#PWR058"
 			(at 167.64 88.9 0)
 			(effects
 				(font
@@ -4258,12 +4258,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "b33d4828-f833-591f-b8cb-c1ad6726fde9")
+			(uuid "19e2724f-a34d-5e19-a0df-683e50c2cf9e")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR052")
+					(reference "#PWR058")
 					(unit 1)
 				)
 			)
@@ -4376,8 +4376,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "36e10fbe-7bde-5edf-afe4-fbfe5b01ebf6")
-		(property "Reference" "#PWR055"
+		(uuid "0a7fa3f4-4eaf-597c-ade5-6c7e1bc2ccbf")
+		(property "Reference" "#PWR061"
 			(at 180.34 73.66 0)
 			(effects
 				(font
@@ -4431,12 +4431,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "561fec63-0511-56fd-9643-2113f620b09c")
+			(uuid "cb689796-fa24-5498-9303-00074f0eb142")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR055")
+					(reference "#PWR061")
 					(unit 1)
 				)
 			)
@@ -4462,8 +4462,8 @@
 		(in_bom no)
 		(on_board no)
 		(dnp no)
-		(uuid "cbbb8dee-0f1e-5e43-b8ad-8477ba0a34f2")
-		(property "Reference" "#PWR056"
+		(uuid "d41fa5cb-195e-55c0-8db2-3c32f23f183f")
+		(property "Reference" "#PWR062"
 			(at 180.34 88.9 0)
 			(effects
 				(font
@@ -4517,12 +4517,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "a8640c59-687c-5854-818d-0bcd48f01af5")
+			(uuid "7aa01732-0777-58cc-bad6-c7516290c50f")
 		)
 		(instances
 			(project "console"
 				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/ebfe65b3-b3ec-540e-81ba-490fabd0ab00"
-					(reference "#PWR056")
+					(reference "#PWR062")
 					(unit 1)
 				)
 			)

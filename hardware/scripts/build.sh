@@ -44,7 +44,7 @@ if [ "${1:-}" = "fab" ]; then
 fi
 
 echo "== footprints and symbols"
-for s in fp_snes_vertical fp_snes_right_angle fp_pico_dvi_sock fp_pico_2_w fp_microsd_tf01a; do
+for s in fp_snes_vertical fp_snes_right_angle fp_pico_2 fp_pico_2_w fp_microsd_tf01a; do
     python3 "$HERE/$s.py" "$PRJ/console.pretty"
 done
 python3 "$HERE/gen_symlib.py" "$PRJ/console.kicad_sym"

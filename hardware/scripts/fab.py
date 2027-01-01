@@ -20,7 +20,7 @@ BOARD = os.path.join(PRJ, 'console.kicad_pcb')
 # mounting holes and the net tie
 HAND_SOLDERED = {
     'SNES_Controller_Socket_RightAngle': 'SNES socket (hand-soldered)',
-    'RaspberryPi_Pico_DVI_Sock_Socketed': 'two 1x15 2.54 mm female headers (hand-soldered)',
+    'RaspberryPi_Pico_2_Socketed': 'two 1x20 2.54 mm female headers (hand-soldered; 1x15 on pins 1-15/26-40 for a Pico with a DVI Sock)',
     'RaspberryPi_Pico_2_W_Socketed': 'two 1x20 2.54 mm female headers (hand-soldered)',
     'PinHeader_1x02_P2.54mm_Vertical': 'pin header (hand-soldered)',
     'PinHeader_1x03_P2.54mm_Vertical': 'pin header (hand-soldered)',

@@ -26,11 +26,20 @@ stitching vias tie the top and bottom ground planes together.
   board edge), port 1 toward the front.
 - **Rear right corner:** the Pico 2 W I/O controller in two 1×20 sockets, its
   antenna end on the rear edge over a copper keep-out.
-- **Pico 2 with the DVI Sock:** right beside it, plugged into two 1×15
-  sockets (pins 1–15 and 26–40), so the UART link and RUN line are short. The Sock's HDMI socket faces the rear edge, and the board has nothing
-  underneath the Sock. Both Picos' micro-USB ports (development only) face
-  into the board. The main Pico's SWD goes through the Sock's debug pins, and
-  J4 offers fused +5 V for the Sock's optional HDMI 5 V header.
+- **Main Pico 2:** right beside it, so the UART link and RUN line are short.
+  It plugs into two 1×20 sockets, and its GP12–19 end drives the board's own
+  HDMI socket (J4) on the rear edge, through a 270 Ω resistor in each TMDS line
+  (R34–R41), with the same pin order as the Pico DVI Sock. The pairs are routed
+  by script and locked before the autorouter runs: on the top layer, over an
+  unbroken ground plane (no bottom tracks are allowed under them), with the
+  socket's ground pins tied to vias behind them, as on the Sock. HDMI pin 18
+  gets +5 V through F2. Both Picos' micro-USB ports (development only) face
+  into the board.
+- **Or a Pico 2 with a DVI Sock:** fit two 1×15 sockets (pins 1–15 and 26–40)
+  instead. The Sock then sits 10 mm up, over the board's HDMI socket, with
+  its own socket above it. Use the Sock's socket; the board's socket and
+  resistors are left unconnected. Never fit 1×20 sockets under a Pico with a
+  Sock, or pins 16–25 would drive both.
 - **Rear edge, left of the Pico:** USB-C power, aligned to its footprint's
   board-edge line.
 - **Front edge, left to right:** line out, the microSD socket (card in from
@@ -41,7 +50,7 @@ stitching vias tie the top and bottom ground planes together.
   sit between the I/O Pico's rows. These are all low surface-mount parts.
   Standard 8.5 mm female headers leave plenty of room, but avoid low-profile
   sockets. The footprints keep only their socket rows, the antenna area and
-  the Sock as courtyard, so other low parts can go under them too.
+  so other low parts can go under them too.
 - **Support parts:** next to the chips they serve.
 
 There are four M3 mounting holes (one between the two Picos) and ground planes on both layers. The design
@@ -54,9 +63,9 @@ holds five sheets:
 
 | Sheet | Contents |
 | --- | --- |
-| Main board | Pico 2 + DVI Sock (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
+| Main board | Pico 2 (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
 | Power | USB-C power input (CC pull-downs, PTC fuse, TVS, 3 × 22 µF ceramic bulk capacitors, room for an optional electrolytic), a Schottky diode into each Pico's VSYS |
-| Video and audio | Fused +5 V header for the DVI Sock; PWM audio from GP26/GP27 through two-stage RC filters, DC-blocking capacitors and 10k bleeds to the line-out jack (HDMI audio needs no parts) |
+| Video and audio | HDMI socket (Amphenol 10029449-111RLF, LCSC C427307) with 270 Ω in series with each TMDS line and fused +5 V on pin 18; PWM audio from GP26/GP27 through two-stage RC filters, DC-blocking capacitors and 10k bleeds to the line-out jack (HDMI audio needs no parts) |
 | IO controller | Pico 2 W (socketed, RUN driven by the main Pico, with a 10 kΩ pull-up so it stays high while the main Pico's GP2 floats or pulls down at reset), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
 | Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse, 3 × 22 µF (room for an optional electrolytic) and ESD |
 
@@ -67,7 +76,7 @@ from KiCad's standard libraries, except the project's own:
 
 - **Footprints (`console.pretty`):**
   - the SNES sockets;
-  - `RaspberryPi_Pico_DVI_Sock_Socketed`: the main Pico's socket pins plus the Sock's outline;
+  - `RaspberryPi_Pico_2_Socketed`: 40 socket pins for the main Pico, with a DVI Sock's outline on the fab layer and silkscreen ticks where 1×15 sockets end;
   - `RaspberryPi_Pico_2_W_Socketed`: 40 socket pins and the antenna area, taken from KiCad's `Module:RaspberryPi_Pico_W_SMD`;
   - `microSD_PushPush_TF-01A`: a generic push-push socket with card detect (Hroparts TF-01A, LCSC C91145), with pads from the LCSC/EasyEDA footprint;
   - `Jack_3.5mm_PJ-313D_Horizontal`: the SMD line-out jack (PJ-313D, LCSC C668608), pin names matching KiCad's `AudioJack3` symbol;
@@ -124,12 +133,11 @@ regenerated from the current board with `hardware/scripts/build.sh fab`:
 
 The assembler places every surface-mount part (including the line-out jack,
 the USB-C socket and the system button) plus the through-hole USB-A socket.
-Six BOM lines are JLC extended parts, each with a small setup fee: the two
-PTC fuses, the microSD socket, the jack and both USB sockets.
+Seven BOM lines are JLC extended parts, each with a small setup fee: the two
+PTC fuses, the microSD socket, the jack, both USB sockets and the HDMI socket.
 The rest are basic or preferred parts, with no fee. These are soldered by hand:
-the two SNES sockets, the Picos' female headers (2 × 1×15 for the Pico 2 with
-the DVI Sock, 2 × 1×20 for the Pico 2 W) and the three pin headers (J1, J4,
-J6).
+the two SNES sockets, the Picos' female headers (2 × 1×20 each, or 2 × 1×15
+for a main Pico with a DVI Sock) and the two pin headers (J1, J6).
 
 C15 (input) and C16 (USB-A) are optional 6.3 mm radial electrolytics, 2.5 mm
 lead spacing, 100–470 µF at 10 V or more. They are marked do-not-populate and
@@ -141,9 +149,15 @@ so check it when ordering. Check the rotations and the through-hole parts'
 positions in JLC's placement preview before confirming: `fab.py` applies the
 usual KiCad-to-JLC rotation corrections, but they are worth a look.
 
-Not on this board: the Pico 2, the Pico 2 W (RP2350 A4 or later) and the
-[Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock), a separate small
-board you can have made from its own published files.
+Not on this board: the Pico 2 and the Pico 2 W (RP2350 A4 or later). A
+[Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) is not needed, but a
+Pico 2 that already has one fits (see above).
+
+The HDMI footprint is KiCad's `HDMI_A_Amphenol_10029449-x01xLF_Horizontal`. The
+ordered -111RLF has the same pads, but its drawing puts the two rows of shell
+legs 4.95 mm apart rather than 4.90; the 1.0 mm legs sit in 1.3 mm holes, so the
+difference is within their play. Its face overhangs the rear edge by 1 mm, as
+the drawing intends for a panel cut-out.
 
 Still open:
 

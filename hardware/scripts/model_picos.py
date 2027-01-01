@@ -57,6 +57,11 @@ def pico_2_w():
     pico(parts, True, [(0.0, range(20)), (17.78, range(20))])
     return parts
 
+def pico_2():
+    parts = []
+    pico(parts, False, [(0.0, range(20)), (17.78, range(20))])
+    return parts
+
 SOCK_IN, SOCK_OUT = 12.65, 12.6                        # under the Pico, and beyond its end
 HDMI_W, HDMI_D, HDMI_H = 15.0, 8.4, 5.9
 
@@ -78,5 +83,6 @@ def pico_dvi_sock():
 
 out = sys.argv[1]
 write(os.path.join(out, 'RaspberryPi_Pico_2_W_Socketed.step'), 'Pico 2 W in 1x20 sockets, simplified', pico_2_w())
+write(os.path.join(out, 'RaspberryPi_Pico_2_Socketed.step'), 'Pico 2 in 1x20 sockets, simplified', pico_2())
 write(os.path.join(out, 'RaspberryPi_Pico_DVI_Sock_Socketed.step'), 'Pico 2 with Pico DVI Sock in 1x15 sockets, simplified',
       pico_dvi_sock())

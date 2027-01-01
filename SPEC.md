@@ -683,12 +683,12 @@ The PCB replaces the breakout modules with discrete parts on one board. The Pico
 
 | Block | Breadboard | PCB |
 | --- | --- | --- |
-| Pico 2 | Board on headers | The same module with a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) soldered to its GP12–19 end, plugged into two 1×15 sockets (pins 1–15 and 26–40), so it is fitted after the board is assembled; SWD through the Sock's debug pins |
+| Pico 2 | Board on headers | The same module, plugged into two 1×20 sockets, so it is fitted after the board is assembled. A Pico 2 that already has a [Pico DVI Sock](https://github.com/Wren6991/Pico-DVI-Sock) also fits, in 1×15 sockets (pins 1–15 and 26–40): its Sock then sits over the board's HDMI socket and carries the video instead |
 | I/O controller | Pico 2 W on headers | The same Pico 2 W, plugged into two 1×20 sockets beside the Pico 2, its antenna at the board edge over a copper keep-out; its own Schottky diode into VSYS, its 3V3 pin feeds the low side of the level shifters |
 | Level shifter | 4-channel BSS138 module | Four BSS138s, 4.7 kΩ pull-ups on both sides, 100–330 Ω series resistors at the pad sockets |
 | Audio | RC filters and jack on the breadboard | The same two-stage RC filters, DC-blocking capacitors and 10 kΩ bleeds, placed between the main Pico's socket rows by GPIO 26/27 so the PWM carrier stays on short traces, and the SMD 3.5 mm stereo jack on the front edge |
 | microSD | SPI breakout | Generic push-push socket with card detect (TF-01A type, LCSC C91145) on the Pico 2's 3.3 V, pull-ups on the data lines (including the unused DAT1 and DAT2), decoupling; card detect to GPIO 20 |
-| Video | Pico DVI Sock | The same Sock, on the Pico; the board only offers +5 V through a 500 mA PTC fuse for the Sock's optional HDMI 5 V header |
+| Video | Pico DVI Sock | The Sock's circuit on the board: an HDMI Type A socket on the rear edge (Amphenol 10029449-111RLF) and 270 Ω in series with each of the eight TMDS lines, in the Sock's pin order, so the firmware is the same; the pairs short, on the top layer over unbroken ground; HDMI pin 18 gets +5 V through a 500 mA PTC fuse |
 | Protection | Polyfuses and one TVS diode | Also ESD diode arrays on USB-A and both SNES ports, and a TVS on the USB-C input |
 
 **Power.** There is no audio chip and so no separate audio supply: the PWM line out takes its level from the Pico 2's own 3.3 V rail, whose ripple the firmware keeps low through GPIO 23 (see Audio output). The microSD card runs from the Pico 2's 3.3 V, well inside its 300 mA. The Schottky diode on VSYS can become a P-channel MOSFET ideal diode, as the Pico 2 datasheet suggests, to drop less voltage.

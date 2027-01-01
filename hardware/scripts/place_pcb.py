@@ -85,11 +85,10 @@ put('U1', PX, 62.5, 180)
 at_edge('J7', (0, 1), 15.0, 'left', 54); at_edge('J8', (0, 1), 15.0, 'left', 9.5)
 put('U4', 20, 38, 180); row(['R30', 'R31', 'R32'], 19, 24, 0, vertical=True)
 put('U3', 21, 61, 180); row(['R27', 'R28', 'R29'], 19.5, 53, 0, vertical=True)
-# rear edge, left of the Pico: USB-C power and its parts, +5 V for the Sock
+# rear edge, left of the Pico: USB-C power and its parts
 at_edge('J3', (0, 1), 4.63, 'rear', 33)
 put('R7', 33, 9.5); put('R8', 36, 9.5)
 put('F1', 22.5, 15, 270); put('D1', 27, 15, 90); put('D2', 31.5, 15, 90)
-put('J4', 37.5, 14, 0); put('F2', 37.5, 21, 90)
 row(['C3', 'C11', 'C12'], 25, 29, 90)                # input bulk: three 22 uF 1206
 put('C15', 28.5, 36.5, 0)                           # optional electrolytic for the input (not assembled)
 put('NT1', PX - 21.5, 44.7)
@@ -115,6 +114,39 @@ put('SW1', 56.75, 85)
 at_edge('J9', (0, 1), 12.7, 'front', 68)
 row(['C10', 'C13', 'C14'], 81.5, 77, 90)            # USB-A VBUS bulk: three 22 uF 1206
 put('C16', 85, 67, 0)                               # optional electrolytic for USB-A VBUS (not assembled)
+
+# ---- HDMI: the socket on the rear edge beyond the main Pico's GP12-19 end (where a DVI Sock's socket would be,
+# 10 mm below it), a 270 ohm resistor in each TMDS line on the Pico's pin rows, routed here and locked
+HX = PX - 8.89                                  # the Pico's middle
+at_edge('J4', (0, 1), 3.5, 'rear', HX)          # pads along y = 8.5, pin 1 (D2+) at HX - 4.75
+put('F2', PX + 4.5, 11, 90)                     # HDMI pin 18's +5 V, to the right of the pairs
+RL, RR = PX - 15.0, PX - 2.9                    # resistor centres: left (pins 21-25) and right (pins 16-20) of the rows
+def pin_y(k): return 62.5 - ((k - 1) if k <= 20 else (40 - k)) * 2.54
+# (pair, socket pin, Pico pin, resistor): D2, D1 go left to pins 21-25, D0, CK right to pins 16-20
+TMDS = [('D2_P', 1, 21, 'R38'), ('D2_N', 3, 22, 'R39'), ('D1_P', 4, 24, 'R40'), ('D1_N', 6, 25, 'R41'),
+        ('D0_P', 7, 16, 'R34'), ('D0_N', 9, 17, 'R35'), ('CK_P', 10, 19, 'R36'), ('CK_N', 12, 20, 'R37')]
+def track(net, pts, w=0.25):
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if abs(x0 - x1) < 1e-6 and abs(y0 - y1) < 1e-6: continue
+        t = pcbnew.PCB_TRACK(board); t.SetStart(pcbnew.VECTOR2I(mm(x0), mm(y0))); t.SetEnd(pcbnew.VECTOR2I(mm(x1), mm(y1)))
+        t.SetWidth(mm(w)); t.SetLayer(pcbnew.F_Cu); t.SetNet(board.FindNet(net)); t.SetLocked(True); board.Add(t)
+def via(net, x, y):
+    v = pcbnew.PCB_VIA(board); v.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y))); v.SetNet(board.FindNet(net))
+    v.SetWidth(mm(0.6)); v.SetDrill(mm(0.3)); v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu); v.SetLocked(True); board.Add(v)
+def spad(k): return HX - 4.75 + (k - 1) * 0.5          # socket pin k's x (pads' middle at y = 8.5)
+for pair, sp, pp, r in TMDS:
+    left = pp >= 21
+    y, xv = pin_y(pp), spad(sp)
+    rx = RL if left else RR
+    put(r, rx, y, 0 if left else 180)                  # pad 1 (the Pico's side) toward the Pico's pin
+    p2 = rx + 0.825 if left else rx - 0.825            # pad 2: the socket's side
+    p1 = rx - 0.825 if left else rx + 0.825
+    d = min(0.6, abs(xv - p2)); sx = -1 if left else 1
+    track('HDMI_' + pair, [(xv, 8.5), (xv, y - d), (xv + sx * d, y), (p2, y)])
+    track('TMDS_' + pair, [(p1, y), (PX if not left else PX - 17.78, y)])
+# the socket's ground pins (the pairs' shields, and 17) to vias just behind them, under the socket's body
+for k in (2, 5, 8, 11, 17):
+    track('GND', [(spad(k), 8.5), (spad(k), 7.0)], 0.2); via('GND', spad(k), 7.0)
 
 # small passives: reference on the fab layer only (silkscreen stays readable)
 for ref, f in fps.items():
@@ -146,6 +178,13 @@ ko = pcbnew.ZONE(board); ko.SetIsRuleArea(True); ko.SetLayerSet(pcbnew.LSET.AllC
 ko.SetDoNotAllowTracks(True); ko.SetDoNotAllowVias(True); ko.SetDoNotAllowZoneFills(True); ko.SetDoNotAllowPads(False)
 o = ko.Outline(); o.NewOutline()
 for x, y in [(QX - 16.5, 0), (QX - 1.3, 0), (QX - 1.3, 9.0), (QX - 16.5, 9.0)]:    # the Pico 2 W's antenna
+    o.Append(mm(x), mm(y))
+board.Add(ko)
+# no tracks on the bottom under the HDMI pairs: the ground plane there is their return path
+ko = pcbnew.ZONE(board); ko.SetIsRuleArea(True); ko.SetLayer(pcbnew.B_Cu)
+ko.SetDoNotAllowTracks(True); ko.SetDoNotAllowVias(False); ko.SetDoNotAllowZoneFills(False); ko.SetDoNotAllowPads(False)
+o = ko.Outline(); o.NewOutline()
+for x, y in [(PX - 17.78 + 1.0, 6.0), (PX - 1.0, 6.0), (PX - 1.0, pin_y(16) + 1.0), (PX - 17.78 + 1.0, pin_y(16) + 1.0)]:
     o.Append(mm(x), mm(y))
 board.Add(ko)
 

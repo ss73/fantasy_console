@@ -3,6 +3,7 @@ Value,Footprint,LCSC,Part,Notes
 4.7k,R_0603_1608Metric,C23162,0603WAF4701T5E,basic
 5.1k,R_0603_1608Metric,C23186,0603WAF5101T5E,basic
 220,R_0603_1608Metric,C22962,0603WAF2200T5E,basic
+270,R_0603_1608Metric,C22966,0603WAF2700T5E,basic; HDMI series resistors
 2.2k,R_0603_1608Metric,C4190,0603WAF2201T5E,basic
 10k,R_0603_1608Metric,C25804,0603WAF1002T5E,basic
 22,R_0603_1608Metric,C23345,0603WAF220JT5E,basic
@@ -23,3 +24,4 @@ USB_A,USB_A_Molex_67643_Horizontal,C2798029,Molex 67643-0910,extended; through-h
 USB_C_Power,USB_C_Receptacle_TYPE-C-6P,C456012,TYPE-C 6P,extended; SMD with plated shell tabs
 Line out,Jack_3.5mm_PJ-313D_Horizontal,C668608,PJ-313D,extended; SMD
 System button,SW_TS-1187A,C318884,XKB TS-1187A-B-A-B,basic; SMD
+HDMI,HDMI_A_Amphenol_10029449-x01xLF_Horizontal,C427307,Amphenol 10029449-111RLF,extended; SMD with through-hole shell legs

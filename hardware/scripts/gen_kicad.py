@@ -175,16 +175,17 @@ def new_sheet(*a):
 
 # ======================================================================== main
 M = new_sheet('main', 'Main board', 'main.kicad_sch', 'Pico 2, microSD, system button, debug', 2)
-M.text(20.32, 20.32, 'Raspberry Pi Pico 2 with a Pico DVI Sock soldered to its GP12-19 end, plugged into two 1x15 sockets', 2)
-M.text(20.32, 27.94, 'GP12-19 (DVI) and SWD stay on the Pico and Sock; the carrier connects pins 1-15 and 26-40 only. Pico Plus 2 fits for PSRAM.', 1.27)
+M.text(20.32, 20.32, 'Raspberry Pi Pico 2 in two 1x20 sockets; GP12-19 drive the board\'s HDMI socket (video sheet)', 2)
+M.text(20.32, 27.94, 'Or a Pico 2 with a Pico DVI Sock, in two 1x15 sockets (pins 1-15 and 26-40): video then leaves through the Sock\'s own socket\n'
+       'and the board\'s HDMI socket and resistors stay unconnected. SWD is on the Pico. Pico Plus 2 fits for PSRAM.', 1.27)
 pico = {'1': 'DBG_TX', '2': 'DBG_RX', '3': 'GND', '4': 'IO_RUN', '5': 'NC', '6': 'LINK_TX', '7': 'LINK_RX',
         '9': 'LINK_IRQ', '10': 'SYS_BTN', '11': 'SD_MISO', '12': 'SD_CS', '14': 'SD_SCK', '15': 'SD_MOSI',
-        '16': 'NC', '17': 'NC', '19': 'NC', '20': 'NC',
-        '21': 'NC', '22': 'NC', '24': 'NC', '25': 'NC',
+        '16': 'TMDS_D0_P', '17': 'TMDS_D0_N', '19': 'TMDS_CK_P', '20': 'TMDS_CK_N',
+        '21': 'TMDS_D2_P', '22': 'TMDS_D2_N', '24': 'TMDS_D1_P', '25': 'TMDS_D1_N',
         '26': 'SD_DET', '27': 'NC', '29': 'NC', '30': 'NC', '31': 'AUDIO_PWM_L', '32': 'AUDIO_PWM_R', '33': 'AGND',
         '34': 'NC', '35': 'NC', '36': '+3V3', '37': 'NC', '39': 'VSYS', '40': 'NC',
         'D1': 'NC', 'D3': 'NC'}
-M.part('MCU_Module:RaspberryPi_Pico_Debug', nextref('U'), 'RaspberryPi_Pico_2 + DVI Sock', 'console:RaspberryPi_Pico_DVI_Sock_Socketed',
+M.part('MCU_Module:RaspberryPi_Pico_Debug', nextref('U'), 'RaspberryPi_Pico_2', 'console:RaspberryPi_Pico_2_Socketed',
        127.0, 116.84, pico)
 M.part('Device:NetTie_2', nextref('NT'), 'NetTie_2', 'NetTie:NetTie-2_SMD_Pad0.5mm', 175.26, 147.32,
        {'1': 'AGND', '2': 'GND'})
@@ -231,13 +232,18 @@ P.text(147.32, 114.3, 'To the Pico 2 W (I/O controller) VSYS, likewise', 1.27)
 P.flag('IO_VSYS', 185.42, 91.44)
 
 # =================================================================== video, audio
-A = new_sheet('av', 'Video and audio', 'video_audio.kicad_sch', 'PWM audio line out; +5 V for the DVI Sock', 4)
-A.text(20.32, 20.32, 'Video: the Pico DVI Sock on the Pico carries the HDMI socket and its 270 ohm resistors (GP12-19)', 2)
-A.text(20.32, 27.94, 'The carrier only offers current-limited +5 V for the Sock\'s optional +5V header (HDMI pin 18, some displays need it).', 1.27)
+A = new_sheet('av', 'Video and audio', 'video_audio.kicad_sch', 'HDMI socket with 270 ohm series resistors; PWM audio line out', 4)
+A.text(20.32, 20.32, 'Video: DVI/HDMI from HSTX on GP12-19, 270 ohm in series with each TMDS line (as on the Pico DVI Sock)', 2)
+A.text(20.32, 27.94, 'Pin order as the Sock\'s: GP12/13 D0, GP14/15 clock, GP16/17 D2, GP18/19 D1 (firmware DVI_PINS_PICO_DVI_SOCK).\n'
+       'HDMI pin 18 gets current-limited +5 V (some displays need it); DDC, CEC and hot-plug detect are not connected.', 1.27)
 A.F(76.2, 50.8, '500mA hold', '+5V', 'HDMI_5V', fp='F1206')
-A.part('Connector_Generic:Conn_01x02', nextref('J'), 'HDMI +5V', 'Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical',
-       119.38, 50.8, {'1': 'HDMI_5V', '2': 'GND'})
 A.flag('HDMI_5V', 96.52, 40.64)
+hdmi = {'1': 'HDMI_D2_P', '3': 'HDMI_D2_N', '4': 'HDMI_D1_P', '6': 'HDMI_D1_N', '7': 'HDMI_D0_P', '9': 'HDMI_D0_N',
+        '10': 'HDMI_CK_P', '12': 'HDMI_CK_N', '2': 'GND', '5': 'GND', '8': 'GND', '11': 'GND', '17': 'GND', 'SH': 'GND',
+        '13': 'NC', '14': 'NC', '15': 'NC', '16': 'NC', '18': 'HDMI_5V', '19': 'NC'}
+A.part('Connector:HDMI_A', nextref('J'), 'HDMI', 'Connector_Video:HDMI_A_Amphenol_10029449-x01xLF_Horizontal',
+       200.66, 83.82, hdmi)
+A.text(177.8, 124.46, 'Amphenol 10029449-111RLF (LCSC C427307)', 1.27)
 
 A.text(20.32, 147.32, 'Audio: PWM from GP26 (left) and GP27 (right), filtered to a line out; HDMI audio needs no parts', 2)
 A.text(20.32, 154.94, 'Each channel: two RC low-pass stages (about 15 kHz; the PWM carrier is 246 kHz), a DC-blocking capacitor\n'
@@ -332,6 +338,11 @@ D.text(302.26, 190.5, 'Optional, not assembled: 6.3 mm radial electrolytic, 10 V
 # RUN's pull-up, added last so the other references keep their numbers
 I.R(203.2, 165.1, '10k', '+3V3_IO', 'IO_RUN')
 I.text(193.04, 177.8, 'RUN pull-up', 1.27)
+
+# the HDMI socket's series resistors (numbered last, after R33, so the other parts keep their references)
+for k, pair in enumerate(['D0', 'CK', 'D2', 'D1']):
+    for j, pol in enumerate('PN'):
+        A.R(134.62, 50.8 + (2 * k + j) * 10.16, '270', f'TMDS_{pair}_{pol}', f'HDMI_{pair}_{pol}', horiz=True)
 
 # ======================================================================= output
 def label_items(sheet, global_nets):

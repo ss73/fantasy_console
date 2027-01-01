@@ -14,9 +14,9 @@ What a 3D-printed case for the console's PCB needs. Everything here comes from t
 
 | File | What it is |
 | --- | --- |
-| `console-board.step.zip` | The whole assembled board as one STEP file (about 12 MB unzipped): the PCB, every part, both Picos in their sockets, and the DVI Sock with its HDMI socket. This is the file to design against. |
+| `console-board.step.zip` | The whole assembled board as one STEP file (about 12 MB unzipped): the PCB, every part, both Picos in their sockets and the HDMI socket. This is the file to design against. |
 | `../console-pcb/console.kicad_pcb` | The board in KiCad 10, for anyone who wants to open it there |
-| `../console-pcb/console.3dshapes/*.step` | The models made for this board: the two socketed Picos (`model_picos.py`) and the SNES sockets (`model_snes_socket.py`) |
+| `../console-pcb/console.3dshapes/*.step` | The models made for this board: the two socketed Picos (`model_picos.py`) and the SNES sockets (`model_snes_socket.py`). `RaspberryPi_Pico_DVI_Sock_Socketed.step` is the alternative main Pico, one with a DVI Sock (see below); it isn't in the board's STEP file |
 | `../console-pcb/render-*.png` | Top, angled and port-side renders |
 
 The **Pico, Pico W and DVI Sock models are simplified**: boxes at the right sizes and heights, not detailed
@@ -38,25 +38,28 @@ Regenerate everything with `scripts/build.sh case`. That needs KiCad 10.
 - **Mounting:** four M3 holes (3.2 mm) at (21, 4), (36, 60), (64.8, 32) and (86.2, 86.2).
 - **Underside:** no parts, but through-hole pins stick out up to 3.8 mm (the USB-A socket's legs) and
   3.0 mm (the SNES sockets and pin headers). Standoffs of 5 mm or more clear them.
-- **Height:** the tallest part is the HDMI socket, at 16.9 mm above the board's top. Allow 18 mm or more
-  inside the lid. The full height list is below.
+- **Height:** the tallest parts are the SNES sockets, at 15.8 mm above the board's top. Allow 17 mm or more
+  inside the lid (18 mm to also take a main Pico with a DVI Sock, see below). The full height list is below.
 
 | Part | Top above the board |
 | --- | --- |
-| HDMI socket (on the DVI Sock, rear) | 16.9 mm |
 | SNES sockets (left edge) | 15.8 mm |
 | Pico 2 W's micro-USB | 14.7 mm |
 | Header pin tips poking up through both Picos | 14.0 mm |
 | The Picos' boards | 12.0 mm |
-| Debug pin headers J1, J4, J6 | 8.5 mm |
+| Debug pin headers J1, J6 | 8.5 mm |
 | USB-A socket | 7.7 mm |
 | Electrolytic capacitors | 6.3 mm |
+| HDMI socket (J4, rear) | 6.1 mm |
 
 The Picos' height comes from the way they're mounted. Each plugs into 8.5 mm female sockets through its
 own male headers, whose 2.5 mm of plastic rests on the sockets. That puts each Pico's underside at
-11.0 mm. The DVI Sock (1 mm) is soldered under the main Pico's far end, at 10.0–11.0 mm. Its HDMI socket
-sits on top of it, beyond the Pico. If the real build uses different sockets or headers, everything on
-the Picos moves up or down by the difference.
+11.0 mm. If the real build uses different sockets or headers, everything on the Picos moves up or down
+by the difference.
+
+**A main Pico with a DVI Sock** also fits, in 1×15 sockets. The Sock (1 mm) sits under the Pico's far end,
+at 10.0–11.0 mm, and its own HDMI socket on top of it, at 11.0–16.9 mm, right above the board's socket.
+A case that should take either needs the rear opening to cover both (see below).
 
 ## Openings
 
@@ -79,7 +82,8 @@ first.
 | Opening | x | z | Notes |
 | --- | --- | --- | --- |
 | USB-C power (J3) | 28.5–37.5 | 0–3.2 | face at y = 0. Charger plugs are bulky: leave about 12 × 7 mm for the overmould |
-| HDMI (on the DVI Sock) | 43.6–58.6 | 11.0–16.9 | face about 0.3 mm in from the edge. HDMI plug overmoulds are about 21 × 11 mm. The socket's height is a typical figure, not measured on this part: check it on the real board |
+| HDMI (J4) | 43.6–58.6 | 0–6.1 | Amphenol 10029449; its face overhangs the edge by 1 mm, to y = −1. HDMI plug overmoulds are about 21 × 11 mm |
+| HDMI on a DVI Sock (only with that alternative) | 43.6–58.6 | 11.0–16.9 | face about 0.3 mm in from the edge. The height is a typical figure, not measured |
 
 **Wi-Fi antenna.** The Pico 2 W's antenna is at its rear end, right at the board edge, around
 x = 70–86, y = 0–9. Keep metal away from it: no metal parts, inserts, screws, foil or metallic paint
@@ -108,7 +112,7 @@ Nothing. The Pico 2 W runs along this edge, from x = 68 to 89.
   Pico 2 W's at y ≈ 51), so they can't be reached from outside. Firmware updates normally go over Wi-Fi.
   Recovering a Pico with BOOTSEL means opening the case, so a lid that comes off easily helps.
 - **The debug headers** J1 (the main Pico's UART, at x ≈ 53–60, y ≈ 69), J6 (the I/O Pico's UART, at
-  x ≈ 82–89, y ≈ 56) and J4 (5 V for the Sock) are for development only. They need no openings.
+  x ≈ 82–89, y ≈ 56) are for development only. They need no openings.
 - **Heat:** the whole console draws a few watts at most, from USB. It needs no fan. A few vent slots over
   the Picos do no harm.
 - **Power and indicator:** the board has no power switch: it runs when the charger is plugged in. It has

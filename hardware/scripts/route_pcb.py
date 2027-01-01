@@ -46,6 +46,7 @@ if mode == 'rules':
     n = 0
     for p in pads:
         if p.GetNetname() != 'GND' or p.GetAttribute() != pcbnew.PAD_ATTRIB_SMD: continue
+        if 'HDMI' in p.GetParentFootprint().GetFPIDAsString(): continue     # its ground vias are placed with its pairs
         c = p.GetPosition(); fc = p.GetParentFootprint().GetPosition()
         bb = p.GetBoundingBox(); hw, hh = bb.GetWidth() // 2, bb.GetHeight() // 2
         dx, dy = c.x - fc.x, c.y - fc.y
