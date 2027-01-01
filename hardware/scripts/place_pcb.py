@@ -101,6 +101,7 @@ row(['R15', 'R16'], QL + 3.5, 11.5, 90, gap=1.2)
 row(['R19', 'R21', 'R23', 'R25'], QL + 3.5, 24.5, 90, gap=1.6)
 put('Q1', QL + 5, 29.5); put('Q2', QL + 11, 29.5); put('Q3', QL + 5, 35); put('Q4', QL + 11, 35)
 row(['R20', 'R22', 'R24', 'R26'], QL + 3.5, 40.5, 90, gap=1.6)
+put('R33', QL + 4, 18, 90)                          # RUN's pull-up, by pin 30 (RUN)
 # in front of the I/O Pico: its VSYS diode, debug UART, USB protection and pull-downs
 put('D3', QL + 6, 56, 0)
 put('J6', W - 2, 56, 270)

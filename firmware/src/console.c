@@ -1440,6 +1440,7 @@ static bool show_status;                               // Ctrl-D: the status lin
 #define OSD_X 32                                       // logical pixels: the box is centred
 #define OSD_Y 64
 #define SYS_BUTTON 7
+#define IO_RUN 2                                       // the I/O controller's RUN pin (10k pull-up)
 
 enum { OSD_TEXT, OSD_HEADING, OSD_NOTE, OSD_CHOSEN };
 static char osd_text[OSD_ROWS][OSD_COLS];
@@ -2332,7 +2333,10 @@ static COLD void system_button(void) {
         if (held == 180) {
             menu_show(false);
             want = -2;
-        } else if (held == 600) {
+        } else if (held == 600) {                      // both Picos: the I/O controller's RUN held low
+            gpio_put(IO_RUN, 0);                       // a moment (main.c lets it go at boot)
+            gpio_set_dir(IO_RUN, GPIO_OUT);
+            busy_wait_us(1000);
             watchdog_reboot(0, 0, 0);
         }
     } else {

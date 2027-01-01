@@ -260,7 +260,8 @@ A.text(198.12, 228.6, 'PJ-313D SMD jack (LCSC C668608)', 1.27)
 I = new_sheet('io', 'IO controller', 'io_controller.kicad_sch', 'Pico 2 W in sockets, USB host resistors, debug UART', 5)
 I.text(20.32, 20.32, 'Raspberry Pi Pico 2 W (RP2350 A4 or later): SNES pads, USB host, Bluetooth, Wi-Fi; UART link to the Pico 2', 2)
 I.text(20.32, 27.94, 'Plugged into two 1x20 sockets; flashed over its own micro-USB port, updated over Wi-Fi.\n'
-       'The Pico 2 can reset it through RUN. Its 3V3 output supplies the level shifters\' low side.', 1.27)
+       'The Pico 2 can reset it through RUN (10k pull-up, so RUN stays high while the Pico 2\'s GP2 floats or\n'
+       'pulls down at reset). Its 3V3 output supplies the level shifters\' low side.', 1.27)
 iop = {'1': 'IO_DBG_TX', '2': 'IO_DBG_RX', '3': 'GND', '6': 'LINK_RX', '7': 'LINK_TX', '9': 'LINK_IRQ',
        '14': 'PAD_CLK_3V', '15': 'PAD_LATCH_3V', '16': 'PAD1_DATA_3V', '17': 'PAD2_DATA_3V',
        '21': 'USB_DP_IO', '22': 'USB_DM_IO', '30': 'IO_RUN', '33': 'NC', '36': '+3V3_IO',
@@ -327,6 +328,10 @@ P.CP(180.34, 76.2, '100-470u opt', '+5V', 'GND', fp='CPT6', dnp=True)
 P.text(172.72, 93.98, 'Optional, not assembled: 6.3 mm radial electrolytic, 10 V or more', 1.27)
 D.CP(309.88, 172.72, '100-470u opt', 'USB_VBUS', 'GND', fp='CPT6', dnp=True)
 D.text(302.26, 190.5, 'Optional, not assembled: 6.3 mm radial electrolytic, 10 V or more', 1.27)
+
+# RUN's pull-up, added last so the other references keep their numbers
+I.R(203.2, 165.1, '10k', '+3V3_IO', 'IO_RUN')
+I.text(193.04, 177.8, 'RUN pull-up', 1.27)
 
 # ======================================================================= output
 def label_items(sheet, global_nets):

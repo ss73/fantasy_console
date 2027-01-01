@@ -397,7 +397,7 @@ A second board, a Raspberry Pi Pico 2 W, owns every connector a person plugs int
 | GPIO 12 | SNES DATA, port 1 | PIO |
 | GPIO 13 | SNES DATA, port 2 | PIO |
 | GPIO 16, 17 | USB D+, D− to the USB-A socket, through 22 Ω series resistors | PIO (Pico-PIO-USB) |
-| RUN | Reset, driven by Pico 2 GPIO 2 (open-drain) | — |
+| RUN | Reset, driven by Pico 2 GPIO 2 (open-drain), 10 kΩ pull-up to its 3.3 V | — |
 
 GPIO 23–25 and 29 are taken by the wireless chip on the board. GPIO 2, 3, 7–9, 14, 15, 18–22 and 26–28 stay free.
 
@@ -623,7 +623,7 @@ The Pico 2 keeps only the high-speed and internal peripherals (DVI with HDMI aud
 | GPIO | Function | Peripheral |
 | --- | --- | --- |
 | 0, 1 | UART TX / RX (debug console) | UART0 |
-| 2 | I/O controller RUN (reset), open-drain | GPIO |
+| 2 | I/O controller RUN (reset), open-drain; released (no pulls) at boot, as the pad resets with its pull-down on | GPIO |
 | 3 | Free (expansion) | — |
 | 4 | Link TX → I/O controller GPIO 5 | UART1 TX |
 | 5 | Link RX ← I/O controller GPIO 4 | UART1 RX |

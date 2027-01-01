@@ -101,6 +101,8 @@ static void print_blit(const char *name, uint32_t host, uint32_t model) {
            (unsigned long)(host * 10 / model % 10));
 }
 
+#define IO_RUN 2                                       // the I/O controller's RUN pin (10k pull-up)
+
 int COLD main(void) {
     console_clocks_init();
 #if CONSOLE_MACHINE
@@ -110,6 +112,9 @@ int COLD main(void) {
 
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+
+    gpio_init(IO_RUN);                                 // the I/O controller's RUN: let go (its pull-up holds
+    gpio_disable_pulls(IO_RUN);                        // it high; the pad resets with its pull-down on)
 
     // the scenes share the VDP's state: set up only the one that runs
     bool demo = !CONSOLE_TESTCARD && !CONSOLE_STRESS && !CONSOLE_TEAPOT && !CONSOLE_SID && !CONSOLE_MACHINE;

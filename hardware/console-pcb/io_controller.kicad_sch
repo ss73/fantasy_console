@@ -1666,7 +1666,7 @@
 		)
 		(uuid "1dc7fbf9-58e0-5252-a7cc-db8fdbcbf8e2")
 	)
-	(text "Plugged into two 1x20 sockets; flashed over its own micro-USB port, updated over Wi-Fi.\nThe Pico 2 can reset it through RUN. Its 3V3 output supplies the level shifters' low side."
+	(text "Plugged into two 1x20 sockets; flashed over its own micro-USB port, updated over Wi-Fi.\nThe Pico 2 can reset it through RUN (10k pull-up, so RUN stays high while the Pico 2's GP2 floats or\npulls down at reset). Its 3V3 output supplies the level shifters' low side."
 		(exclude_from_sim no)
 		(at 20.32 27.94 0)
 		(effects
@@ -3001,6 +3001,199 @@
 		)
 		(uuid "e0d1963b-b2d4-5145-8c38-381ed1d71fb4")
 	)
+	(symbol
+		(lib_id "Device:R")
+		(at 203.2 165.1 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "956f9de4-4c7b-59e6-af8a-387ff6b20cda")
+		(property "Reference" "R33"
+			(at 205.232 165.1 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "10k"
+			(at 203.2 165.1 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+			(at 201.422 165.1 90)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 203.2 165.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Resistor"
+			(at 203.2 165.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "R res resistor"
+			(at 203.2 165.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_fp_filters" "R_*"
+			(at 203.2 165.1 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "2c2c5c71-d59b-560e-9611-9f862f1d14de")
+		)
+		(pin "2"
+			(uuid "f6872a0f-65e2-5e13-896d-2f7070c2fdda")
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/a59d542e-0885-538a-ba1c-a54f6451076c"
+					(reference "R33")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 203.2 161.29)
+			(xy 203.2 158.75)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "0f406376-c460-590d-b80f-0ff25e6dff35")
+	)
+	(symbol
+		(lib_id "power:+3V3")
+		(at 203.2 158.75 0)
+		(unit 1)
+		(fields_autoplaced yes)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(dnp no)
+		(uuid "d4145039-95be-5a0c-8ab3-dbae8c3295da")
+		(property "Reference" "#PWR058"
+			(at 203.2 162.56 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Value" "+3V3_IO"
+			(at 203.2 155.194 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 203.2 158.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" ""
+			(at 203.2 158.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+3V3\""
+			(at 203.2 158.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 203.2 158.75 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "1"
+			(uuid "b7b7108d-dd50-5336-8d9f-4f63609e5722")
+		)
+		(instances
+			(project "console"
+				(path "/0560b91f-ec9c-57ee-b952-6b0b1179796b/a59d542e-0885-538a-ba1c-a54f6451076c"
+					(reference "#PWR058")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(wire
+		(pts
+			(xy 203.2 168.91)
+			(xy 203.2 171.45)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "84018f1e-80c4-5a0f-b5e5-2c27595042cf")
+	)
+	(text "RUN pull-up"
+		(exclude_from_sim no)
+		(at 193.04 177.8 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "8df7f03e-3db6-5986-8cb6-fbd791a5f116")
+	)
 	(global_label "IO_DBG_TX"
 		(shape bidirectional)
 		(at 127 101.6 180)
@@ -3476,6 +3669,28 @@
 		(uuid "634505a8-3918-59df-9ae8-4f26c56021f4")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 55.88 193.04 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify right)
+				(hide yes)
+			)
+		)
+	)
+	(global_label "IO_RUN"
+		(shape bidirectional)
+		(at 203.2 171.45 270)
+		(fields_autoplaced yes)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right)
+		)
+		(uuid "323cfcfa-4423-5d65-9838-7aa26d0d71f1")
+		(property "Intersheetrefs" "${INTERSHEET_REFS}"
+			(at 203.2 171.45 0)
 			(effects
 				(font
 					(size 1.27 1.27)

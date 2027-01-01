@@ -57,7 +57,7 @@ holds five sheets:
 | Main board | Pico 2 + DVI Sock (socketed), microSD socket with pull-ups and card detect, system button, debug UART header |
 | Power | USB-C power input (CC pull-downs, PTC fuse, TVS, 3 × 22 µF ceramic bulk capacitors, room for an optional electrolytic), a Schottky diode into each Pico's VSYS |
 | Video and audio | Fused +5 V header for the DVI Sock; PWM audio from GP26/GP27 through two-stage RC filters, DC-blocking capacitors and 10k bleeds to the line-out jack (HDMI audio needs no parts) |
-| IO controller | Pico 2 W (socketed, RUN driven by the main Pico), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
+| IO controller | Pico 2 W (socketed, RUN driven by the main Pico, with a 10 kΩ pull-up so it stays high while the main Pico's GP2 floats or pulls down at reset), 22 Ω series resistors and 15 kΩ pull-downs for the PIO-USB host, its debug UART header |
 | Pads and USB | Four BSS138 level shifters, SNES sockets with series resistors and ESD, USB-A port with PTC fuse, 3 × 22 µF (room for an optional electrolytic) and ESD |
 
 Every connection is made with net labels, so a net's name says where it goes
