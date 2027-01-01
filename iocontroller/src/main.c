@@ -334,8 +334,18 @@ static void tick(void) {
             present |= (uint8_t)(1u << slot);
     }
     char line[USB_NOTE];
-    while (stdio_usb_connected() && usbhost_note(line))   // (kept until a terminal is open)
-        printf("usb: %s\n", line);
+    while (usbhost_note(line)) {                       // to its USB serial, and the console's terminal
+        if (stdio_usb_connected())
+            printf("usb: %s\n", line);
+        uint8_t m[1 + USB_NOTE];
+        size_t n = strnlen(line, USB_NOTE);
+        n = n > LINK_PAYLOAD_MAX - 1 ? LINK_PAYLOAD_MAX - 1 : n;
+        while (n && line[n - 1] == '\n')
+            n--;
+        m[0] = LINK_CTRL_LOG;
+        memcpy(m + 1, line, n);
+        send(LINK_CTRL, m, (uint8_t)(n + 1));
+    }
     usb_event e;
     while (usbhost_event(&e))                          // keys and mouse movement, as they come
         send(e.type, e.data, e.len);
@@ -468,8 +478,18 @@ static void tick(void) {
         last_time = now;
     }
     if (now - last_hello >= HELLO_US) {
-        uint8_t h[3 + FW_STAMP_LEN] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };
+        uint8_t h[3 + FW_STAMP_LEN + 6] = { LINK_CTRL_HELLO, LINK_VERSION, FW_VERSION };
         memcpy(h + 3, fw_stamp(), FW_STAMP_LEN);       // its build time
+        uint16_t gone = (uint16_t)usbhost_disconnects();
+        h[3 + FW_STAMP_LEN] = (uint8_t)rp2350_chip_version();
+        h[4 + FW_STAMP_LEN] = (uint8_t)gone;
+        h[5 + FW_STAMP_LEN] = (uint8_t)(gone >> 8);
+        extern volatile uint32_t pio_usb_se0_disconnects;
+        extern volatile uint8_t pio_usb_se0_longest;
+        uint16_t se0 = (uint16_t)pio_usb_se0_disconnects;
+        h[6 + FW_STAMP_LEN] = (uint8_t)se0;
+        h[7 + FW_STAMP_LEN] = (uint8_t)(se0 >> 8);
+        h[8 + FW_STAMP_LEN] = pio_usb_se0_longest;
         send(LINK_CTRL, h, sizeof h);
         last_hello = now;
     }

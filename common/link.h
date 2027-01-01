@@ -33,7 +33,10 @@ enum {
 
 enum {
     LINK_CTRL_HELLO = 0x01, // I/O -> console every 500 ms: protocol version, firmware version, then its
-                            // build time ("2026-12-30 21:05", FW_STAMP_LEN bytes; from version 11)
+                            // build time ("2026-12-30 21:05", FW_STAMP_LEN bytes; from version 11),
+                            // then its RP2350 stepping (2 = A2), USB devices gone so far (16 bits),
+                            // how many of those its line check took for unplugged (16 bits) and the
+                            // longest run of SE0 frames it didn't count
     LINK_CTRL_DEVICES = 0x02, // I/O -> console when it changes and every second: what is connected.
                             // Seconds left of Bluetooth pairing (0: not pairing), then for each
                             // device: its source (the number LINK_CTRL_SLOT takes; 0xFF for a
@@ -86,6 +89,8 @@ enum {
                             // flash sector's worth, each only once the last one is written, as the
                             // controller hears nothing while it writes flash
     LINK_CTRL_FW_ANSWER = 0x1C, // I/O -> console: LINK_FW_*, then a reason (text) for LINK_FW_ERR
+    LINK_CTRL_LOG = 0x1D,   // I/O -> console: a line of the USB host's log (text), which the console
+                            // prints as "io: ..." (the I/O controller's own USB serial has it too)
 };
 
 enum { LINK_FW_OK, LINK_FW_DONE, LINK_FW_ERR };       // FW_ANSWER: taken (grants follow), written and checked

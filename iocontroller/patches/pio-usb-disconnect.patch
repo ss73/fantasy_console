@@ -1,0 +1,32 @@
+--- a/src/pio_usb_host.c	2027-01-01 14:21:07
++++ b/src/pio_usb_host.c	2027-01-01 15:29:49
+@@ -235,11 +235,27 @@
+   }
+ }
+ 
++// A device counts as gone once the lines have read SE0 at this many frame starts in a row: a
++// glitch of a few microseconds (a Wi-Fi burst next to the wires) otherwise unplugs it
++#ifndef PIO_USB_DISCONNECT_FRAMES
++#define PIO_USB_DISCONNECT_FRAMES 8
++#endif
++static uint8_t se0_frames[PIO_USB_ROOT_PORT_CNT];
++volatile uint32_t pio_usb_se0_disconnects;   // devices taken for gone by this check (diagnostics)
++volatile uint8_t pio_usb_se0_longest;        // the most frames of SE0 in a row that didn't count
++
+ static bool __no_inline_not_in_flash_func(connection_check)(root_port_t *port) {
+-  if (pio_usb_bus_get_line_state(port) == PORT_PIN_SE0) {
++  uint8_t const port_idx = port - PIO_USB_ROOT_PORT(0);
++  if (pio_usb_bus_get_line_state(port) != PORT_PIN_SE0) {
++    if (se0_frames[port_idx] > pio_usb_se0_longest) pio_usb_se0_longest = se0_frames[port_idx];
++    se0_frames[port_idx] = 0;
++  } else {
+     busy_wait_1_us();
+ 
+-    if (pio_usb_bus_get_line_state(port) == PORT_PIN_SE0) {
++    if (pio_usb_bus_get_line_state(port) == PORT_PIN_SE0 &&
++        ++se0_frames[port_idx] >= PIO_USB_DISCONNECT_FRAMES) {
++      se0_frames[port_idx] = 0;
++      pio_usb_se0_disconnects++;
+       busy_wait_1_us();
+       // device disconnect
+       port->connected = false;

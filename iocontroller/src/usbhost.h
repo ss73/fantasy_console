@@ -15,7 +15,8 @@ typedef struct {
 } usb_event;
 
 void usbhost_start(void);                              // on core 0: starts core 1 with the host
-bool usbhost_ready(void);                              // the host is up (it has claimed its DMA channel)
+bool usbhost_ready(void);
+uint32_t usbhost_disconnects(void);                    // devices gone so far (core 1 counts)                              // the host is up (it has claimed its DMA channel)
 bool usbhost_event(usb_event *e);                      // core 0: the next keyboard or mouse event
 int usbhost_devices(void);                             // devices connected now
 // one line on what is connected, for the serial console: "2 devices: 1 keyboard, 1 mouse, 0 pads"

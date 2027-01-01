@@ -135,7 +135,7 @@ C15 (input) and C16 (USB-A) are optional 6.3 mm radial electrolytics, 2.5 mm
 lead spacing, 100–470 µF at 10 V or more. They are marked do-not-populate and
 left out of the order. Both 5 V rails rely on ceramics alone. Fit C15 if
 plugging in a live charger rings the input well above 5.5 V on a scope (the
-Picos' VSYS limit, less their Schottky diodes' drop). Fit C16 if a USB device resets when plugged in. The LCSC numbers are in `jlc_parts.csv`, chosen on 2026-11-28 from JLC's
+Picos' VSYS limit, less their Schottky diodes' drop). Fit C16 if a USB device resets when plugged in, or drops off while in use: on the breadboard, with no bulk capacitance at the USB-A socket, a wired keyboard dropped off the bus while typing until a 470 µF capacitor went across VBUS, and the board's three 22 µF ceramics are the same kind of fix, if smaller. Fitting it is cheap insurance. The LCSC numbers are in `jlc_parts.csv`, chosen on 2026-11-28 from JLC's
 catalogue, preferring basic parts and genuine TI and ST chips; stock changes,
 so check it when ordering. Check the rotations and the through-hole parts'
 positions in JLC's placement preview before confirming: `fab.py` applies the

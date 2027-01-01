@@ -450,11 +450,21 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             if (rx.len >= 3 + FW_STAMP_LEN) {
                 memcpy(st.stamp, rx.data + 3, FW_STAMP_LEN);
                 st.stamp[FW_STAMP_LEN] = 0;
+                if (rx.len >= 3 + FW_STAMP_LEN + 3) {
+                    st.chip = rx.data[3 + FW_STAMP_LEN];
+                    st.usb_gone = (uint16_t)(rx.data[4 + FW_STAMP_LEN] | rx.data[5 + FW_STAMP_LEN] << 8);
+                    if (rx.len >= 3 + FW_STAMP_LEN + 6) {
+                        st.usb_se0_gone = (uint16_t)(rx.data[6 + FW_STAMP_LEN] | rx.data[7 + FW_STAMP_LEN] << 8);
+                        st.usb_se0_longest = rx.data[8 + FW_STAMP_LEN];
+                    }
+                }
             } else {
                 st.stamp[0] = 0;
             }
         } else if (rx.len >= 3 && rx.data[0] == LINK_CTRL_FW_MORE) {
             fw_granted += (uint32_t)(rx.data[1] | rx.data[2] << 8);
+        } else if (rx.len >= 1 && rx.data[0] == LINK_CTRL_LOG) {
+            printf("io: %.*s\n", rx.len - 1, (const char *)rx.data + 1);
         } else if (rx.len >= 2 && rx.data[0] == LINK_CTRL_FW_ANSWER) {
             fw_answer = rx.data[1];
             int n = rx.len - 2 < (int)sizeof fw_why - 1 ? rx.len - 2 : (int)sizeof fw_why - 1;

@@ -26,6 +26,10 @@ typedef struct {
     bool alive;                                        // the I/O controller is talking
     uint8_t version;                                   // its firmware version (from HELLO)
     char stamp[17];                                    // its build time (HELLO; "" before version 11)
+    uint8_t chip;                                      // its RP2350 stepping (2 = A2; 0 not told)
+    uint16_t usb_gone;                                 // USB devices it has seen go
+    uint16_t usb_se0_gone;                             // ...of those, taken for unplugged by its line check
+    uint8_t usb_se0_longest;                           // the longest SE0 run (frames) not taken for that
     uint8_t devices;                                   // what is connected to it (LINK_CTRL_DEVICES)
     uint8_t pairing;                                   // seconds of Bluetooth pairing left
     uint8_t devices_seq;                               // counts device lists received

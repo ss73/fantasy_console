@@ -2899,7 +2899,9 @@ static COLD void status(void) {
             for (int i = 0; i < ls->devices; i++)
                 printf(" %s (source %u, kind %u, slot %u)%s", ls->device[i].name, ls->device[i].source,
                        ls->device[i].kind, ls->device[i].slot, i + 1 < ls->devices ? "," : "");
-            printf("%s; %lu keys received\n", ls->devices ? "" : " none", (unsigned long)link_key_events());
+            printf("%s; %lu keys received; RP2350 A%u, %u USB devices gone (%u unplugged by the line check, "
+                   "longest SE0 not counted %u frames)\n", ls->devices ? "" : " none",
+                   (unsigned long)link_key_events(), ls->chip, ls->usb_gone, ls->usb_se0_gone, ls->usb_se0_longest);
         }
         else
             printf("link: no I/O controller\n");

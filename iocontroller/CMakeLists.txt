@@ -14,6 +14,20 @@ set(CMAKE_C_STANDARD 11)
 if(NOT DEFINED PICO_PIO_USB_PATH)
     set(PICO_PIO_USB_PATH "$ENV{HOME}/pico/Pico-PIO-USB")
 endif()
+# built from a copy with patches/ applied (the clone stays as released): pio-usb-disconnect.patch
+# takes a device for gone only after 8 frames of SE0, not 2 readings a microsecond apart
+set(PIO_USB_COPY ${CMAKE_BINARY_DIR}/Pico-PIO-USB)
+file(REMOVE_RECURSE ${PIO_USB_COPY})
+file(COPY ${PICO_PIO_USB_PATH}/src DESTINATION ${PIO_USB_COPY})
+foreach(p pio-usb-disconnect.patch)
+    execute_process(COMMAND patch -p1 -s -d ${PIO_USB_COPY} -i ${CMAKE_CURRENT_LIST_DIR}/patches/${p}
+                    RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "patches/${p} doesn't apply to ${PICO_PIO_USB_PATH} (release 0.7.3?)")
+    endif()
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/patches/pio-usb-disconnect.patch)
+set(PICO_PIO_USB_PATH ${PIO_USB_COPY})
 
 pico_sdk_init()
 
