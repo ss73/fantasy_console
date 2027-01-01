@@ -390,6 +390,10 @@ void link_send(uint8_t type, const uint8_t *payload, uint8_t len) {
     uart_write_blocking(LINK_UART, buf, (size_t)n);
 }
 
+static uint32_t key_events;                            // keys from the I/O controller (status)
+
+uint32_t link_key_events(void) { return key_events; }
+
 static void packet(link_key_fn key, link_mouse_fn mouse) {
     last_packet = time_us_64();
     st.alive = true;
@@ -402,6 +406,7 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
         }
         break;
     case LINK_KEY:
+        key_events++;
         if (rx.len >= 2 && key)
             key(rx.data[0], rx.data[1] & 1);
         break;

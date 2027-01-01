@@ -385,6 +385,36 @@ void tuh_umount_cb(uint8_t dev) {
     note("device %u disconnected\n", dev);
 }
 
+// Every HID interface being read: each report asks for the next (tuh_hid_report_received_cb), and
+// if one of those asks fails the interface goes quiet while it stays connected (a wireless
+// keyboard's receiver did); core 1 asks again for any found idle (listen_again)
+#define LISTENED 8
+static struct { uint8_t dev, idx; } listened[LISTENED];
+static uint32_t relistened;
+
+static void listen_add(uint8_t dev, uint8_t idx) {
+    for (int i = 0; i < LISTENED; i++)
+        if (!listened[i].dev) {
+            listened[i].dev = dev, listened[i].idx = idx;
+            return;
+        }
+}
+
+static void listen_again(void) {
+    static uint32_t next;
+    uint32_t now = time_us_32();
+    if ((int32_t)(now - next) < 0)
+        return;
+    next = now + 20000;
+    for (int i = 0; i < LISTENED; i++)
+        if (listened[i].dev && tuh_hid_receive_ready(listened[i].dev, listened[i].idx)
+            && tuh_hid_receive_report(listened[i].dev, listened[i].idx)) {
+            relistened++;
+            note("HID interface %u of device %u had stopped being read: reading it again (%lu times)\n",
+                 listened[i].idx, listened[i].dev, (unsigned long)relistened);
+        }
+}
+
 void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t len) {
     uint8_t proto = tuh_hid_interface_protocol(dev, idx);
     uint16_t vid = 0, pid = 0;
@@ -437,10 +467,14 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc, uint16_t le
                  pd->hat.pos, pd->hat.size, pd->button[0].pos);
         pd->used = true;
     }
+    listen_add(dev, idx);
     tuh_hid_receive_report(dev, idx);
 }
 
 void tuh_hid_umount_cb(uint8_t dev, uint8_t idx) {
+    for (int i = 0; i < LISTENED; i++)
+        if (listened[i].dev == dev && listened[i].idx == idx)
+            listened[i].dev = 0;
     if (tuh_hid_interface_protocol(dev, idx) == HID_ITF_PROTOCOL_MOUSE)
         mice--;
     for (int i = 0; i < 4; i++) {
@@ -530,6 +564,7 @@ static void core1_main(void) {
     host_ready = true;
     for (;;) {
         tuh_task();
+        listen_again();
         ds3_pair();
         usbhost_beat++;                                // (main.c's watchdog: this core still runs)
     }

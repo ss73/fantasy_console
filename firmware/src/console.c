@@ -2899,7 +2899,7 @@ static COLD void status(void) {
             for (int i = 0; i < ls->devices; i++)
                 printf(" %s (source %u, kind %u, slot %u)%s", ls->device[i].name, ls->device[i].source,
                        ls->device[i].kind, ls->device[i].slot, i + 1 < ls->devices ? "," : "");
-            printf("%s\n", ls->devices ? "" : " none");
+            printf("%s; %lu keys received\n", ls->devices ? "" : " none", (unsigned long)link_key_events());
         }
         else
             printf("link: no I/O controller\n");

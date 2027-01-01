@@ -51,6 +51,7 @@ typedef void (*link_key_fn)(uint8_t usage, bool released);
 typedef void (*link_mouse_fn)(int dx, int dy, int wheel, uint8_t buttons);
 const link_state *link_poll(link_key_fn key, link_mouse_fn mouse);
 uint32_t link_bad_packets(void);
+uint32_t link_key_events(void);                       // keys received so far
 // UTC in milliseconds since 1970, with the time zone and summer time rule; false: no time from the
 // network yet. It keeps running if the I/O controller goes quiet or restarts.
 bool link_clock(uint64_t *utc_ms, int8_t *zone, uint8_t *dst);
