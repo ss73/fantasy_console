@@ -8,10 +8,11 @@
 Assembly covers every SMD part (including the line-out jack, the USB-C socket and the system button) plus the
 through-hole USB-A socket.
 The rest is soldered by hand (HAND_SOLDERED below). LCSC numbers come from hardware/jlc_parts.csv, keyed by value
-and footprint. Rotations get the usual KiCad-to-JLC corrections (ROTATION below); check them, and the positions of
+and footprint. Rotations get the usual KiCad-to-JLC corrections (ROTATION below), and parts whose JLC footprint has its origin
+elsewhere are moved to it (OFFSET below); check them, and the positions of
 the through-hole parts, in JLC's placement preview before ordering.
    fab.py KICAD_CLI PROJECT_DIR OUT_DIR"""
-import csv, os, re, subprocess, sys, tempfile, zipfile
+import csv, math, os, re, subprocess, sys, tempfile, zipfile
 
 KC, PRJ, OUT = sys.argv[1:4]
 BOARD = os.path.join(PRJ, 'console.kicad_pcb')
@@ -30,9 +31,17 @@ HAND_SOLDERED = {
 }
 # KiCad footprint rotation -> JLC: added degrees, by footprint name (first match)
 ROTATION = [
+    (r'^SOT-23-6', 270),
     (r'^SOT-23', 180),
     (r'^TSSOP-', 270),
     (r'^CP_Elec_', 180),
+]
+# KiCad footprint origin -> JLC's (LCSC/EasyEDA footprint) origin, in the KiCad footprint's own frame (mm, y down),
+# by footprint name (first match). HDMI: JLC's C427307 footprint has the same pads 2.05 mm nearer its origin; USB-A:
+# KiCad's origin is pin 1, JLC's (C2798029) the middle of the pin row.
+OFFSET = [
+    (r'^HDMI_A_Amphenol_10029449', 0.0, -2.05),
+    (r'^USB_A_Molex_67643', 3.5, 1.35),
 ]
 
 def run(*args):
@@ -78,7 +87,14 @@ for r in rows:
         if re.search(pat, fp):
             rot += add
             break
-    cpl.append([ref, f"{float(r['PosX']):.4f}mm", f"{float(r['PosY']):.4f}mm",
+    x, y = float(r['PosX']), float(r['PosY'])      # the position file's Y points up: board y negated
+    for pat, dx, dy in OFFSET:
+        if re.search(pat, fp):
+            a = math.radians(float(r['Rot']))
+            x += dx * math.cos(a) + dy * math.sin(a)
+            y -= -dx * math.sin(a) + dy * math.cos(a)
+            break
+    cpl.append([ref, f"{x:.4f}mm", f"{y:.4f}mm",
                 'Top' if r['Side'] == 'top' else 'Bottom', f'{rot % 360:g}'])
 
 def natural(ref):
