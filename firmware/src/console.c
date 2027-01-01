@@ -2894,6 +2894,13 @@ static COLD void status(void) {
             printf("link: I/O controller v%u (built %s), pads %03x %03x (ports with a pad: %u%u), %lu bad packets\n",
                    ls->version, ls->stamp[0] ? ls->stamp : "?", ls->pad[0], ls->pad[1], ls->present & 1, (ls->present >> 1) & 1,
                    (unsigned long)link_bad_packets());
+        if (ls->alive) {                               // what is plugged in or paired
+            printf("devices:");
+            for (int i = 0; i < ls->devices; i++)
+                printf(" %s (source %u, kind %u, slot %u)%s", ls->device[i].name, ls->device[i].source,
+                       ls->device[i].kind, ls->device[i].slot, i + 1 < ls->devices ? "," : "");
+            printf("%s\n", ls->devices ? "" : " none");
+        }
         else
             printf("link: no I/O controller\n");
         char net[128];
