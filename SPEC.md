@@ -164,13 +164,14 @@ The console doesn't start BASIC by itself when it finds a keyboard: the launcher
 
 **Port.** The original source is converted to ca65 syntax and lives in ROM bank 2. BASIC and the kernal share the one 16 KB ROM window, so BASIC calls kernal routines through small trampolines in fixed RAM that switch banks and back, as on the Commander X16; the few dozen extra cycles per call do not matter for BASIC. The I/O hooks are character output to the VDP text layer, keyboard input from the key FIFO, and `LOAD`/`SAVE` through the storage mailbox. Programs live in fixed RAM (`$0400`–`$9EFF`), so the start-up banner reports about 38,000 bytes free.
 
-**Floating point on the MXU.** BASIC's own floating-point package is removed, which also frees ROM space. All floating-point maths goes through the MXU in float32:
+**Floating point on the MXU.** All floating-point maths goes through the MXU in float32:
 
-- Variables and arrays store 4-byte IEEE float32 values instead of Microsoft's 5-byte format.
-- `+ - * /`, `^`, `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `LOG`, `EXP` and `RND` map to MXU operations (`LOG` and `EXP` are added to the MXU for this).
-- Number-to-text and text-to-number conversion are rewritten on top of MXU multiply and divide.
+- Variables and arrays store 4-byte IEEE float32 values (little-endian, as the MXU takes them) instead of Microsoft's 5-byte format.
+- `+ - * /`, `SQR`, `SIN`, `COS`, `LOG` and `EXP` are MXU operations; `TAN` is `SIN` over `COS` and `ATN` is `ATAN2` with 1. `^` with a whole power from −32,768 to 32,767 multiplies, so `2^3` is exactly 8 and a negative number can be raised to it; any other power is `EXP(LOG(x) * y)`, which needs x > 0. Microsoft's series for these functions are gone from the ROM.
+- `RND` is a 32-bit xorshift, which needs no MXU: `RND(x)` gives the next number for x > 0, the last one again for 0, and starts the sequence again from x for x < 0.
+- Microsoft's accumulators keep their format, so integers, strings, comparisons and the console commands work as before; but every value in them is a float32 value, as each result comes from the MXU and a number read from text is rounded to float32. Number-to-text and text-to-number conversion stay Microsoft's, with its longer mantissa.
 - Integer variables (`A%`) stay 16-bit and need no MXU.
-- **Consequence:** about 7 significant digits instead of about 9. `PRINT 1/3` shows `.3333333`, and type-in listings from the C64 era can print slightly different results in the last digits.
+- **Consequence:** about 7 significant digits instead of about 9. `PRINT 1/3` shows `.3333333`, `PRINT 123456789` shows `1.234568E+08`, and type-in listings from the C64 era can print slightly different results in the last digits. Numbers under 2<sup>−126</sup> (about 1.2E−38) become 0; the largest stays about 1.7E+38.
 
 **Console commands**
 
@@ -719,7 +720,7 @@ Firmware is C on the Pico SDK 2.x; the chips and personalities are portable C so
 11. **USB keyboard, mouse and pads** through the I/O controller. Keyboards, mice and pads work; hubs are untested.
 12. **Wi-Fi.** Modem registers, `cartpush`, NTP, firmware updates over Wi-Fi for both Picos. Done: joining a network, the Wi-Fi page, `cartpush`, the terminal and I/O log over Wi-Fi (`tools/console`), firmware updates over Wi-Fi (`tools/fwpush`), the clock from NTP, and the modem for carts.
 13. **Bluetooth.** Pairing page; Bluetooth keyboards, mice and pads through Bluepad32. Pads and the Controllers page (slots, pairing, forgetting) work, a PS4 pad tested; keyboards and mice are written but untested.
-14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below); BASIC's MXU floating point is still to do.
+14. **Desktop emulator and debugger,** cc65 config, `cartpack`. Emulator v0 exists in `emulator/` with the debugger, kernal and music driver, monitor, BASIC, launcher, system menu, modem and the Lua personality (see below).
 15. **Lua personality** on the same chips.
 16. **Hardware v2.** Custom PCB and enclosure (see PCB version).
 
@@ -775,8 +776,8 @@ The desktop emulator in `emulator/` implements the register map. Where this spec
 
 **BASIC (emulator v0)**
 
-- **Source.** Michael Steil's ca65 reconstruction of Microsoft BASIC for 6502 ([mist64/msbasic](https://github.com/mist64/msbasic), BSD 2-clause) at the 2C level (the base of its W65C816SXB build), with the console's target in `emulator/rom/basic`. Changes to the shared sources are guarded by `.ifdef PICO`.
-- **Floating point.** Still Microsoft's own 5-byte, 9-digit package: the MXU float32 port described above is not done yet. `PRINT 1/3` shows `.333333333`.
+- **Source.** Michael Steil's ca65 reconstruction of Microsoft BASIC for 6502 ([mist64/msbasic](https://github.com/mist64/msbasic), BSD 2-clause) at the 2C level (the base of its W65C816SXB build), with the console's target in `emulator/rom/basic`. Changes to the shared sources are guarded by `.ifdef PICO`, or `CONFIG_FP32` for the float32 numbers.
+- **Floating point.** On the MXU as described above (`pico_float.s`). A variable's value is 4 bytes, a string's descriptor 3 and an integer 2; `FOR` frames and the expression stack keep Microsoft's 5-byte format. An MXU error becomes BASIC's: divide by zero `?DIVISION BY ZERO`, overflow (or a result of 2<sup>127</sup> or more) `?OVERFLOW`, a domain error (`LOG` of 0 or less, `SQR` of a negative) `?ILLEGAL QUANTITY`. `FMT` is set before every operation, so a program's own MXU use can't upset BASIC's; nothing else uses the MXU. Measured against the 5-byte package on the emulator, loops of `+`, `-` and `*` run at the same speed (an empty `FOR` loop 2% slower), `/` 17% faster, `STR$` 14% faster, `SIN` and `SQR` 6.7 times, `^` 5.2 times, `LOG` and `EXP` 4.5 times as fast.
 - **Memory.** Program text from `$0401` (`$0400` holds 0) to `$9DFF`: 39,423 bytes free. `$9E00`–`$9EFF` is BASIC's file buffer. BASIC's zero page runs from `$02` to about `$E2`, plus `$F0`/`$F1`; BASIC's variables in kernal RAM are at `$0238`–`$026F`.
 - **Boot.** The kernal copies two trampolines to `$0220` (they switch the ROM window, so they run from RAM), checks for the signature `MSB` at `$C003` of bank 2, and jumps to `$C000` there. With bank 2 empty it shows its banner as before.
 - **Tokens.** Statements keep Commodore's token numbers where both have the keyword (`DATA` `$83`, `PRINT` `$99`, `SYS` `$9E`, `NEW` `$A2`), so the usual `10 SYS 1037` stub tokenizes as on a C64. Slots Commodore used for file I/O hold console statements. The keyword table is longer than 256 bytes, so the tokenizer and `LIST` walk it with a zero-page pointer.

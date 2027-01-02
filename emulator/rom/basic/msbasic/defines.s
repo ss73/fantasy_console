@@ -59,14 +59,28 @@ CONFIG_SMALL_ERROR := 1
 BYTES_FP		:= 5
 .endif
 
-.ifndef BYTES_PER_ELEMENT
-BYTES_PER_ELEMENT := BYTES_FP
+; CONFIG_FP32 (pico): variables and array elements hold IEEE float32 values,
+; 4 bytes, worked on by the MXU; FAC, ARG and the FOR frames keep the 5-byte
+; format (pico_float.s)
+.ifdef CONFIG_FP32
+VAR_FP		:= 4
+.else
+VAR_FP		:= BYTES_FP
 .endif
-BYTES_PER_VARIABLE := BYTES_FP+2
+.ifndef BYTES_PER_ELEMENT
+BYTES_PER_ELEMENT := VAR_FP
+.endif
+BYTES_PER_VARIABLE := VAR_FP+2
 MANTISSA_BYTES	:= BYTES_FP-1
 BYTES_PER_FRAME := 2*BYTES_FP+8
 FOR_STACK1		:= 2*BYTES_FP+5
 FOR_STACK2		:= BYTES_FP+4
+
+.ifdef CONFIG_FP32
+FOUT_DIGITS	:= 7
+.else
+FOUT_DIGITS	:= 3*BYTES_FP-6                  ; 9, or 6 with CONFIG_SMALL
+.endif
 
 .ifndef MAX_EXPON
 MAX_EXPON = 10

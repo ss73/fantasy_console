@@ -67,7 +67,7 @@ DEF:
         jsr     CHKCLS
         lda     #TOKEN_EQUAL
         jsr     SYNCHR
-.ifndef CONFIG_SMALL
+.if VAR_FP > 4                          ; (the value's fifth byte, for L3250)
         pha
 .endif
         lda     VARPNT+1
@@ -117,7 +117,7 @@ L31F3:
         beq     LD288
 .endif
         sta     VARPNT+1
-.ifndef CONFIG_SMALL
+.if VAR_FP > 4
         iny
 .endif
 L3219:
@@ -166,7 +166,7 @@ L3250:
         pla
         iny
         sta     (FNCNAM),y
-.ifndef CONFIG_SMALL
+.if VAR_FP > 4
         pla
         iny
         sta     (FNCNAM),y

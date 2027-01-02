@@ -163,6 +163,18 @@ UNFNC_ATN:
 
         .segment "VECTORS"
 MATHTBL:
+.ifdef CONFIG_FP32
+        .byte   $79
+        .word   FP_ADD-1
+        .byte   $79
+        .word   FP_SUB-1
+        .byte   $7B
+        .word   FP_MUL-1
+        .byte   $7B
+        .word   FP_DIV-1
+        .byte   $7F
+        .word   FP_POWER-1
+.else
         .byte   $79
         .word   FADDT-1
         .byte   $79
@@ -173,6 +185,7 @@ MATHTBL:
         .word   FDIVT-1
         .byte   $7F
         .word   FPWRT-1
+.endif
         .byte   $50
         .word   TAND-1
         .byte   $46

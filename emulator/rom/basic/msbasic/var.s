@@ -221,7 +221,7 @@ L2F68:
         sta     (LOWTR),y
         iny
         sta     (LOWTR),y
-.ifndef CONFIG_SMALL
+.if VAR_FP > 4
         iny
         sta     (LOWTR),y
 .endif

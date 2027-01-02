@@ -1,13 +1,15 @@
 ; pico_defines.s - msbasic configuration for the Pico retro console.
 ;
 ; Microsoft BASIC 2C-level (the same base as msbasic's W65C816SXB build):
-; 9-digit floats, full error messages, GET. Lives in ROM bank 2 at $C000.
+; full error messages, GET, and float32 numbers on the MXU (pico_float.s).
+; Lives in ROM bank 2 at $C000.
 
         .include "console.inc"
 
 CONFIG_2C := 1
 CONFIG_NO_CR := 1               ; the kernal's text console wraps lines itself
 CONFIG_SCRTCH_ORDER := 2
+CONFIG_FP32 := 1                ; variables are float32, the maths runs on the MXU
 
 ; Zero page: $00/$01 are the bank registers, so the usual layout moves up
 ; by two. $F0-$F1 hold the keyword-table pointer (see program.s, L248C);

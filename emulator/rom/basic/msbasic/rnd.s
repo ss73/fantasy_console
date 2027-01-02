@@ -3,6 +3,7 @@
 ; ----------------------------------------------------------------------------
 ; "RND" FUNCTION
 ; ----------------------------------------------------------------------------
+.ifndef CONFIG_FP32                     ; (pico_float.s has RND; the seed below stays)
 
 .ifdef KBD
 RND:
@@ -111,6 +112,7 @@ LDF88:
 GOMOVMF:
         jmp     STORE_FAC_AT_YX_ROUNDED
 .endif
+.endif ; CONFIG_FP32
 
 .segment "CHRGET"
 ; ----------------------------------------------------------------------------

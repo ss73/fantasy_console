@@ -201,7 +201,7 @@ L3078:
 .if (!.def(CONFIG_SMALL)) || .def(CONFIG_2)
         bpl     L3081
         dex
-  .if !(.def(CONFIG_SMALL) && .def(CONFIG_2))
+  .if (!(.def(CONFIG_SMALL) && .def(CONFIG_2))) && VAR_FP > 4    ; (ca65's ! binds last)
         dex
   .endif
 L3081:
@@ -337,7 +337,7 @@ L3124:
   .ifdef CONFIG_11A
         sta     STRNG2+1
   .endif
-        ldx     #BYTES_FP
+        ldx     #VAR_FP
   .ifdef CONFIG_SMALL
         lda     VARNAM+1
   .else
@@ -352,7 +352,9 @@ L3135:
         lda     VARNAM+1
         bpl     L313B
         dex
+    .if VAR_FP > 4
         dex
+    .endif
 L313B:
         stx     RESULT+2
   .endif

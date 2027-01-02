@@ -35,3 +35,7 @@
 .ifdef PICO
 .include "pico_extra.s"
 .endif
+
+.ifdef CONFIG_FP32
+.include "pico_float.s"
+.endif

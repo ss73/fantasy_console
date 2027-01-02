@@ -477,6 +477,7 @@ CON_LOG_TWO:
         .byte   $80,$31,$72,$17,$F8
 .endif
 
+.ifndef CONFIG_FP32                     ; (pico_float.s has LOG)
 ; ----------------------------------------------------------------------------
 ; "LOG" FUNCTION
 ; ----------------------------------------------------------------------------
@@ -511,6 +512,7 @@ LOG2:
         jsr     ADDACC
         lda     #<CON_LOG_TWO
         ldy     #>CON_LOG_TWO
+.endif
 
 ; ----------------------------------------------------------------------------
 ; FAC = (Y,A) * FAC
@@ -891,6 +893,17 @@ LOAD_FAC_FROM_YA:
         sty     FACEXTENSION
         rts
 
+.ifdef CONFIG_FP32
+; ----------------------------------------------------------------------------
+; ROUND FAC TO FLOAT32, AND STORE IT WHERE FORPNT POINTS, OR AT (Y,X)
+; (only variables are stored: the temporaries went with the series code)
+; ----------------------------------------------------------------------------
+SETFOR:
+        ldx     FORPNT
+        ldy     FORPNT+1
+STORE_FAC_AT_YX_ROUNDED:
+        jmp     FP_STORE
+.else
 ; ----------------------------------------------------------------------------
 ; ROUND FAC, STORE IN TEMP2
 ; ----------------------------------------------------------------------------
@@ -941,6 +954,7 @@ STORE_FAC_AT_YX_ROUNDED:
         sta     (INDEX),y
         sty     FACEXTENSION
         rts
+.endif
 
 ; ----------------------------------------------------------------------------
 ; COPY ARG INTO FAC
@@ -1293,6 +1307,9 @@ L3BE7:
         dec     EXPON
         bne     L3BE7
 L3BEE:
+.ifdef CONFIG_FP32
+        jsr     FP_ROUND
+.endif
         lda     SERLEN
         bmi     L3BF3
         rts
@@ -1374,6 +1391,14 @@ CON_999999999:
 		.byte   $94,$74,$23,$F7
 CON_BILLION:
         .byte   $94,$74,$24,$00
+.elseif .def(CONFIG_FP32)
+; 7 digits: these are /100 of what the labels say
+CON_99999999_9:
+        .byte   $94,$74,$23,$FE,$66     ; 999999.9
+CON_999999999:
+        .byte   $98,$18,$96,$7F,$80     ; 9999999.5
+CON_BILLION:
+        .byte   $9E,$6E,$6B,$28,$00     ; 1E9 (as before)
 .else
 CON_99999999_9:
         .byte   $9B,$3E,$BC,$1F,$FD
@@ -1495,9 +1520,9 @@ L3CBE:
         ldx     #$01
         lda     INDX
         clc
-        adc     #3*BYTES_FP-5
+        adc     #FOUT_DIGITS+1
         bmi     L3CD3
-        cmp     #3*BYTES_FP-4
+        cmp     #FOUT_DIGITS+2
         bcs     L3CD4
         adc     #$FF
         tax
@@ -1655,7 +1680,15 @@ CON_HALF:
 ; AS 32-BIT INTEGERS, WITH ALTERNATING SIGNS
 ; ----------------------------------------------------------------------------
 DECTBL:
-.ifdef CONFIG_SMALL
+.ifdef CONFIG_FP32
+		.byte	$FF,$F0,$BD,$C0	; -1000000
+		.byte	$00,$01,$86,$A0	; 100000
+		.byte	$FF,$FF,$D8,$F0	; -10000
+		.byte   $00,$00,$03,$E8	; 1000
+		.byte	$FF,$FF,$FF,$9C	; -100
+		.byte   $00,$00,$00,$0A	; 10
+		.byte	$FF,$FF,$FF,$FF	; -1
+.elseif .def(CONFIG_SMALL)
         .byte   $FE,$79,$60 ; -100000
 		.byte	$00,$27,$10 ; 10000
 		.byte	$FF,$FC,$18 ; -1000
@@ -1682,10 +1715,13 @@ DECTBL_END:
 		.byte	$FF,$FF,$FD,$A8
 		.byte	$00,$00,$00,$3C
 .endif
-.ifdef CONFIG_2
+.ifdef CONFIG_FP32
+C_ZERO = CON_HALF + 1                   ; four zero bytes: 0 as a float32, "" and 0%
+.elseif .def(CONFIG_2)
 C_ZERO = CON_HALF + 2
 .endif
 
+.ifndef CONFIG_FP32                     ; (pico_float.s has SQR and ^)
 ; ----------------------------------------------------------------------------
 ; "SQR" FUNCTION
 ; ----------------------------------------------------------------------------
@@ -1730,6 +1766,7 @@ L3DEF:
         pla
         lsr     a
         bcc     L3E0F
+.endif
 
 ; ----------------------------------------------------------------------------
 ; NEGATE VALUE IN FAC
@@ -1744,6 +1781,7 @@ L3E0F:
         rts
 
 ; ----------------------------------------------------------------------------
+.ifndef CONFIG_FP32                     ; (pico_float.s has EXP; no series are needed)
 .ifdef CONFIG_SMALL
 CON_LOG_E:
         .byte   $81,$38,$AA,$3B
@@ -1888,3 +1926,4 @@ L3ECB:
         bne     L3EBE
 RTS19:
         rts
+.endif ; CONFIG_FP32

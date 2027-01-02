@@ -29,6 +29,8 @@
 .include "float.s"
 .include "chrget.s"
 .include "rnd.s"
+.ifndef CONFIG_FP32                     ; (pico_float.s has SIN, COS, TAN, ATN)
 .include "trig.s"
+.endif
 .include "init.s"
 .include "extra.s"

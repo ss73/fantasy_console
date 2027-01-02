@@ -51,8 +51,12 @@ NEXT3:
         sta     FACSIGN
         lda     FORPNT
         ldy     FORPNT+1
+.ifdef CONFIG_FP32
+        jsr     FP_ADD_VAR              ; (stores the variable too)
+.else
         jsr     FADD
         jsr     SETFOR
+.endif
         ldy     #>STACK
         jsr     FCOMP2
         tsx
@@ -518,7 +522,11 @@ L2DC2:
         bne     LCE82
 .endif
 .ifndef CONFIG_CBM_ALL
+  .ifdef CONFIG_FP32
+        jmp     FP_LOAD_VAR
+  .else
         jmp     LOAD_FAC_FROM_YA
+  .endif
 .endif
 .ifdef CONFIG_CBM_ALL
 LCE69:
