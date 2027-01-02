@@ -164,7 +164,7 @@ L29D9:
         pla
         tax
   .else
-    .ifndef CONFIG_2
+    .if (!.def(CONFIG_2)) || .def(CONFIG_NO_CR)   ; (CRDO left CR in POSX; ca65's ! binds last)
         lda     #$00
         sta     POSX
     .endif
@@ -175,7 +175,6 @@ L29DD:
         rts
 L29DE:
         lda     POSX
-.ifndef CONFIG_NO_CR
   .ifdef KBD
         cmp     #$1A
   .else
@@ -185,7 +184,6 @@ L29DE:
         jsr     CRDO
         jmp     L2A0D
 L29EA:
-.endif
         sec
 L29EB:
 .if .def(CONFIG_CBM_ALL) || .def(AIM65)
@@ -362,6 +360,15 @@ L2A4C:
 .endif
 .ifndef CONFIG_CBM_ALL
         inc     POSX
+.endif
+.ifdef CONFIG_NO_CR                     ; the kernal wraps at the line's end: so does POSX
+        pha
+        lda     POSX
+        cmp     Z17
+        bcc     :+
+        lda     #0
+        sta     POSX
+:       pla
 .endif
 L2A4E:
 .if .def(CONFIG_PRINT_CR) || .def(CBM1)

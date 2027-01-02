@@ -25,7 +25,7 @@ PICO_TOKP := $00F0
 STACK_TOP       := $FA
 SPACE_FOR_GOSUB := $3E
 WIDTH           := 40
-WIDTH2          := 30
+WIDTH2          := 28             ; the last comma zone's start (zones are 14 wide)
 
 ; Memory: program text from $0401 ($0400 holds a 0), strings grow down from
 ; $9E00. $9E00-$9EFF is the file I/O buffer.
