@@ -15,9 +15,9 @@ CONFIG_FP32 := 1                ; variables are float32, the maths runs on the M
 ; by two. $F0-$F1 hold the keyword-table pointer (see program.s, L248C);
 ; $FE-$FF are borrowed by the kernal's K_PRINT.
 ZP_START1 := $02
-ZP_START2 := $0F                ; input buffer at $15-$5C
-ZP_START3 := $5D
-ZP_START4 := $68
+ZP_START2 := $0F                ; input buffer at $15-$64: 79 characters and the end
+ZP_START3 := $65
+ZP_START4 := $70
 USR       := $000C
 PICO_TOKP := $00F0
 

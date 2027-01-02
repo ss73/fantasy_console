@@ -57,8 +57,8 @@ INLIN:
         cmp     #'z'+1
         bcs     @store
         and     #$DF
-@store: cpx     #$47                    ; buffer full: ignore the key
-        bcs     @next
+@store: cpx     #79                     ; buffer full (a whole 80-column line less
+        bcs     @next                   ; the cursor's column): ignore the key
         sta     INPUTBUFFER,x
         inx
         jsr     MONCOUT
@@ -76,6 +76,10 @@ INLIN:
         jsr     MONCOUT
         bra     @next
 @done:  jmp     L29B9                   ; terminate the line, print a new line
+
+; The zero page blocks end with CHRGET, which must stay clear of the
+; keyword-table pointer at $F0 (pico_defines.s)
+        .assert CHRGET + GENERIC_CHRGET_END - GENERIC_CHRGET <= PICO_TOKP, error, "BASIC's zero page reaches PICO_TOKP"
 
 run_text:
         .byte   "RUN", 0
