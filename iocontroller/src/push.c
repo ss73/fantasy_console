@@ -23,7 +23,10 @@ typedef struct {
     const char *what;
     struct tcp_pcb *listener, *client;
     struct pbuf *waiting;                              // from the client, not yet forwarded
-    uint32_t credit;                                   // what the console can still take
+    uint16_t sent, upto;                               // bytes forwarded this session, and what the console
+                                                       // allows (running totals: link.h, LINK_CTRL_*_UPTO)
+    bool totals;                                       // it has sent an UPTO: increments are ignored
+    uint64_t reported;                                 // when the last LINK_CTRL_SENT went
     bool opened, closed;                               // to tell the console at the next poll
     uint8_t session;                                   // the client's number (LINK_CTRL_PUSH_STATE); 0: none
 } server;
@@ -38,6 +41,11 @@ static server servers[] = {
 };
 #define SERVERS (int)(sizeof servers / sizeof servers[0])
 
+static uint16_t credit_of(const server *s) {          // what the console can still take
+    uint16_t c = (uint16_t)(s->upto - s->sent);
+    return c < 0x8000 ? c : 0;                         // (behind: a grant not yet caught up)
+}
+
 static server *of_type(uint8_t link_type) {
     for (int i = 0; i < SERVERS; i++)
         if (servers[i].link_type == link_type)
@@ -50,7 +58,8 @@ static void drop_client(server *s) {
         pbuf_free(s->waiting);
     s->waiting = NULL;
     s->client = NULL;
-    s->credit = 0;
+    s->sent = s->upto = 0;
+    s->totals = false;
     s->session = 0;
     s->closed = true;
 }
@@ -97,7 +106,8 @@ static err_t on_accept(void *arg, struct tcp_pcb *pcb, err_t err) {
         return ERR_ABRT;
     }
     s->client = pcb;
-    s->credit = 0;
+    s->sent = s->upto = 0;
+    s->totals = false;
     if (++sessions == 0)
         sessions = 1;
     s->session = sessions;
@@ -174,14 +184,22 @@ void push_poll(push_send_fn send) {
             if (s->link_type)
                 send(LINK_CTRL, m, 2);
         }
-        while (s->client && s->waiting && s->credit) {
+        uint16_t credit;
+        while (s->client && s->waiting && (credit = credit_of(s)) != 0) {
             uint16_t n = s->waiting->len;              // from the first pbuf of the chain
             if (n > CHUNK) n = CHUNK;
-            if (n > s->credit) n = (uint16_t)s->credit;
+            if (n > credit) n = credit;
             send(s->link_type, (const uint8_t *)s->waiting->payload, (uint8_t)n);
-            s->credit -= n;
+            s->sent = (uint16_t)(s->sent + n);
             tcp_recved(s->client, n);
             s->waiting = pbuf_free_header(s->waiting, n);
+        }
+        uint64_t t = time_us_64();
+        if (s->client && s->link_type && t - s->reported >= 200000) {   // the running total: what the
+            uint8_t m[5] = { LINK_CTRL_SENT, s->link_type, s->session,    // console counts and never got
+                             (uint8_t)s->sent, (uint8_t)(s->sent >> 8) }; // was lost (link.h)
+            send(LINK_CTRL, m, sizeof m);
+            s->reported = t;
         }
         if (s->closed) {
             s->closed = false;
@@ -212,8 +230,16 @@ void push_poll(push_send_fn send) {
 
 void push_more(uint8_t link_type, uint32_t n) {
     server *s = of_type(link_type);
-    if (s && s->client)
-        s->credit += n;
+    if (s && s->client && !s->totals)                  // (an older console: increments only)
+        s->upto = (uint16_t)(s->upto + n);
+}
+
+void push_upto(uint8_t link_type, uint8_t session, uint16_t total) {
+    server *s = of_type(link_type);
+    if (s && s->client && session == s->session) {     // (not one for a client since gone)
+        s->upto = total;
+        s->totals = true;
+    }
 }
 
 void push_reply(uint8_t link_type, const uint8_t *data, int len) {
@@ -232,7 +258,7 @@ void push_describe(char *buf, int size) {
             n += snprintf(buf + n, (size_t)(size - n), "%s%d none", i ? "; " : "", s->port);
         else
             n += snprintf(buf + n, (size_t)(size - n), "%s%d client, credit %lu, %u waiting", i ? "; " : "", s->port,
-                          (unsigned long)s->credit, s->waiting ? s->waiting->tot_len : 0);
+                          (unsigned long)credit_of(s), s->waiting ? s->waiting->tot_len : 0);
     }
 }
 

@@ -251,6 +251,7 @@ static int load_cart(machine *m, emu_host *h, const char *path, const uint8_t *b
 {
     long pos = 0;
     long adat = -1;
+    uint32_t adat_len = 0;
     bool head = false, rom = false;
     uint8_t personality = 0;
     h->mus_len = h->pcm_len = 0;
@@ -305,6 +306,7 @@ static int load_cart(machine *m, emu_host *h, const char *path, const uint8_t *b
             }
         } else if (!memcmp(tag, "ADAT", 4)) {
             adat = pos + 8;
+            adat_len = len;
         } else if (!memcmp(tag, "CODE", 4)) {
             free(h->lua_code);
             h->lua_code = malloc(len ? len : 1);
@@ -319,7 +321,15 @@ static int load_cart(machine *m, emu_host *h, const char *path, const uint8_t *b
     if (personality == 1 && !h->lua_code) { snprintf(err, errlen, "Lua cart has no CODE chunk"); return -1; }
     if (personality == 0 && !rom) { snprintf(err, errlen, "cart has no ROM chunk"); return -1; }
     if (personality == 0) { free(h->lua_code); h->lua_code = NULL; }
-    for (int i = 0; i < h->nassets; i++) h->assets[i].offset += (uint32_t)(adat < 0 ? 0 : adat);
+    /* an entry outside ADAT (a damaged cart) is left out, as on the console */
+    int kept = 0;
+    for (int i = 0; i < h->nassets; i++) {
+        emu_asset *a = &h->assets[i];
+        if (adat < 0 || a->offset > adat_len || a->length > adat_len - a->offset) continue;
+        a->offset += (uint32_t)adat;
+        h->assets[kept++] = *a;
+    }
+    h->nassets = kept;
     h->cart = fopen(path, "rb");
     g_boot_mode = personality == 0 ? 1 : 0;
     return 0;

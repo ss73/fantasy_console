@@ -97,7 +97,7 @@ static cart_entry sd_cart;                             // the SD cart, while it 
 static const uint8_t *cart_rom;                        // its ROM chunk and length
 static uint32_t cart_rom_len;
 static const uint8_t *adir, *adat;                     // its asset directory and data
-static uint32_t adir_len;
+static uint32_t adir_len, adat_len;
 
 static void sync(void) {                               // the bus's clock to the machine's
     if (bus_live)
@@ -607,6 +607,7 @@ static void unmap_banks(void) {
 }
 
 static struct { const uint8_t *data; uint32_t len; bool open; } assets[4];
+static uint32_t le32(const uint8_t *p);
 
 static COLD int asset_open(void *ctx, const char *name, uint32_t *size) {
     for (uint32_t p = 0; adir && p + 32 <= adir_len; p += 32) {
@@ -616,9 +617,11 @@ static COLD int asset_open(void *ctx, const char *name, uint32_t *size) {
         for (int h = 0; h < 4; h++) {
             if (assets[h].open)
                 continue;
-            uint32_t ofs = e[20] | e[21] << 8 | e[22] << 16 | (uint32_t)e[23] << 24;
+            uint32_t ofs = le32(e + 20), len = le32(e + 24);
+            if (!adat || ofs > adat_len || len > adat_len - ofs)
+                return -1;                             // (a damaged cart: its entry points outside ADAT)
             assets[h].data = adat + ofs;
-            assets[h].len = e[24] | e[25] << 8 | e[26] << 16 | (uint32_t)e[27] << 24;
+            assets[h].len = len;
             assets[h].open = true;
             *size = assets[h].len;
             return h;
@@ -964,7 +967,7 @@ static COLD void start(int which) {                    // at a frame start
     cart_rom = NULL;
     cart_rom_len = 0;
     adir = adat = NULL;
-    adir_len = 0;
+    adir_len = adat_len = 0;
     for (int h = 0; h < 4; h++)
         assets[h].open = false;
     machine_set_network_allowed(&M, which < 0);       // BASIC may use the modem; a cart says (HEAD)
@@ -1019,6 +1022,7 @@ static COLD void start(int which) {                    // at a frame start
                 adir_len = len;
             } else if (!memcmp(tag, "ADAT", 4)) {
                 adat = c;
+                adat_len = len;
             } else if (!memcmp(tag, "CODE", 4)) {
                 code = c;
                 code_len = len;

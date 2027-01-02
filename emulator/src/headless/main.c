@@ -131,7 +131,7 @@ int main(int argc, char **argv)
     }
 
     emu_host host;
-    host_if hi;
+    host_if hi = { 0 };
     emu_host_init(&host, &hi);
     host.quiet = quiet;
     machine *m = machine_create(&hi);

@@ -12,6 +12,7 @@
 #include "lwip/dns.h"
 #include "lwip/tcp.h"
 #include "pico/cyw43_arch.h"
+#include "pico/time.h"
 
 #define TX_RING 1024                                   // from the console, not yet taken by TCP
 
@@ -20,12 +21,23 @@ static struct tcp_pcb *pcb;
 static struct pbuf *waiting;                           // received, not yet passed on
 static bool remote_done;                               // the far end closed: LINK_NET_CLOSED once waiting is out
 static uint16_t port;
-static uint32_t granted;                               // bytes the console can still take
+// Running totals for this connection (link.h, LINK_CTRL_*_UPTO and LINK_CTRL_SENT), 16 bits wrapping:
+static uint16_t to_console, console_upto;              // bytes passed to the console, and what it allows
+static bool console_totals;                            // it has sent an UPTO: increments are ignored
+static uint16_t from_console, room_told;               // bytes it has sent us (lost ones too), and the
+                                                       // total it may send that we last told it
+static uint64_t reported;                              // when the last SENT and ROOM_UPTO went
+static uint32_t lost_from_console;                     // (status)
 static uint8_t tx[TX_RING];
 static uint32_t tx_head, tx_count;
 static uint32_t freed;                                 // ring space freed, not yet granted back
 static uint32_t sent_total;                            // bytes passed to the console
 static uint32_t gen;                                   // counts opens: a late DNS answer is for an old one
+
+static uint16_t granted(void) {                        // bytes the console can still take
+    uint16_t g = (uint16_t)(console_upto - to_console);
+    return g < 0x8000 ? g : 0;
+}
 
 static void forget_pcb(void) {
     if (!pcb)
@@ -42,7 +54,9 @@ static void reset(void) {
         pbuf_free(waiting);
     waiting = NULL;
     remote_done = false;
-    granted = 0;
+    to_console = console_upto = from_console = room_told = 0;
+    console_totals = false;
+    reported = 0;
     tx_head = tx_count = 0;
     freed = 0;
 }
@@ -136,18 +150,35 @@ void dial_close(void) {
 
 void dial_describe(char *buf, int size) {
     static const char *const names[] = { "idle", "connecting", "connected", "closed" };
-    snprintf(buf, (size_t)size, "%s, %u waiting, %lu granted, tx %lu, window %u, %lu sent", state < 4 ? names[state] : "?",
-             waiting ? waiting->tot_len : 0, (unsigned long)granted, (unsigned long)tx_count,
-             pcb ? (unsigned)pcb->rcv_wnd : 0, (unsigned long)sent_total);
+    snprintf(buf, (size_t)size, "%s, %u waiting, %u granted, tx %lu, window %u, %lu sent, %lu lost from the console",
+             state < 4 ? names[state] : "?", waiting ? waiting->tot_len : 0, granted(), (unsigned long)tx_count,
+             pcb ? (unsigned)pcb->rcv_wnd : 0, (unsigned long)sent_total, (unsigned long)lost_from_console);
 }
 
 void dial_more(uint32_t n) {
-    granted += n;
+    if (!console_totals)                               // (an older console: increments only)
+        console_upto = (uint16_t)(console_upto + n);
+}
+
+void dial_upto(uint8_t conn, uint16_t total) {
+    if (conn == id && state == LINK_NET_CONNECTED) {   // (not one for an earlier connection)
+        console_upto = total;
+        console_totals = true;
+    }
+}
+
+void dial_sent(uint8_t conn, uint16_t total) {
+    uint16_t lost = (uint16_t)(total - from_console);
+    if (conn != id || state != LINK_NET_CONNECTED || !lost || lost >= 0x8000)
+        return;
+    from_console = total;                              // never coming: room for more
+    lost_from_console += lost;
 }
 
 void dial_bytes(const uint8_t *data, uint32_t n) {
     if (state != LINK_NET_CONNECTED)
         return;
+    from_console = (uint16_t)(from_console + n);
     for (uint32_t i = 0; i < n && tx_count < TX_RING; i++) {   // (the console sends only what it was granted)
         tx[(tx_head + tx_count) % TX_RING] = data[i];
         tx_count++;
@@ -189,13 +220,28 @@ void dial_poll(dial_send_fn send) {
         send(LINK_CTRL, p, sizeof p);
         freed -= n;
     }
+    if (state == LINK_NET_CONNECTED) {                 // the same as a total (newer consoles), and ours
+        uint16_t room = (uint16_t)(from_console + (TX_RING - tx_count));
+        uint64_t t = time_us_64();
+        if ((uint16_t)(room - room_told) >= 128 || t - reported >= 200000) {
+            uint8_t p[4] = { LINK_CTRL_ROOM_UPTO, id, (uint8_t)room, (uint8_t)(room >> 8) };
+            send(LINK_CTRL, p, sizeof p);
+            room_told = room;
+        }
+        if (t - reported >= 200000) {                  // what the console counts and never got was lost
+            uint8_t p[5] = { LINK_CTRL_SENT, LINK_NET, id, (uint8_t)to_console, (uint8_t)(to_console >> 8) };
+            send(LINK_CTRL, p, sizeof p);
+            reported = t;
+        }
+    }
     // to the console: as much as it has granted, a packet at a time
-    while (waiting && granted && pcb) {
+    uint16_t g;
+    while (waiting && pcb && (g = granted()) != 0) {
         uint32_t n = waiting->len;
-        if (n > granted) n = granted;
+        if (n > g) n = g;
         if (n > LINK_PAYLOAD_MAX) n = LINK_PAYLOAD_MAX;
         send(LINK_NET, (const uint8_t *)waiting->payload, (uint8_t)n);
-        granted -= n;
+        to_console = (uint16_t)(to_console + n);
         sent_total += n;
         tcp_recved(pcb, (u16_t)n);
         waiting = pbuf_free_header(waiting, (u16_t)n);

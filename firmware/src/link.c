@@ -61,14 +61,36 @@ void link_init(void) {
 
 #define TERM_BUF 256
 static uint8_t tbuf[TERM_BUF];
-static uint32_t t_head, t_tail, t_asked;
+static uint32_t t_head, t_tail;
+static uint16_t t_rx, t_upto;                          // keys come and allowed this session (running totals:
+                                                       // link.h, LINK_CTRL_*_UPTO and LINK_CTRL_SENT)
 static bool t_open;
 static uint8_t t_session;
+
+static uint16_t ahead_of(uint16_t upto, uint16_t got) {   // granted and not yet come
+    uint16_t a = (uint16_t)(upto - got);
+    return a < 0x8000 ? a : 0;
+}
+
+static void caught_up(uint16_t *got, uint16_t *allowed, uint16_t total, uint32_t *lost) {   // a LINK_CTRL_SENT
+    uint16_t missing = (uint16_t)(total - *got);
+    if (missing && missing < 0x8000) {                 // sent and never come: lost on the way
+        *got = total;
+        *lost += missing;
+    }
+    if ((uint16_t)(*allowed - *got) >= 0x8000)         // (a session taken up again from scratch here: its
+        *allowed = *got;                               // grants go on from the sender's total)
+}
+
+static void upto(uint8_t what, uint8_t session, uint16_t total) {
+    uint8_t m[4] = { what, session, (uint8_t)total, (uint8_t)(total >> 8) };
+    link_send(LINK_CTRL, m, sizeof m);
+}
 
 static void term_bytes(void) {
     for (int i = 0; i < rx.len && t_head - t_tail < TERM_BUF; i++)
         tbuf[t_head++ % TERM_BUF] = rx.data[i];
-    t_asked = rx.len > t_asked ? 0 : t_asked - rx.len;
+    t_rx = (uint16_t)(t_rx + rx.len);
 }
 
 static void term_out(const char *buf, int len) {
@@ -97,11 +119,12 @@ static stdio_driver_t term_driver = {
 };
 
 static void term_grant(void) {                         // a frame's worth of keys at a time (the ring)
-    if (!t_open || t_asked || t_head != t_tail)
+    if (!t_open || ahead_of(t_upto, t_rx) || t_head != t_tail)
         return;
-    uint8_t m[3] = { LINK_CTRL_TERM_MORE, 64, 0 };
+    uint8_t m[3] = { LINK_CTRL_TERM_MORE, 64, 0 };    // (for an older I/O controller)
     link_send(LINK_CTRL, m, 3);
-    t_asked = 64;
+    t_upto = (uint16_t)(t_upto + 64);
+    upto(LINK_CTRL_TERM_UPTO, t_session, t_upto);
 }
 
 // ---- the cart push stream
@@ -109,7 +132,8 @@ static void term_grant(void) {                         // a frame's worth of key
 #define FILE_BUF 512
 static uint8_t fbuf[FILE_BUF];
 static uint32_t f_head, f_tail;                        // bytes in fbuf: f_head - f_tail
-static uint32_t f_asked;                               // granted and not yet come
+static uint16_t f_rx, f_upto;                          // bytes come and allowed this session (running totals)
+static uint32_t lost;                                  // bytes of the streams lost on the link (status)
 static bool f_open;
 static uint8_t f_session, f_ended;                     // this session's number; the last one the console ended
 static uint64_t last_poll, longest_gap;               // (diagnostics: the ring holds 1 KB, 3.4 ms at full rate)
@@ -118,7 +142,7 @@ static uint32_t big_gaps;
 static void file_bytes(void) {
     for (int i = 0; i < rx.len && f_head - f_tail < FILE_BUF; i++)
         fbuf[f_head++ % FILE_BUF] = rx.data[i];
-    f_asked = rx.len > f_asked ? 0 : f_asked - rx.len;
+    f_rx = (uint16_t)(f_rx + rx.len);
 }
 
 bool link_file_open(void) {
@@ -130,7 +154,7 @@ int link_file_getc(void) {
 }
 
 int link_file_pending(void) {
-    return (int)(f_head - f_tail + f_asked);
+    return (int)(f_head - f_tail + ahead_of(f_upto, f_rx));
 }
 
 void link_file_grant(int n) {
@@ -139,9 +163,10 @@ void link_file_grant(int n) {
         n = room;
     if (!f_open || n <= 0)
         return;
-    uint8_t m[3] = { LINK_CTRL_FILE_MORE, (uint8_t)n, (uint8_t)(n >> 8) };
+    uint8_t m[3] = { LINK_CTRL_FILE_MORE, (uint8_t)n, (uint8_t)(n >> 8) };   // (for an older I/O controller)
     link_send(LINK_CTRL, m, 3);
-    f_asked += (uint32_t)n;
+    f_upto = (uint16_t)(f_upto + n);
+    upto(LINK_CTRL_FILE_UPTO, f_session, f_upto);
 }
 
 void link_file_write(const uint8_t *data, int len) {
@@ -163,14 +188,16 @@ void link_file_close(void) {
 
 static void file_session(uint8_t n) {                 // a cart push client, from scratch
     f_open = true;
-    f_head = f_tail = f_asked = 0;
+    f_head = f_tail = 0;
+    f_rx = f_upto = 0;
     f_session = n;
     f_ended = 0;
 }
 
 static void term_session(uint8_t n) {
     t_open = true;
-    t_head = t_tail = t_asked = 0;
+    t_head = t_tail = 0;
+    t_rx = t_upto = 0;
     t_session = n;
 }
 
@@ -215,13 +242,15 @@ static void wifi(void) {
 static uint8_t n_buf[2 * NET_FRAME];
 static uint16_t n_head, n_count;
 static uint8_t n_id, n_state;                          // LINK_NET_*
-static uint32_t n_asked;                               // granted to the I/O controller, not yet come
-static uint32_t n_room;                                // what it can take from us
+static uint16_t n_rx, n_upto;                          // bytes come from it and allowed it (running totals)
+static uint16_t n_sent, n_room_upto;                   // bytes sent it and what it allows us
+static bool n_room_totals;                             // it has sent a ROOM_UPTO: increments are ignored
 static uint32_t n_in, n_out, n_dropped;                // bytes from the link, to the modem, thrown away
 
 static void net_reset(void) {
     n_head = n_count = 0;
-    n_asked = n_room = 0;
+    n_rx = n_upto = n_sent = n_room_upto = 0;
+    n_room_totals = false;
 }
 
 static void net_bytes(void) {
@@ -236,15 +265,15 @@ static void net_bytes(void) {
         n_buf[(n_head + n_count) % sizeof n_buf] = rx.data[i];
         n_count++;
     }
-    n_asked = rx.len < n_asked ? n_asked - rx.len : 0;
+    n_rx = (uint16_t)(n_rx + rx.len);
 }
 
 static void net_ctrl(void) {
     if (rx.data[0] == LINK_CTRL_NET_STATE && rx.len >= 3 && rx.data[1] == n_id && n_state != LINK_NET_IDLE &&
         n_state != LINK_NET_CLOSED)
         n_state = rx.data[2];
-    else if (rx.data[0] == LINK_CTRL_NET_ROOM && rx.len >= 3 && n_state == LINK_NET_CONNECTED)
-        n_room += (uint32_t)(rx.data[1] | rx.data[2] << 8);
+    else if (rx.data[0] == LINK_CTRL_NET_ROOM && rx.len >= 3 && n_state == LINK_NET_CONNECTED && !n_room_totals)
+        n_room_upto = (uint16_t)(n_room_upto + (rx.data[1] | rx.data[2] << 8));   // (an older I/O controller)
 }
 
 int link_net_open(void *ctx, const char *host, int port) {
@@ -278,14 +307,14 @@ uint32_t link_net_send(void *ctx, const uint8_t *src, uint32_t len) {
     (void)ctx;
     if (n_state != LINK_NET_CONNECTED)
         return 0;
-    uint32_t sent = 0;
-    while (sent < len && n_room) {
+    uint32_t sent = 0, room;
+    while (sent < len && (room = ahead_of(n_room_upto, n_sent)) != 0) {
         uint32_t n = len - sent;
-        if (n > n_room) n = n_room;
+        if (n > room) n = room;
         if (n > LINK_PAYLOAD_MAX) n = LINK_PAYLOAD_MAX;
         link_send(LINK_NET, src + sent, (uint8_t)n);
         sent += n;
-        n_room -= n;
+        n_sent = (uint16_t)(n_sent + n);
     }
     return sent;
 }
@@ -305,27 +334,30 @@ uint32_t link_net_recv(void *ctx, uint8_t *dst, uint32_t max) {
 static void net_grant(void) {                          // from link_poll, the ring just emptied
     if (n_state != LINK_NET_CONNECTED)
         return;
-    uint32_t n = NET_FRAME - n_asked, space = sizeof n_buf - n_count - n_asked;
+    uint32_t asked = ahead_of(n_upto, n_rx);
+    uint32_t n = asked < NET_FRAME ? NET_FRAME - asked : 0, space = sizeof n_buf - n_count;
+    space = space > asked ? space - asked : 0;
     if (n > space)
         n = space;                                     // (the cart is reading slowly: n_buf is the limit)
     if (n < 32)
         return;
-    uint8_t p[3] = { LINK_CTRL_NET_MORE, (uint8_t)n, (uint8_t)(n >> 8) };
+    uint8_t p[3] = { LINK_CTRL_NET_MORE, (uint8_t)n, (uint8_t)(n >> 8) };   // (for an older I/O controller)
     link_send(LINK_CTRL, p, sizeof p);
-    n_asked += n;
+    n_upto = (uint16_t)(n_upto + n);
+    upto(LINK_CTRL_NET_UPTO, n_id, n_upto);
 }
 
 void link_file_describe(char *buf, int size) {
-    snprintf(buf, (size_t)size, "push %s, %lu buffered, %lu asked; longest link gap %lu us, %lu over 20 ms",
-             f_open ? "open" : "closed", (unsigned long)(f_head - f_tail), (unsigned long)f_asked,
-             (unsigned long)longest_gap, (unsigned long)big_gaps);
+    snprintf(buf, (size_t)size, "push %s, %lu buffered, %u asked; longest link gap %lu us, %lu over 20 ms; %lu stream bytes lost",
+             f_open ? "open" : "closed", (unsigned long)(f_head - f_tail), ahead_of(f_upto, f_rx),
+             (unsigned long)longest_gap, (unsigned long)big_gaps, (unsigned long)lost);
     longest_gap = 0;
 }
 
 void link_net_describe(char *buf, int size) {
     static const char *const names[] = { "idle", "connecting", "connected", "closed" };
-    snprintf(buf, (size_t)size, "link %s, %u buffered, %lu asked, room %lu; in %lu, out %lu, dropped %lu",
-             n_state < 4 ? names[n_state] : "?", n_count, (unsigned long)n_asked, (unsigned long)n_room,
+    snprintf(buf, (size_t)size, "link %s, %u buffered, %u asked, room %u; in %lu, out %lu, dropped %lu",
+             n_state < 4 ? names[n_state] : "?", n_count, ahead_of(n_upto, n_rx), ahead_of(n_room_upto, n_sent),
              (unsigned long)n_in, (unsigned long)n_out, (unsigned long)n_dropped);
 }
 
@@ -481,6 +513,20 @@ static void packet(link_key_fn key, link_mouse_fn mouse) {
             time_msg();
         else if (rx.len >= 1 && rx.data[0] >= LINK_CTRL_NET_STATE && rx.data[0] <= LINK_CTRL_NET_ROOM)
             net_ctrl();
+        else if (rx.len >= 4 && rx.data[0] == LINK_CTRL_ROOM_UPTO) {
+            if (rx.data[1] == n_id && n_state == LINK_NET_CONNECTED) {
+                n_room_upto = (uint16_t)(rx.data[2] | rx.data[3] << 8);
+                n_room_totals = true;
+            }
+        } else if (rx.len >= 5 && rx.data[0] == LINK_CTRL_SENT) {   // a sender's running total (link.h)
+            uint16_t total = (uint16_t)(rx.data[3] | rx.data[4] << 8);
+            if (rx.data[1] == LINK_FILE && f_open && rx.data[2] == f_session)
+                caught_up(&f_rx, &f_upto, total, &lost);
+            else if (rx.data[1] == LINK_TERM && t_open && rx.data[2] == t_session)
+                caught_up(&t_rx, &t_upto, total, &lost);
+            else if (rx.data[1] == LINK_NET && n_state == LINK_NET_CONNECTED && rx.data[2] == n_id)
+                caught_up(&n_rx, &n_upto, total, &lost);
+        }
         break;
     }
 }
@@ -516,6 +562,20 @@ const link_state *link_poll(link_key_fn key, link_mouse_fn mouse) {
     }
     term_grant();
     net_grant();
+    static uint64_t reported;
+    if (now_us - reported >= 200000) {                 // every 200 ms: grants still waited for again (one
+        reported = now_us;                             // may have been lost), and what we have sent
+        if (f_open && ahead_of(f_upto, f_rx))
+            upto(LINK_CTRL_FILE_UPTO, f_session, f_upto);
+        if (t_open && ahead_of(t_upto, t_rx))
+            upto(LINK_CTRL_TERM_UPTO, t_session, t_upto);
+        if (n_state == LINK_NET_CONNECTED) {
+            if (ahead_of(n_upto, n_rx))
+                upto(LINK_CTRL_NET_UPTO, n_id, n_upto);
+            uint8_t m[5] = { LINK_CTRL_SENT, LINK_NET, n_id, (uint8_t)n_sent, (uint8_t)(n_sent >> 8) };
+            link_send(LINK_CTRL, m, sizeof m);
+        }
+    }
     return &st;
 }
 

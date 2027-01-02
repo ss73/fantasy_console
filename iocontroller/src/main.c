@@ -44,7 +44,7 @@
 #define PAD_REFRESH_US 8000                            // pads sent at least this often
 #define HELLO_US 500000
 #define DEVICES_US 1000000                             // the device list sent at least this often
-#define FW_VERSION 11
+#define FW_VERSION 12
 // The watchdog, on from start-up's end (a new image has kept itself by then, which stops the boot
 // ROM's): fed by this loop while core 1 (the USB host) also still goes round, so a hang on either
 // core restarts the controller instead of leaving it deaf until a power-off. Nothing in the loop
@@ -265,6 +265,20 @@ static void command(void) {
     case LINK_CTRL_NET_MORE:
         if (rx.len >= 3)
             dial_more((uint32_t)(rx.data[1] | rx.data[2] << 8));
+        break;
+    case LINK_CTRL_FILE_UPTO:                          // grants as running totals (link.h)
+    case LINK_CTRL_TERM_UPTO:
+        if (rx.len >= 4)
+            push_upto(rx.data[0] == LINK_CTRL_FILE_UPTO ? LINK_FILE : LINK_TERM, rx.data[1],
+                      (uint16_t)(rx.data[2] | rx.data[3] << 8));
+        break;
+    case LINK_CTRL_NET_UPTO:
+        if (rx.len >= 4)
+            dial_upto(rx.data[1], (uint16_t)(rx.data[2] | rx.data[3] << 8));
+        break;
+    case LINK_CTRL_SENT:
+        if (rx.len >= 5 && rx.data[1] == LINK_NET)
+            dial_sent(rx.data[2], (uint16_t)(rx.data[3] | rx.data[4] << 8));
         break;
     case LINK_CTRL_ZONE:
         if (rx.len >= 3)

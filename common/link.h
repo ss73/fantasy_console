@@ -91,6 +91,22 @@ enum {
     LINK_CTRL_FW_ANSWER = 0x1C, // I/O -> console: LINK_FW_*, then a reason (text) for LINK_FW_ERR
     LINK_CTRL_LOG = 0x1D,   // I/O -> console: a line of the USB host's log (text), which the console
                             // prints as "io: ..." (the I/O controller's own USB serial has it too)
+    // Grants as totals (from I/O firmware 12): the MORE and ROOM grants above are increments, so one
+    // lost packet (a CRC error, or the console's receive ring wrapping while it reads the card) left
+    // the two sides disagreeing about what is still on its way for good, and the stream stalled. An
+    // UPTO says "send until your running total (16 bits, wrapping, from 0 at the session's or
+    // connection's start) reaches this", so a lost one is mended by the next; a SENT, every 200 ms
+    // while a stream is open, says what the sender's running total is, and as the UART keeps packets
+    // in order, whatever it counts that never came was lost and stops being waited for. The
+    // increments still go out beside them for older firmware; a side that has had an UPTO for the
+    // session ignores increments.
+    LINK_CTRL_FILE_UPTO = 0x1E, // console -> I/O: session, total (16 bits) of LINK_FILE bytes it may send
+    LINK_CTRL_TERM_UPTO = 0x1F, // console -> I/O: session, total of LINK_TERM bytes it may send
+    LINK_CTRL_NET_UPTO = 0x20,  // console -> I/O: connection number, total of LINK_NET bytes it may send
+    LINK_CTRL_ROOM_UPTO = 0x21, // I/O -> console: connection number, total of LINK_NET bytes the console
+                                // may send
+    LINK_CTRL_SENT = 0x22,  // both ways: stream (LINK_FILE, LINK_TERM or LINK_NET), its session or
+                            // connection number, the sender's running total (16 bits)
 };
 
 enum { LINK_FW_OK, LINK_FW_DONE, LINK_FW_ERR };       // FW_ANSWER: taken (grants follow), written and checked
