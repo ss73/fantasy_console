@@ -2,8 +2,15 @@
 // loop, so nothing here runs in an interrupt. The chosen network is kept in the flash sector just
 // below BTstack's: a magic word, the name and the password, then remote access and the time zone.
 //
-// A dropped or not-yet-found network is tried again every 10 s; a wrong password is not, until a
-// new one comes from the console.
+// A dropped or not-yet-found network is tried again every 10 s. A refused password is left to the
+// radio at first: it reports one whenever a handshake fails, as it does while a router restarts, and
+// goes on trying by itself. Only when the refusal has lasted a minute is the network joined again
+// from scratch (the radio stops trying when the router sends it away); for a password that hasn't
+// worked since start-up, the minute doubles after each such try, up to 5 minutes. A join that stalls
+// (still not on the network after 30 s) starts again too: after a dropped network the radio took well
+// over 2 minutes to get back by itself, where a fresh join takes seconds. Waiting for an address is
+// left alone: DHCP asks again by itself, and the router has taken 30 s to answer. The last changes
+// of the join's state, with their times, go in the status output (wifi_history).
 
 #include "wifi.h"
 
@@ -22,6 +29,9 @@
 #define STORE_OFFSET (PICO_FLASH_BANK_STORAGE_OFFSET - FLASH_SECTOR_SIZE)
 #define MAGIC 0x49464957u                              // "WIFI"
 #define RETRY_US 10000000
+#define REFUSED_US 60000000
+#define STALLED_US 30000000
+#define REFUSED_MAX_US 300000000
 
 typedef struct {
     uint32_t magic;
@@ -38,8 +48,22 @@ static stored net;
 static bool has_net(void) {
     return net.magic == MAGIC && net.ssid[0];
 }
-static bool started, joining, gave_up;
+static bool started, joining, refused, worked;        // worked: this password has connected
 static uint64_t retry_at, store_at;                    // store_at: a time zone change to keep (0 none)
+static uint64_t refused_since, refused_wait;           // refused_wait: before joining again (not worked)
+
+#define HISTORY 12
+#define REJOIN 9                                       // (a history entry: joined again from scratch)
+static struct { uint32_t ms; int8_t what; } history[HISTORY];   // link states, and REJOIN
+static uint32_t nhistory;
+static int last_state = 100;
+static uint64_t state_since;                           // when last_state began
+
+static void note(int what) {
+    history[nhistory % HISTORY].ms = (uint32_t)(time_us_64() / 1000);
+    history[nhistory % HISTORY].what = (int8_t)what;
+    nhistory++;
+}
 
 static wifi_net found[16];
 static int nfound;
@@ -79,7 +103,7 @@ static void join(void) {
     int err = cyw43_arch_wifi_connect_async(net.ssid, net.password[0] ? net.password : NULL, auth);
     printf("wifi: joining %s%s\n", net.ssid, err ? " (couldn't start)" : "");
     joining = true;
-    gave_up = false;
+    refused = false;
     retry_at = time_us_64() + RETRY_US;
 }
 
@@ -114,17 +138,44 @@ void wifi_poll(void) {
         scanning = false;
         scan_done = true;
     }
-    if (!has_net() || gave_up)
+    if (!has_net())
         return;
     int s = link_status();
-    if (s == CYW43_LINK_BADAUTH) {
-        if (!gave_up)
-            printf("wifi: %s: wrong password\n", net.ssid);
-        gave_up = true;                                // until the console sends another
+    if (s != last_state) {
+        last_state = s;
+        state_since = time_us_64();
+        note(s);
+    }
+    if (s == CYW43_LINK_JOIN && time_us_64() - state_since >= STALLED_US) {
+        printf("wifi: %s: joining for %lu s, starting again\n", net.ssid, (unsigned long)(STALLED_US / 1000000));
+        note(REJOIN);
+        cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+        join();
+        state_since = time_us_64();                    // (the state may read the same after the new start)
         return;
     }
+    if (s == CYW43_LINK_BADAUTH) {
+        uint64_t now = time_us_64(), wait = worked ? REFUSED_US : refused_wait ? refused_wait : REFUSED_US;
+        if (!refused) {                                // the refusal starts
+            refused = true;
+            refused_since = now;
+            printf("wifi: %s: password refused; joining again in %lu s unless it recovers\n", net.ssid,
+                   (unsigned long)(wait / 1000000));
+        }
+        if (now - refused_since >= wait) {
+            if (!worked)
+                refused_wait = wait * 2 > REFUSED_MAX_US ? REFUSED_MAX_US : wait * 2;
+            note(REJOIN);
+            cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+            join();
+        }
+        return;
+    }
+    refused = false;                                   // (the radio got past it by itself)
     if (s == CYW43_LINK_UP) {
         joining = false;
+        worked = true;
+        refused_wait = 0;
         return;
     }
     bool down = s == CYW43_LINK_DOWN || s == CYW43_LINK_FAIL || s == CYW43_LINK_NONET;
@@ -205,6 +256,8 @@ void wifi_join(const char *ssid, const char *password) {
     strcpy(net.ssid, ssid);
     strcpy(net.password, password);
     store();
+    worked = false;
+    refused_wait = 0;
     join();
 }
 
@@ -235,7 +288,8 @@ void wifi_forget(void) {
     net.push = keep.push;
     net.zoned = keep.zoned, net.zone = keep.zone, net.dst = keep.dst;
     store();
-    joining = gave_up = false;
+    joining = refused = worked = false;
+    refused_wait = 0;
     printf("wifi: network forgotten\n");
 }
 
@@ -287,6 +341,21 @@ int wifi_status(uint8_t *p) {
     p[n++] = (uint8_t)len;
     memcpy(p + n, net.ssid, (size_t)len);
     return n + len;
+}
+
+void wifi_history(char *buf, int size) {
+    int n = snprintf(buf, (size_t)size, "%lu changes", (unsigned long)nhistory);
+    uint32_t first = nhistory > HISTORY ? nhistory - HISTORY : 0;
+    for (uint32_t i = first; i < nhistory && n < size; i++) {
+        int w = history[i % HISTORY].what;
+        const char *name = w == REJOIN ? "joined again" : w == CYW43_LINK_DOWN ? "down" : w == CYW43_LINK_JOIN ? "joining"
+                         : w == CYW43_LINK_NOIP ? "no address yet" : w == CYW43_LINK_UP ? "up"
+                         : w == CYW43_LINK_FAIL ? "failed" : w == CYW43_LINK_NONET ? "not found"
+                         : w == CYW43_LINK_BADAUTH ? "refused" : "?";
+        uint32_t ms = history[i % HISTORY].ms;
+        n += snprintf(buf + n, (size_t)(size - n), "%s %lu.%lu s %s", i == first ? ":" : ",",
+                      (unsigned long)(ms / 1000), (unsigned long)(ms % 1000 / 100), name);
+    }
 }
 
 void wifi_describe(char *buf, int size) {

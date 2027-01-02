@@ -377,6 +377,9 @@ static void tick(void) {
         char wifi[128];
         wifi_describe(wifi, sizeof wifi);
         printf("wifi: %s\n", wifi);
+        char joins[320];
+        wifi_history(joins, sizeof joins);
+        printf("wifi joins: %s\n", joins);
         dial_describe(wifi, sizeof wifi);
         printf("modem: %s\n", wifi);
         push_describe(wifi, sizeof wifi);

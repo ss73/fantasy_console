@@ -15,4 +15,6 @@ uint32_t sd_blocks(void);
 // Called while waiting on the card and before each transfer, if set: slow work's housekeeping
 extern void (*sd_idle)(void);
 // The command the last failed sd_init stopped at (CMD0: nothing answered) and its response
-const char *sd_fail(uint8_t *r1);                              // the card's size in 512-byte blocks
+const char *sd_fail(uint8_t *r1);
+// The link's clock and error counts since power-up, for the status output
+void sd_describe(char *buf, uint32_t size);

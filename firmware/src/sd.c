@@ -2,6 +2,9 @@
 // fastest SPI mode clock every card supports. Commands follow the SD Physical Layer Simplified
 // Specification: CMD0 to SPI mode, CMD8 for the voltage check, ACMD41 until the card is ready,
 // CMD58 for block or byte addressing; single blocks with CMD17 and CMD24, runs with CMD18 and CMD25.
+// CRCs are on (CMD59): every command carries its CRC7 and every data block its CRC16, checked by the
+// card on what it receives and here on what it sends back. A read or write that fails is tried again,
+// the clock halving after each failure down to 3 MHz, where it stays until the next start-up.
 
 #include "sd.h"
 
@@ -10,6 +13,8 @@
 #include "hardware/spi.h"
 #include "pico/time.h"
 
+#include <stdio.h>
+
 #define SD_SPI spi1
 #define SD_MISO 8
 #define SD_CS 9
@@ -17,9 +22,12 @@
 #define SD_MOSI 11
 #define SLOW_HZ 400000
 #define FAST_HZ 25000000
+#define MIN_HZ 3125000
+#define TRIES 4
 
 static bool ready, block_addr;                         // block_addr: SDHC/SDXC (else byte addresses)
-static uint32_t blocks;
+static uint32_t blocks, hz = FAST_HZ;
+static uint32_t crc_errors, cmd_errors, timeouts, rejects, retried, failed;   // for sd_describe
 void (*sd_idle)(void);
 
 static inline void idle(void) {
@@ -29,6 +37,27 @@ static inline void idle(void) {
 static uint8_t fail_step, fail_r1;                   // where the last sd_init stopped (sd_fail)
 
 #define FAIL(step, r) do { fail_step = (step); fail_r1 = (r); deselect(); return false; } while (0)
+
+static COLD uint8_t crc7(const uint8_t *p, int n) {  // x^7 + x^3 + 1, as the command's last byte
+    uint8_t c = 0;
+    while (n--) {
+        c ^= *p++;
+        for (int i = 0; i < 8; i++)
+            c = c & 0x80 ? (uint8_t)((c << 1) ^ 0x12) : (uint8_t)(c << 1);
+    }
+    return c | 1;
+}
+
+static COLD uint16_t crc16(const uint8_t *p, uint32_t n) {   // CCITT, x^16 + x^12 + x^5 + 1, from 0
+    uint16_t c = 0;
+    while (n--) {
+        c = (uint16_t)((c >> 8) | (c << 8)) ^ *p++;
+        c ^= (c & 0xFF) >> 4;
+        c ^= (uint16_t)(c << 12);
+        c ^= (uint16_t)((c & 0xFF) << 5);
+    }
+    return c;
+}
 
 static COLD uint8_t xfer(uint8_t b) {
     uint8_t r;
@@ -71,16 +100,21 @@ static COLD uint8_t cmd(uint8_t c, uint32_t arg) {
     deselect();
     if (!select_card())
         return 0xFF;
-    uint8_t crc = c == 0 ? 0x95 : c == 8 ? 0x87 : 0x01;   // only CMD0 and CMD8 are checked
     uint8_t f[6] = { (uint8_t)(0x40 | c), (uint8_t)(arg >> 24), (uint8_t)(arg >> 16),
-                     (uint8_t)(arg >> 8), (uint8_t)arg, crc };
+                     (uint8_t)(arg >> 8), (uint8_t)arg, 0 };
+    f[5] = crc7(f, 5);
     spi_write_blocking(SD_SPI, f, 6);
     if (c == 12)
         xfer(0xFF);                                    // CMD12: skip a stuff byte
     uint8_t r;
     for (int i = 0; i < 10; i++)
-        if (!((r = xfer(0xFF)) & 0x80))
+        if (!((r = xfer(0xFF)) & 0x80)) {
+            if ((r & 0x08) && ready)                   // the card saw a CRC error in the command
+                cmd_errors++;
             return r;
+        }
+    if (ready)                                         // (not while looking for a card)
+        cmd_errors++;
     return 0xFF;
 }
 
@@ -88,28 +122,46 @@ static COLD bool read_data(uint8_t *buf, uint32_t len) {   // a data block after
     absolute_time_t until = make_timeout_time_ms(200);
     uint8_t t;
     while ((t = xfer(0xFF)) == 0xFF) {
-        if (absolute_time_diff_us(get_absolute_time(), until) <= 0)
+        if (absolute_time_diff_us(get_absolute_time(), until) <= 0) {
+            timeouts++;
             return false;
+        }
         idle();
     }
-    if (t != 0xFE)
+    if (t != 0xFE) {                                   // an error token, or a garbled start token
+        rejects++;
         return false;
+    }
     spi_read_blocking(SD_SPI, 0xFF, buf, len);
-    xfer(0xFF);                                        // the CRC, unchecked
-    xfer(0xFF);
+    uint16_t crc = (uint16_t)(xfer(0xFF) << 8);
+    crc |= xfer(0xFF);
+    if (crc != crc16(buf, len)) {
+        crc_errors++;
+        return false;
+    }
     return true;
 }
 
 static COLD bool write_data(const uint8_t *buf, uint8_t token) {
-    if (!wait_idle(500))
+    if (!wait_idle(500)) {
+        timeouts++;
         return false;
+    }
     xfer(token);
     if (token == 0xFD)                                 // stop a multiple-block write
         return true;
     spi_write_blocking(SD_SPI, buf, 512);
-    xfer(0xFF);                                        // a dummy CRC
-    xfer(0xFF);
-    return (xfer(0xFF) & 0x1F) == 0x05;                // data accepted
+    uint16_t crc = crc16(buf, 512);
+    xfer((uint8_t)(crc >> 8));
+    xfer((uint8_t)crc);
+    uint8_t r = xfer(0xFF) & 0x1F;
+    if (r == 0x05)                                     // data accepted
+        return true;
+    if (r == 0x0B)                                     // the card's CRC check failed
+        crc_errors++;
+    else
+        rejects++;
+    return false;
 }
 
 COLD bool sd_init(void) {
@@ -152,7 +204,8 @@ COLD bool sd_init(void) {
     }
     if (!block_addr && (r = cmd(16, 512)) != 0)        // byte-addressed cards: 512-byte blocks
         FAIL(4, r);
-    spi_set_baudrate(SD_SPI, FAST_HZ);
+    cmd(59, 1);                                        // CRCs on (read CRCs are checked either way)
+    spi_set_baudrate(SD_SPI, hz);
 
     blocks = 0;                                        // the size, from the CSD
     uint8_t csd[16];
@@ -186,11 +239,7 @@ uint32_t sd_blocks(void) {
     return blocks;
 }
 
-COLD bool sd_read(uint32_t block, uint8_t *buf, uint32_t count) {
-    if (!ready || !count)
-        return false;
-    idle();
-    uint32_t a = block_addr ? block : block * 512;
+static COLD bool read_once(uint32_t a, uint8_t *buf, uint32_t count) {
     bool ok;
     if (count == 1) {
         ok = cmd(17, a) == 0 && read_data(buf, 512);
@@ -201,16 +250,10 @@ COLD bool sd_read(uint32_t block, uint8_t *buf, uint32_t count) {
         cmd(12, 0);                                    // stop the run
     }
     deselect();
-    if (!ok)
-        ready = false;                                 // pulled out, or failing: start it again
     return ok;
 }
 
-COLD bool sd_write(uint32_t block, const uint8_t *buf, uint32_t count) {
-    if (!ready || !count)
-        return false;
-    idle();
-    uint32_t a = block_addr ? block : block * 512;
+static COLD bool write_once(uint32_t a, const uint8_t *buf, uint32_t count) {
     bool ok;
     if (count == 1) {
         ok = cmd(24, a) == 0 && write_data(buf, 0xFE);
@@ -222,9 +265,48 @@ COLD bool sd_write(uint32_t block, const uint8_t *buf, uint32_t count) {
     }
     ok = wait_idle(500) && ok;                         // programming finishes before we go on
     deselect();
-    if (!ok)
-        ready = false;
     return ok;
+}
+
+static COLD void slower(void) {                        // after a failure: half the clock, for good
+    if (hz > MIN_HZ) {
+        hz /= 2;
+        spi_set_baudrate(SD_SPI, hz);
+    }
+}
+
+static COLD bool transfer(uint32_t block, uint8_t *rbuf, const uint8_t *wbuf, uint32_t count) {
+    if (!ready || !count)
+        return false;
+    idle();
+    uint32_t a = block_addr ? block : block * 512;
+    for (int t = 0; t < TRIES; t++) {
+        if (t) {
+            retried++;
+            slower();
+            idle();
+        }
+        if (rbuf ? read_once(a, rbuf, count) : write_once(a, wbuf, count))
+            return true;
+    }
+    failed++;
+    ready = false;                                     // pulled out, or failing: start it again
+    return false;
+}
+
+COLD bool sd_read(uint32_t block, uint8_t *buf, uint32_t count) {
+    return transfer(block, buf, NULL, count);
+}
+
+COLD bool sd_write(uint32_t block, const uint8_t *buf, uint32_t count) {
+    return transfer(block, NULL, buf, count);
+}
+
+COLD void sd_describe(char *buf, uint32_t size) {
+    snprintf(buf, size, "sd link %lu kHz, %lu CRC errors, %lu bad commands, %lu timeouts, %lu rejected, "
+             "%lu retried, %lu failed", (unsigned long)(hz / 1000), (unsigned long)crc_errors,
+             (unsigned long)cmd_errors, (unsigned long)timeouts, (unsigned long)rejects, (unsigned long)retried,
+             (unsigned long)failed);
 }
 
 COLD bool sd_alive(void) {

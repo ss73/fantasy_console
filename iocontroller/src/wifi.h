@@ -30,4 +30,5 @@ void wifi_zone(int8_t *zone, uint8_t *dst);
 void wifi_set_zone(int8_t zone, uint8_t dst);          // kept 2 s after the last change
 // The link's LINK_CTRL_WIFI payload (after the subtype): state, signal, IP, the network's name
 int wifi_status(uint8_t *p);
-void wifi_describe(char *buf, int size);               // one line for the serial console
+void wifi_describe(char *buf, int size);
+void wifi_history(char *buf, int size);              // the join's last state changes, timed from start-up               // one line for the serial console

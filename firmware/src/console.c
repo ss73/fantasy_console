@@ -2912,7 +2912,9 @@ static COLD void status(void) {
                M.mdm.command_mode ? "command mode" : "data", M.mdm.carrier ? ", carrier" : "", M.mdm.rx_count,
                M.mdm.tx_count, net);
         link_file_describe(net, sizeof net);
-        printf("%s; %s\n", storage_status(), net);
+        char sdl[160];
+        sd_describe(sdl, sizeof sdl);
+        printf("%s (%s); %s\n", storage_status(), sdl, net);
     }
     if (show_status && lua_mode)
         printf("lua: heap %lu bytes, core 0 in Lua %lu%%\n", (unsigned long)lheap_used(),
