@@ -3,7 +3,8 @@
 
   tools/cartpush [--host HOST] [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the
                                         card; --run starts the last one. A firmware image (.bin)
-                                        goes to /firmware, for the System page to install
+                                        goes to /firmware, for the System page to install; a BASIC
+                                        program (.bas text or .prg) goes to /basic
   tools/cartpush [--host HOST] --ls [FOLDER]   list /carts, or one of its folders
   tools/cartpush [--host HOST] --rm NAME...    remove carts, empty folders, or /firmware/NAME.bin
 

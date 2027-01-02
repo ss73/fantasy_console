@@ -355,7 +355,11 @@ int emu_load_program(machine *m, emu_host *h, const char *path, char *err, size_
     stop_sid(h);
     free(h->sid_data);
     h->sid_data = NULL;
-    if (!path) { emu_reset(m); return 0; }
+    if (!path) {                            /* BASIC: may use the modem, as on the console */
+        emu_reset(m);
+        machine_set_network_allowed(m, true);
+        return 0;
+    }
 
     long n;
     uint8_t *buf = read_file(path, &n);

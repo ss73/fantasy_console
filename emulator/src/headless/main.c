@@ -72,6 +72,7 @@ static int ascii_to_hid(char c)
     case '%': return 0x100 | 34; case '#': return 0x100 | 32;
     case '@': return 0x100 | 31; case '[': return 47; case ']': return 48;
     case '\b': return 42;
+    case '\t': return 43;
     case 27: return 41;                         /* Esc */
     default: return -1;
     }

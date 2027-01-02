@@ -4,7 +4,9 @@
   tools/sdput [--to FOLDER] [--run] FILE...   copy carts (.cart or .sid) to the card; --run starts
                                               the last one. A firmware image (.bin, the build's
                                               console.bin or iocontroller.bin) goes to /firmware,
-                                              for the system menu's System page to install
+                                              for the system menu's System page to install; a
+                                              BASIC program (.bas text or .prg) goes to /basic,
+                                              for BASIC's LOAD"NAME"
   tools/sdput --ls [FOLDER]             list /carts, or one of its folders
   tools/sdput --rm NAME...              remove carts (NAME as --ls shows it: game.cart, sid/tune.sid),
                                         empty folders, or firmware images (/firmware/console.bin)
@@ -132,6 +134,8 @@ def put(port, lines, path, folder):
     name = os.path.basename(path)
     if name.lower().endswith('.bin'):                  # a firmware image: /firmware on the card
         name = f'/firmware/{name}'
+    elif name.lower().endswith(('.bas', '.prg')):      # a BASIC program: /basic
+        name = f'/basic/{name}'
     elif folder:
         name = f'{folder}/{name}'
     data = open(path, 'rb').read()
@@ -262,6 +266,8 @@ def main(args=None, connect=Serial, doc=None):
     name = None
     for path in args:
         name = put(port, lines, path, folder)
+    if start and name.startswith('/basic/'):
+        sys.exit(f'{PROG}: --run starts carts; in BASIC, RUN"{os.path.basename(name)[:-4]}" starts this one')
     if start:
         run(port, lines, name)
 

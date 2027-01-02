@@ -65,8 +65,23 @@ static COLD bool is_firmware_name(const char *n) {   // NAME.bin, for /firmware
 }
 
 #define FW_FOLDER "/firmware/"
+#define BASIC_FOLDER "/basic/"
+
+static COLD bool basic_name(const char *name);
+
+static COLD bool is_basic_upload(const char *n) {    // NAME.bas or NAME.prg, for /basic
+    size_t len = strlen(n);
+    return len > 4 && len <= 64 && (!strcasecmp(n + len - 4, ".bas") || !strcasecmp(n + len - 4, ".prg")) &&
+           basic_name(n);
+}
 
 static COLD bool cart_path(char *path, size_t size, const char *name) {
+    if (!strncmp(name, BASIC_FOLDER, sizeof BASIC_FOLDER - 1)) {   // a program for BASIC: /basic/NAME.bas
+        if (!is_basic_upload(name + sizeof BASIC_FOLDER - 1))
+            return false;
+        snprintf(path, size, "%s", name);
+        return true;
+    }
     if (!strncmp(name, FW_FOLDER, sizeof FW_FOLDER - 1)) {   // a firmware image: /firmware/NAME.bin
         if (!is_firmware_name(name + sizeof FW_FOLDER - 1))
             return false;
@@ -325,7 +340,7 @@ COLD const char *storage_put_cart(const char *name, uint32_t size, uint8_t *buf,
                                   bool (*fill)(uint8_t *buf, uint32_t n, void *ctx), void *ctx) {
     char path[8 + CART_PATH_MAX + 1], tmp[8 + CART_PATH_MAX + 1];
     if (!cart_path(path, sizeof path, name))
-        return "not a cart's name (NAME.cart, NAME.sid or FOLDER/NAME.cart; /firmware/NAME.bin)";
+        return "not a cart's name (NAME.cart, NAME.sid or FOLDER/NAME.cart; /firmware/NAME.bin; /basic/NAME.bas)";
     if (!storage_mount())
         return "no card";
     f_mkdir("/carts");
