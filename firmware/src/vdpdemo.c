@@ -221,7 +221,7 @@ void vdpdemo_line(int y, uint32_t *out) {
     if (t > cyc_max) cyc_max = t;
 }
 
-// Times vdp_compose_line on one line with different parts switched on (core 0, before video starts)
+// Times vdp_compose_line_x2 on one line with different parts switched on (core 0, before video starts)
 void vdpdemo_benchmark(uint32_t *out) {
     static const uint8_t modes[6] = { 0x00, 0x01, 0x03, 0x05, 0x09, 0x0F };
     vdpdemo_frame(2);

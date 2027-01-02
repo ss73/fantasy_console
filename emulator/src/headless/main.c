@@ -219,7 +219,8 @@ int main(int argc, char **argv)
                     in_launcher = false;
                     continue;
                 }
-                launcher_draw(&menu, m->fb);
+                launcher_draw(&menu, menu_fb);
+                ui_to_frame(menu_fb, m->fb);
                 continue;
             }
         }
@@ -275,7 +276,7 @@ int main(int argc, char **argv)
         }
         fclose(f);
     }
-    if (in_menu) memcpy(m->fb, menu_fb, sizeof menu_fb);      /* the screenshot shows the menu */
+    if (in_menu) ui_to_frame(menu_fb, m->fb);                 /* the screenshot shows the menu */
     if (dbg_png) {
         static uint16_t dbuf[DBG_H][DBG_W];
         dbg.page = (dbg_page >= 1 && dbg_page <= DBG_PAGES) ? dbg_page - 1 : 0;

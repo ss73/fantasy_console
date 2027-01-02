@@ -59,6 +59,7 @@ typedef struct app {
     bool button_used;               /* the hold already acted */
     int combo_frames;
     ui_fb screen;                   /* what the launcher or menu draws */
+    uint16_t shown[SCREEN_H][FB_W]; /* ...as a 640-wide frame */
     /* debugger window (F9) */
     SDL_Window *dwin;
     SDL_Renderer *dren;
@@ -337,7 +338,7 @@ int main(int argc, char **argv)
     if (!a.ren) { fprintf(stderr, "fcemu: %s\n", SDL_GetError()); return 1; }
     SDL_RenderSetLogicalSize(a.ren, SCREEN_W, SCREEN_H);
     SDL_RenderSetIntegerScale(a.ren, SDL_TRUE);
-    a.tex = SDL_CreateTexture(a.ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
+    a.tex = SDL_CreateTexture(a.ren, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, FB_W, SCREEN_H);   /* shown 4:3 */
 
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -463,11 +464,11 @@ int main(int argc, char **argv)
                 launcher_path(&a.list, pick, path, sizeof path);
                 load_file(&a, path);
             }
-            if (a.mode == MODE_LAUNCHER) { launcher_draw(&a.list, a.screen); show = &a.screen[0][0]; }
+            if (a.mode == MODE_LAUNCHER) { launcher_draw(&a.list, a.screen); ui_to_frame(a.screen, a.shown); show = &a.shown[0][0]; }
         } else if (a.mode == MODE_MENU) {
             menu_action(&a, sysmenu_update(&a.menu, &a.info, p1 | p2));
-            if (a.mode == MODE_MENU) { sysmenu_draw(&a.menu, &a.info, a.screen); show = &a.screen[0][0]; }
-            else if (a.mode == MODE_LAUNCHER) { launcher_draw(&a.list, a.screen); show = &a.screen[0][0]; }
+            if (a.mode == MODE_MENU) { sysmenu_draw(&a.menu, &a.info, a.screen); ui_to_frame(a.screen, a.shown); show = &a.shown[0][0]; }
+            else if (a.mode == MODE_LAUNCHER) { launcher_draw(&a.list, a.screen); ui_to_frame(a.screen, a.shown); show = &a.shown[0][0]; }
         } else {
             machine_set_pad(a.m, 0, p1);
             machine_set_pad(a.m, 1, p2);
@@ -491,7 +492,7 @@ int main(int argc, char **argv)
                 SDL_QueueAudio(a.audio, buf, n * sizeof *buf);
         }
 
-        SDL_UpdateTexture(a.tex, NULL, show, SCREEN_W * sizeof a.m->fb[0][0]);
+        SDL_UpdateTexture(a.tex, NULL, show, FB_W * sizeof a.m->fb[0][0]);
         SDL_SetRenderDrawColor(a.ren, 0, 0, 0, 255);
         SDL_RenderClear(a.ren);
         SDL_RenderCopy(a.ren, a.tex, NULL, NULL);

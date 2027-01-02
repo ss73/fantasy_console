@@ -1,6 +1,7 @@
 /* VDP in the emulator: the registers and display list (vdp_regs.c) tied to
  * the machine: data-port contention with the blitter, SCANLINE from the CPU
  * clock, the mouse pointer sprite and the LINE interrupt. */
+#include <string.h>
 #include "machine.h"
 
 #define SPRITE_ADDR   VDP_SPRITE_ADDR
@@ -58,5 +59,7 @@ void vdp_render_line(machine *m, int y)
     vdp *v = &m->vdp;
     if (v->dc_ctrl & 0x10) vdp_dlist_line(v, y, dlist_io, m);
     if (y == v->line_cmp) machine_raise_irq(m, IRQ_LINE);
-    vdp_compose_line(v, y, m->fb[y]);
+    uint32_t line[SCREEN_W];                /* two RGB565 pixels a word, left one low */
+    vdp_compose_line_x2(v, y, line);
+    memcpy(m->fb[y], line, sizeof line);
 }

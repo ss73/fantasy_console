@@ -1412,16 +1412,17 @@ static COLD void dump_text(void) {
     // as the screen shows it: from the scrolled-to tile, the map wrapping (vdp_render.c)
     int tshift = (l->config & 8) ? 4 : 3;
     int mapw = 32 << ((l->config >> 4) & 3), maph = 32 << ((l->config >> 6) & 3);
-    int top = l->scroll_y >> tshift, left = l->scroll_x >> tshift;
+    int top = l->scroll_y >> tshift, left = (l->scroll_x & 0x0FFF) >> tshift;
+    int cols = (l->scroll_x & 0x8000) ? 80 : 40;           // hi-res: 640 wide
     printf("\n--- layer 1 text ---\n");
     for (int row = 0; row < 30; row++) {
-        char line[41];
-        for (int col = 0; col < 40; col++) {
+        char line[81];
+        for (int col = 0; col < cols; col++) {
             int r = (top + row) & (maph - 1), k = (left + col) & (mapw - 1);
             uint8_t c = v->vram[(map + (uint32_t)(r * mapw + k) * 2) & (VRAM_SIZE - 1)];
             line[col] = c >= 32 && c < 127 ? (char)c : c ? '.' : ' ';
         }
-        int n = 40;
+        int n = cols;
         while (n > 0 && line[n - 1] == ' ')
             n--;
         line[n] = 0;

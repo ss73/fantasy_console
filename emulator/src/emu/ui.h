@@ -23,6 +23,10 @@ void ui_text(ui_fb fb, int col, int row, const char *s, uint16_t c);
 void ui_text_at(ui_fb fb, int x, int y, const char *s, uint16_t c);
 /* Darkens the buffer to a quarter brightness (behind a menu). */
 void ui_dim(ui_fb fb);
+/* A 320-wide screen as a 640-wide frame (each pixel twice), and a frame as 320 wide (each pair
+ * of pixels averaged). */
+void ui_to_frame(const ui_fb in, uint16_t out[SCREEN_H][FB_W]);
+void ui_from_frame(const uint16_t in[SCREEN_H][FB_W], ui_fb out);
 /* Colour i of the console's default palette. */
 uint16_t ui_palette(uint8_t i);
 

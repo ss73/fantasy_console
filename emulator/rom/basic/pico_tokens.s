@@ -50,6 +50,7 @@
 		keyword_rts "CARTS", PICO_CARTS
 		keyword_rts "CART", PICO_CART
 		keyword_rts "MON", PICO_MON
+		keyword_rts "WIDTH", PICO_WIDTH
 
 		count_tokens
 

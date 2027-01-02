@@ -265,13 +265,13 @@ static void page_video(machine *m, canvas c)
         vdp_layer *l = &v->layer[i];
         int bpp = 1 << ((l->config >> 1) & 3);
         if (l->config & 1)
-            text(c, 1, 7 + i, C_TEXT, "L%d BITMAP %dBPP  BASE $%05X  PAL %d%s", i, bpp, l->tile_base * 512, l->pal_ofs,
-                 (v->dc_ctrl & (2 << i)) ? "" : "  (OFF)");
+            text(c, 1, 7 + i, C_TEXT, "L%d BITMAP %dBPP  BASE $%05X  PAL %d%s%s", i, bpp, l->tile_base * 512, l->pal_ofs,
+                 (l->scroll_x & 0x8000) ? "  HI-RES" : "", (v->dc_ctrl & (2 << i)) ? "" : "  (OFF)");
         else
-            text(c, 1, 7 + i, C_TEXT, "L%d TILES %dBPP %dX%d MAP %dX%d  MAP $%05X TILES $%05X  SCROLL %d,%d%s", i, bpp,
+            text(c, 1, 7 + i, C_TEXT, "L%d TILES %dBPP %dX%d MAP %dX%d  MAP $%05X TILES $%05X  SCROLL %d,%d%s%s", i, bpp,
                  (l->config & 8) ? 16 : 8, (l->config & 8) ? 16 : 8, 32 << ((l->config >> 4) & 3),
-                 32 << ((l->config >> 6) & 3), l->map_base * 512, l->tile_base * 512, l->scroll_x, l->scroll_y,
-                 (v->dc_ctrl & (2 << i)) ? "" : "  (OFF)");
+                 32 << ((l->config >> 6) & 3), l->map_base * 512, l->tile_base * 512, l->scroll_x & 0x0FFF, l->scroll_y,
+                 (l->scroll_x & 0x8000) ? "  HI-RES" : "", (v->dc_ctrl & (2 << i)) ? "" : "  (OFF)");
     }
 
     heading(c, 1, 10, "PALETTE");
@@ -293,7 +293,7 @@ static void page_video(machine *m, canvas c)
     /* the current frame, half size */
     heading(c, 1, 36, "SCREEN");
     for (int y = 0; y < SCREEN_H / 2; y++)
-        for (int x = 0; x < SCREEN_W / 2; x++) c[37 * 8 + y][8 + x] = m->fb[y * 2][x * 2];
+        for (int x = 0; x < SCREEN_W / 2; x++) c[37 * 8 + y][8 + x] = m->fb[y * 2][x * 4];
 
     /* tiles of layer 1 (the text layer at boot) */
     vdp_layer *l = &v->layer[1];

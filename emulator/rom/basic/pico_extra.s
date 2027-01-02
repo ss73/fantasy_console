@@ -708,6 +708,26 @@ PICO_MON:
         KERNAL  K_MONITOR
         rts
 
+; WIDTH 40 or 80: the text screen's columns; clears it. At 80, layer 1 is
+; hi-res, so the bitmap LINE, BOX and BLIT draw on (layer 0) isn't shown.
+PICO_WIDTH:
+        jsr     GETBYT                  ; X = the value
+        cpx     #40
+        beq     @ok
+        cpx     #80
+        beq     @ok
+        jmp     IQERR
+@ok:    stx     Z17                     ; the line width
+        lda     #28                     ; where the last comma zone starts
+        cpx     #80                     ; (zones are 14 wide)
+        bne     :+
+        lda     #70
+:       sta     Z18
+        txa
+        KERNAL  K_TEXTMODE
+        stz     POSX
+        rts
+
 ; ---------------------------------------------------------------------------
 ; VPOKE address, value  (17-bit VRAM address)
 PICO_VPOKE:

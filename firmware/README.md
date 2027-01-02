@@ -158,6 +158,22 @@ limit it to the entries a game uses. Only a full sprite budget over two
 scrolling 8 bpp layers goes over, and the line ring absorbs short runs
 of such lines. The demo scene's busiest line is about 12,500.
 
+Hi-res lines (layer 1 640 wide, layer 0 not shown, 64 sprite slots; see
+SPEC.md), each line timed alone on core 0 at boot, which gives the same
+6,700 as the live test for two 8 bpp tile layers:
+
+| Hi-res scene | Worst line, cycles |
+| --- | --- |
+| 80-column text (1 bpp 8×8 tiles, every cell filled) | 8,250 |
+| 640×240 bitmap, 1 / 2 / 4 bpp | 6,700 / 8,100 / 8,300 |
+| 8 bpp 8×8 tiles, scrolled | 8,000 |
+| 4 bpp 8×8 tiles, scrolled | 10,700 |
+| 80-column text + 64 slots of 8-wide sprites | 14,000 |
+| 80-column text + 64 slots of 64-wide sprites | 15,000 |
+
+The last pass costs about 4,500 cycles on a hi-res line (640 palette lookups)
+and 7,000–7,600 with sprites, whose planes are doubled to 640.
+
 The demo's blits come to about 31,600 modelled CPU cycles a frame and cost
 core 1 about 278,000 of its cycles, roughly 9 per modelled cycle, with no late
 lines. Alone (the stress build prints these), core 1 takes per modelled cycle

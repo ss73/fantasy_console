@@ -3,7 +3,7 @@
 
 // A scene for the VDP compositor, set up directly in VRAM the way a cart would: a scrolling 4 bpp
 // tile layer, the kernal's text layer on top and bouncing sprites, some between the layers and
-// some in front. Each line is drawn by the emulator's vdp_compose_line and timed in CPU cycles.
+// some in front. Each line is drawn by the emulator's vdp_compose_line_x2 and timed in CPU cycles.
 
 typedef struct {
     uint32_t line_max;      // most cycles any line took, last frame

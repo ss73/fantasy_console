@@ -23,6 +23,7 @@
  * (22,050 samples per 8,001,000 cycles, one every 2540/7 cycles) */
 #define CYCLES_PER_SECOND   (CYCLES_PER_FRAME * 60u)
 #define SCREEN_W            320
+#define FB_W                640     /* the frame as shown: 640 wide (320-wide pixels twice) */
 #define SCREEN_H            240
 #define VBLANK_DVI_LINE     480
 
@@ -256,7 +257,7 @@ typedef struct machine {
     modem mdm;
 
 #ifndef MACHINE_NO_FB
-    uint16_t fb[SCREEN_H][SCREEN_W];    /* RGB565 output of the last frame */
+    uint16_t fb[SCREEN_H][FB_W];        /* RGB565 output of the last frame, 640 wide */
 #endif
     host_if host;
 
@@ -334,7 +335,6 @@ void vdp_reg_write(vdp *v, uint8_t reg, uint8_t value);
 void vdp_port_write(vdp *v, int port, uint8_t value);
 void vdp_dlist_begin(vdp *v);
 void vdp_dlist_line(vdp *v, int y, void (*io_write)(void *ctx, uint8_t reg, uint8_t val), void *ctx);
-void vdp_compose_line(vdp *v, int y, uint16_t *dst);
 /* The same, each pixel's colour in both halves of a word (a doubled pixel). */
 void vdp_compose_line_x2(vdp *v, int y, uint32_t *dst);
 void vdp_data_write(machine *m, int port, uint8_t value);

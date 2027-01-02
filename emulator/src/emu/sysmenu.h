@@ -33,7 +33,7 @@ typedef struct sysmenu {
     ui_fb backdrop;             /* the frozen frame, dimmed */
 } sysmenu;
 
-void sysmenu_open(sysmenu *s, const uint16_t frame[SCREEN_H][SCREEN_W]);
+void sysmenu_open(sysmenu *s, const uint16_t frame[SCREEN_H][FB_W]);
 sysmenu_action sysmenu_update(sysmenu *s, sysmenu_info *info, uint16_t pad);
 void sysmenu_draw(const sysmenu *s, const sysmenu_info *info, ui_fb out);
 

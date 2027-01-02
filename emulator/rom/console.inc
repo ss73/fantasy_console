@@ -17,6 +17,7 @@ PAD2_NEW        = $020E
 CURSOR_X        = $0210
 CURSOR_Y        = $0211
 TEXT_COLOUR     = $0212
+TEXT_WIDTH      = $0219         ; 40 or 80 (K_TEXTMODE)
 IRQ_VEC         = $0300         ; RAM vectors: IRQ (and BRK), BRK, NMI
 BRK_VEC         = $0302
 NMI_VEC         = $0304
@@ -39,6 +40,7 @@ K_MUSIC_TICK    = $FF21         ; once per frame, only with your own IRQ handler
 K_PCM_STOP      = $FF24         ; X = voice 4 or 5
 K_MONITOR       = $FF27         ; machine-code monitor; returns when you type X
 K_CURSOR        = $FF30         ; A = character drawn at the cursor, no move
+K_TEXTMODE      = $FF33         ; A = 40 or 80 columns: sets up the text layer and clears it
 
 ; ---- system $9F00 -----------------------------------------------------------
 IRQ_STATUS      = $9F00
@@ -135,6 +137,7 @@ VRAM_DLIST      = $1F800
 VRAM_PALETTE    = $1FA00
 VRAM_SPRITES    = $1FC00
 VRAM_TEXTMAP    = $1E000
+VRAM_TEXTMAP80  = $1D000         ; 128 x 32 cells for 80 columns ($1D000-$1EFFF)
 
 ; ---- blitter $9F40 ----------------------------------------------------------------------
 BLT_SRC         = $9F40

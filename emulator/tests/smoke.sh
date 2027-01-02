@@ -52,6 +52,7 @@ run() {   # name, then fcrun arguments
     echo "debugger $(shasum -a 256 "$OUT/debugger.png" | cut -d' ' -f1)"
     # BASIC: a program, files in its folder, graphics and sound
     run basic --frames 500 --type "10 FOR I=1 TO 5${NL}20 PRINT I;I*I,SQR(I)${NL}30 NEXT${NL}RUN${NL}"
+    run basic-80 --frames 700 --type "BOX 0,0,319,239,2,1${NL}WIDTH 80${NL}FOR I=1 TO 40:PRINT I;TAB(I+4);\"*\";TAB(70);\"ABCDEFGHI\":NEXT${NL}PRINT 1,2,3,4,5,6,7${NL}"   # 80 columns: layer 1 hi-res, the bitmap hidden
     mkdir -p "$OUT/basic"
     run basic-files --basic-dir "$OUT/basic" --frames 900 --type "10 PRINT \"SAVED\"${NL}SAVE \"T\"${NL}SAVE \"T.BAS\"${NL}NEW${NL}LOAD \"T.BAS\"${NL}LIST${NL}DIR${NL}LOAD \"T\"${NL}RUN${NL}"
     run basic-gfx --frames 400 --wav "$OUT/basic.wav" --type "BOX 10,10,150,100,2,1${NL}LINE 0,239,319,120,13${NL}SOUND 0,6000,50,2${NL}"

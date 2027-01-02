@@ -1,5 +1,6 @@
-/* VDP line compositor: draws one 320-pixel line from the VDP's state (two
- * tile/bitmap layers, 128 sprites, the palette) as RGB565. It needs only the
+/* VDP line compositor: draws one line from the VDP's state (two tile/bitmap
+ * layers, 128 sprites, the palette) as 640 RGB565 pixels: a 320-wide line with
+ * each pixel twice, or a hi-res line (layer 1 alone, 640 wide). It needs only the
  * vdp struct, so the Pico 2 firmware uses this file on its own to draw each
  * line just ahead of the DVI output; vdp.c handles the registers, the display
  * list and the line interrupt around it.
@@ -44,6 +45,23 @@ static inline uint32_t blend(uint32_t m, uint32_t a, uint32_t b) { return (a & m
 
 /* A 4 bpp byte as two pixel bytes, in order (exp4) or mirrored (exp4f) */
 static uint16_t exp4[256], exp4f[256];
+/* Four 1 bpp pixels (a nibble, first pixel in its high bit) as a mask of four bytes, in order
+ * (mask1) or mirrored (mask1f) */
+static const uint32_t mask1[16] = {
+    0x00000000u, 0xFF000000u, 0x00FF0000u, 0xFFFF0000u,
+    0x0000FF00u, 0xFF00FF00u, 0x00FFFF00u, 0xFFFFFF00u,
+    0x000000FFu, 0xFF0000FFu, 0x00FF00FFu, 0xFFFF00FFu,
+    0x0000FFFFu, 0xFF00FFFFu, 0x00FFFFFFu, 0xFFFFFFFFu
+};
+static const uint32_t mask1f[16] = {
+    0x00000000u, 0x000000FFu, 0x0000FF00u, 0x0000FFFFu,
+    0x00FF0000u, 0x00FF00FFu, 0x00FFFF00u, 0x00FFFFFFu,
+    0xFF000000u, 0xFF0000FFu, 0xFF00FF00u, 0xFF00FFFFu,
+    0xFFFF0000u, 0xFFFF00FFu, 0xFFFFFF00u, 0xFFFFFFFFu
+};
+/* A 2 bpp nibble as two pixel bytes, in order (exp2) or mirrored (exp2f) */
+static const uint16_t exp2[16] = { 0x0000, 0x0100, 0x0200, 0x0300, 0x0001, 0x0101, 0x0201, 0x0301, 0x0002, 0x0102, 0x0202, 0x0302, 0x0003, 0x0103, 0x0203, 0x0303 };
+static const uint16_t exp2f[16] = { 0x0000, 0x0001, 0x0002, 0x0003, 0x0100, 0x0101, 0x0102, 0x0103, 0x0200, 0x0201, 0x0202, 0x0203, 0x0300, 0x0301, 0x0302, 0x0303 };
 
 static void exp4_init(void)
 {
@@ -82,13 +100,15 @@ static void draw_slow(const uint8_t *vram, uint32_t row, int bpp, int t, int dt,
  * for a constant bpp and direction. */
 static inline void draw_bytes(const uint8_t *src, int bpp, bool flip, int n, uint8_t base, uint8_t *out)
 {
-    if (bpp == 8 || bpp == 4) {             /* four pixels at a time */
+    if (bpp >= 2) {                         /* four pixels at a time */
         uint32_t base4 = base * 0x01010101u;
-        int words = n / 4, sb = bpp == 8 ? 4 : 2;   /* source bytes per word */
+        int words = n / 4, sb = bpp == 8 ? 4 : bpp == 4 ? 2 : 1;   /* source bytes per word */
         for (int i = 0; i < words; i++, out += 4) {
             const uint8_t *q = flip ? src + (words - 1 - i) * sb : src + i * sb;
             uint32_t p;
             if (bpp == 8) { p = ld32(q); if (flip) p = __builtin_bswap32(p); }
+            else if (bpp == 2) p = flip ? exp2f[q[0] & 15] | (uint32_t)exp2f[q[0] >> 4] << 16
+                                        : exp2[q[0] >> 4] | (uint32_t)exp2[q[0] & 15] << 16;
             else if (flip) p = exp4f[q[1]] | (uint32_t)exp4f[q[0]] << 16;
             else p = exp4[q[0]] | (uint32_t)exp4[q[1]] << 16;
             if (!p) continue;               /* the layer's own buffer is already zero */
@@ -96,14 +116,15 @@ static inline void draw_bytes(const uint8_t *src, int bpp, bool flip, int n, uin
         }
         return;
     }
-    int per = 8 / bpp, bytes = n / per;
-    unsigned m = (1u << bpp) - 1;
-    for (int i = 0; i < bytes; i++, out += per) {
-        unsigned b = flip ? src[bytes - 1 - i] : src[i];
-        if (!b) continue;
-        for (int k = 0; k < per; k++) {     /* a select rather than a branch per pixel */
-            unsigned p = (b >> (flip ? k * bpp : 8 - bpp - k * bpp)) & m;
-            out[k] = (uint8_t)(p ? base + p : out[k]);
+    if (bpp == 1) {                         /* eight pixels of one colour: two masked words */
+        uint32_t c4 = (uint8_t)(base + 1) * 0x01010101u;
+        int bytes = n / 8;
+        for (int i = 0; i < bytes; i++, out += 8) {
+            unsigned b = flip ? src[bytes - 1 - i] : src[i];
+            if (!b) continue;
+            uint32_t m0 = flip ? mask1f[b & 15] : mask1[b >> 4], m1 = flip ? mask1f[b >> 4] : mask1[b & 15];
+            st32(out, blend(m0, c4, ld32(out)));
+            st32(out + 4, blend(m1, c4, ld32(out + 4)));
         }
     }
 }
@@ -138,7 +159,7 @@ static inline void draw_run(const uint8_t *vram, uint32_t row, int bpp, int t, i
     }
 }
 
-/* count whole tiles of a 4 or 8 bpp layer from map column cx, row ty of each
+/* count whole tiles of a layer from map column cx, row ty of each
  * tile: constant bpp and tile width in each caller, so each is its own loop.
  * nowrap: no tile row can cross the end of VRAM, so none needs checking. */
 static inline void full_tiles(const uint8_t *vram, uint32_t map_row, int cx, int mapw, uint32_t tiles,
@@ -151,6 +172,10 @@ static inline void full_tiles(const uint8_t *vram, uint32_t map_row, int cx, int
         memcpy(&cell, vram + ((map_row + (uint32_t)cx * 2) & VMASK), 2);
         uint32_t row = ((cell & 0x0800) ? rowf : row0) + (cell & 0x3FFu) * tile_bytes;
         uint8_t base = bpp == 8 ? 0 : (uint8_t)((cell >> 12) << 4);
+        if (bpp == 1) {                     /* colour 1-15 in the top nibble; 0 draws nothing */
+            if (!(cell >> 12)) continue;
+            base = (uint8_t)((cell >> 12) - 1);
+        }
         bool flip = cell & 0x0400;
         if (!nowrap) {
             row &= VMASK;
@@ -184,16 +209,17 @@ static void tile_part(const vdp_layer *l, const uint8_t *vram, unsigned cell, ui
     else draw_run(vram, row, bpp, t, dt, len, tw, (uint8_t)(hi << 4), out);
 }
 
-static void draw_layer(const vdp *v, int n, int y, uint8_t *line)
+/* w = 320, or 640 for a hi-res layer */
+static void draw_layer(const vdp *v, int n, int y, uint8_t *line, int w)
 {
     const vdp_layer *l = &v->layer[n];
     int bpp = 1 << ((l->config >> 1) & 3);
 
-    if (l->config & 1) {                    /* bitmap, 320 wide */
-        uint32_t base = (uint32_t)l->tile_base * 512 + (uint32_t)y * ((uint32_t)SCREEN_W * (uint32_t)bpp / 8);
-        if (bpp == 8) draw_run(v->vram, base, 8, 0, 1, SCREEN_W, SCREEN_W, 0, line);
-        else if (bpp == 1) { if (l->pal_ofs) draw_run(v->vram, base, 1, 0, 1, SCREEN_W, SCREEN_W, (uint8_t)(l->pal_ofs - 1), line); }
-        else draw_run(v->vram, base, bpp, 0, 1, SCREEN_W, SCREEN_W, (uint8_t)(l->pal_ofs << 4), line);
+    if (l->config & 1) {                    /* bitmap, w wide */
+        uint32_t base = (uint32_t)l->tile_base * 512 + (uint32_t)y * ((uint32_t)w * (uint32_t)bpp / 8);
+        if (bpp == 8) draw_run(v->vram, base, 8, 0, 1, w, w, 0, line);
+        else if (bpp == 1) { if (l->pal_ofs) draw_run(v->vram, base, 1, 0, 1, w, w, (uint8_t)(l->pal_ofs - 1), line); }
+        else draw_run(v->vram, base, bpp, 0, 1, w, w, (uint8_t)(l->pal_ofs << 4), line);
         return;
     }
 
@@ -206,7 +232,7 @@ static void draw_layer(const vdp *v, int n, int y, uint8_t *line)
     int py = (y + l->scroll_y) & ((maph << tshift) - 1);
     int ty = py & (tw - 1);
     uint32_t map_row = map + (uint32_t)((py >> tshift) * mapw) * 2;
-    int px = l->scroll_x & ((mapw << tshift) - 1);
+    int px = (l->scroll_x & 0x0FFF) & ((mapw << tshift) - 1);
     int cx = px >> tshift, tx = px & (tw - 1);
     int x = 0;
 #define CELL(c) ((unsigned)(v->vram[(map_row + (uint32_t)(c) * 2) & VMASK] | \
@@ -217,7 +243,7 @@ static void draw_layer(const vdp *v, int n, int y, uint8_t *line)
         x = tw - tx;
         cx = (cx + 1) & (mapw - 1);
     }
-    int count = (SCREEN_W - x) >> tshift;   /* whole tiles */
+    int count = (w - x) >> tshift;   /* whole tiles */
     bool nowrap = tiles + 1024u * (uint32_t)(tw * tw * bpp / 8) <= VRAM_SIZE;
 #define FULL(b, w) (nowrap ? full_tiles(v->vram, map_row, cx, mapw, tiles, ty, b, w, count, true, line + x) \
                            : full_tiles(v->vram, map_row, cx, mapw, tiles, ty, b, w, count, false, line + x))
@@ -225,14 +251,16 @@ static void draw_layer(const vdp *v, int n, int y, uint8_t *line)
     else if (bpp == 8)             FULL(8, 16);
     else if (bpp == 4 && tw == 8)  FULL(4, 8);
     else if (bpp == 4)             FULL(4, 16);
+    else if (bpp == 2 && tw == 8)  FULL(2, 8);
+    else if (bpp == 1 && tw == 8)  FULL(1, 8);  /* (16x16 at 1 and 2 bpp: tile by tile below) */
 #undef FULL
     else
         for (int k = 0; k < count; k++)
             tile_part(l, v->vram, CELL((cx + k) & (mapw - 1)), tiles, bpp, tw, ty, 0, tw, line + x + k * tw);
     x += count * tw;
     cx = (cx + count) & (mapw - 1);
-    if (x < SCREEN_W)                       /* the start of the last tile */
-        tile_part(l, v->vram, CELL(cx), tiles, bpp, tw, ty, 0, SCREEN_W - x, line + x);
+    if (x < w)                       /* the start of the last tile */
+        tile_part(l, v->vram, CELL(cx), tiles, bpp, tw, ty, 0, w - x, line + x);
 #undef CELL
 }
 
@@ -304,14 +332,15 @@ static inline int sprite_row4(const uint8_t *src, int bpp, bool flip, int w, int
 }
 
 /* Per-line sprite budget: 128 slots, a sprite 8/16/32/64 pixels wide taking 4/5/7/12 (about its
- * fixed cost plus its width, measured on the Pico 2), so 32 small sprites or 10 wide ones */
+ * fixed cost plus its width, measured on the Pico 2), so 32 small sprites or 10 wide ones; 64 slots
+ * on a hi-res line, whose layer takes twice the time */
 static const uint8_t slot_cost[4] = { 4, 5, 7, 12 };
 
 /* The sprites on this line, resolved to one colour and depth per pixel (the
  * lowest-numbered sprite wins, and a hidden opaque pixel records a
  * collision). Returns a bit mask of the depths present (bit d), 0 if none;
  * col/dm are valid between *x0 and *x1 only. */
-static int resolve_sprites(vdp *v, int y, uint8_t *col, uint8_t *dm, int *x0, int *x1)
+static int resolve_sprites(vdp *v, int y, int budget, uint8_t *col, uint8_t *dm, int *x0, int *x1)
 {
     int slots = 0, depths = 0;
     int lo = SCREEN_W, hi = 0;
@@ -329,7 +358,7 @@ static int resolve_sprites(vdp *v, int y, uint8_t *col, uint8_t *dm, int *x0, in
         unsigned a6 = (a1 >> 16) & 0xFF, a7 = a1 >> 24;
         int d = (a6 >> 2) & 3, h = 8 << ((a7 >> 2) & 3);
         int w = 8 << (a7 & 3);
-        if ((slots += slot_cost[a7 & 3]) > 128) break;    /* per-line budget */
+        if ((slots += slot_cost[a7 & 3]) > budget) break; /* per-line budget */
         uint32_t a0 = ld32(attr);                           /* bytes 0-3: graphics and X */
         int sx = (int32_t)(a0 << 6) >> 22;                  /* bits 16-25, 10-bit signed */
         if (sx >= SCREEN_W || sx + w <= 0) continue;
@@ -385,7 +414,7 @@ static int resolve_sprites(vdp *v, int y, uint8_t *col, uint8_t *dm, int *x0, in
  * sprites behind, backdrop. Constant layer and sprite switches in each caller. */
 static inline uint32_t pal_entry(const uint8_t *pal, unsigned c);
 
-static inline void combine(uint8_t *line, uint32_t *dst2, const uint8_t *pal, const uint8_t *l0,
+static inline void combine(uint32_t *dst2, const uint8_t *pal, const uint8_t *l0,
                            const uint8_t *l1, const uint8_t *sc, const uint8_t *dm, uint8_t border,
                            bool e0, bool e1, bool spr)
 {
@@ -400,13 +429,10 @@ static inline void combine(uint8_t *line, uint32_t *dst2, const uint8_t *pal, co
         if (dd) o = blend(~nzmask(dd ^ d2), s, o);
         if (e1) { uint32_t a = ld32(l1 + x); o = blend(nzmask(a), a, o); }
         if (dd) o = blend(~nzmask(dd ^ d3), s, o);
-        if (dst2) {                         /* straight to doubled RGB565 */
-            dst2[x] = pal_entry(pal, o & 0xFF) * 0x10001u;
-            dst2[x + 1] = pal_entry(pal, (o >> 8) & 0xFF) * 0x10001u;
-            dst2[x + 2] = pal_entry(pal, (o >> 16) & 0xFF) * 0x10001u;
-            dst2[x + 3] = pal_entry(pal, o >> 24) * 0x10001u;
-        } else
-            st32(line + x, o);
+        dst2[x] = pal_entry(pal, o & 0xFF) * 0x10001u;        /* each pixel twice */
+        dst2[x + 1] = pal_entry(pal, (o >> 8) & 0xFF) * 0x10001u;
+        dst2[x + 2] = pal_entry(pal, (o >> 16) & 0xFF) * 0x10001u;
+        dst2[x + 3] = pal_entry(pal, o >> 24) * 0x10001u;
     }
 }
 
@@ -417,36 +443,76 @@ static inline void combine(uint8_t *line, uint32_t *dst2, const uint8_t *pal, co
 #endif
 
 /* combine with the layer and sprite switches made constant */
-static ALWAYS_INLINE void combine_any(uint8_t *line, uint32_t *dst2, const uint8_t *pal, const uint8_t *l0,
+static ALWAYS_INLINE void combine_any(uint32_t *dst2, const uint8_t *pal, const uint8_t *l0,
                                       const uint8_t *l1, const uint8_t *sc, const uint8_t *dm, uint8_t border,
                                       bool e0, bool e1, bool spr)
 {
     switch ((spr ? 4 : 0) | (e1 ? 2 : 0) | (e0 ? 1 : 0)) {
-    case 0: combine(line, dst2, pal, l0, l1, sc, dm, border, false, false, false); break;
-    case 1: combine(line, dst2, pal, l0, l1, sc, dm, border, true, false, false); break;
-    case 2: combine(line, dst2, pal, l0, l1, sc, dm, border, false, true, false); break;
-    case 3: combine(line, dst2, pal, l0, l1, sc, dm, border, true, true, false); break;
-    case 4: combine(line, dst2, pal, l0, l1, sc, dm, border, false, false, true); break;
-    case 5: combine(line, dst2, pal, l0, l1, sc, dm, border, true, false, true); break;
-    case 6: combine(line, dst2, pal, l0, l1, sc, dm, border, false, true, true); break;
-    default: combine(line, dst2, pal, l0, l1, sc, dm, border, true, true, true); break;
+    case 0: combine(dst2, pal, l0, l1, sc, dm, border, false, false, false); break;
+    case 1: combine(dst2, pal, l0, l1, sc, dm, border, true, false, false); break;
+    case 2: combine(dst2, pal, l0, l1, sc, dm, border, false, true, false); break;
+    case 3: combine(dst2, pal, l0, l1, sc, dm, border, true, true, false); break;
+    case 4: combine(dst2, pal, l0, l1, sc, dm, border, false, false, true); break;
+    case 5: combine(dst2, pal, l0, l1, sc, dm, border, true, false, true); break;
+    case 6: combine(dst2, pal, l0, l1, sc, dm, border, false, true, true); break;
+    default: combine(dst2, pal, l0, l1, sc, dm, border, true, true, true); break;
     }
 }
 
-/* The line as colour indices into line, or with dst2 as doubled RGB565 */
-static void compose(vdp *v, int y, uint8_t *line, uint32_t *dst2)
+/* Two 320-wide pixels (a 16-bit load) as four 640-wide ones */
+static inline uint32_t dbl2(const uint8_t *p)
 {
-    uint32_t b0[SCREEN_W / 4], b1[SCREEN_W / 4], bc[SCREEN_W / 4], bd[SCREEN_W / 4];
-    uint8_t *l0 = (uint8_t *)b0, *l1 = (uint8_t *)b1, *sc = (uint8_t *)bc, *dm = (uint8_t *)bd;
+    uint16_t h;
+    memcpy(&h, p, 2);
+    uint32_t t = ((uint32_t)h | (uint32_t)h << 8) & 0x00FF00FFu;
+    return t | t << 8;
+}
+
+/* combine for a hi-res line: layer 1, 640 wide, over the sprites (doubled) and the border; layer 0
+ * isn't shown. Four 640-wide pixels at a time, each output word two different pixels (low half
+ * first). Sprites behind layer 0 and between the layers both show behind layer 1. */
+static ALWAYS_INLINE void combine_hi(uint32_t *dst2, const uint8_t *pal, const uint8_t *l1,
+                                     const uint8_t *sc, const uint8_t *dm, uint8_t border, bool spr)
+{
+    const uint32_t bd4 = border * 0x01010101u, d3 = 0x03030303u;
+    for (int hx = 0; hx < 2 * SCREEN_W; hx += 4) {
+        int x = hx >> 1;
+        uint32_t o = bd4, dd = spr ? dbl2(dm + x) & d3 : 0, s = 0;
+        if (dd) {
+            s = dbl2(sc + x);
+            o = blend(nzmask(dd), s, o);
+        }
+        uint32_t a = ld32(l1 + hx);
+        o = blend(nzmask(a), a, o);
+        if (dd) o = blend(~nzmask(dd ^ d3), s, o);
+        dst2[x] = pal_entry(pal, o & 0xFF) | pal_entry(pal, (o >> 8) & 0xFF) << 16;
+        dst2[x + 1] = pal_entry(pal, (o >> 16) & 0xFF) | pal_entry(pal, o >> 24) << 16;
+    }
+}
+
+/* The line as 640 RGB565 pixels, two a word. Hi-res (L1_SCROLL_X bit
+ * 15): layer 1 is 640 wide and layer 0 isn't shown, so layer 1 takes both layers' buffers. */
+static void compose(vdp *v, int y, uint32_t *dst2)
+{
+    uint32_t bl[2 * SCREEN_W / 4], bc[SCREEN_W / 4], bd[SCREEN_W / 4];
+    uint8_t *sc = (uint8_t *)bc, *dm = (uint8_t *)bd;
     exp4_init();
+    bool e0 = v->dc_ctrl & 2, e1 = v->dc_ctrl & 4, hires = e1 && (v->layer[1].scroll_x & 0x8000);
     int x0 = 0, x1 = 0;
-    bool spr = (v->dc_ctrl & 8) && resolve_sprites(v, y, sc, dm, &x0, &x1);
-    bool e0 = v->dc_ctrl & 2, e1 = v->dc_ctrl & 4;
+    bool spr = (v->dc_ctrl & 8) && resolve_sprites(v, y, hires ? 64 : 128, sc, dm, &x0, &x1);
     const uint8_t *pal = &v->vram[VDP_PALETTE_ADDR];
-    if (e0) { memset(l0, 0, SCREEN_W); draw_layer(v, 0, y, l0); }
-    if (e1) { memset(l1, 0, SCREEN_W); draw_layer(v, 1, y, l1); }
-    if (dst2) combine_any(NULL, dst2, pal, l0, l1, sc, dm, v->border, e0, e1, spr);
-    else combine_any(line, NULL, pal, l0, l1, sc, dm, v->border, e0, e1, spr);
+    if (hires) {
+        uint8_t *l1 = (uint8_t *)bl;
+        memset(l1, 0, 2 * SCREEN_W);
+        draw_layer(v, 1, y, l1, 2 * SCREEN_W);
+        if (spr) combine_hi(dst2, pal, l1, sc, dm, v->border, true);
+        else combine_hi(dst2, pal, l1, sc, dm, v->border, false);
+    } else {
+        uint8_t *l0 = (uint8_t *)bl, *l1 = l0 + SCREEN_W;
+        if (e0) { memset(l0, 0, SCREEN_W); draw_layer(v, 0, y, l0, SCREEN_W); }
+        if (e1) { memset(l1, 0, SCREEN_W); draw_layer(v, 1, y, l1, SCREEN_W); }
+        combine_any(dst2, pal, l0, l1, sc, dm, v->border, e0, e1, spr);
+    }
 }
 
 
@@ -462,24 +528,11 @@ static inline uint32_t pal_entry(const uint8_t *pal, unsigned c)
 #endif
 }
 
-void vdp_compose_line(vdp *v, int y, uint16_t *dst)
-{
-    if (!(v->dc_ctrl & 1)) {
-        memset(dst, 0, SCREEN_W * sizeof *dst);
-        return;
-    }
-    uint8_t line[SCREEN_W];
-    compose(v, y, line, NULL);
-    const uint8_t *pal = &v->vram[VDP_PALETTE_ADDR];
-    for (int x = 0; x < SCREEN_W; x++)
-        dst[x] = (uint16_t)pal_entry(pal, line[x]);
-}
-
 void vdp_compose_line_x2(vdp *v, int y, uint32_t *dst)
 {
     if (!(v->dc_ctrl & 1)) {
         memset(dst, 0, SCREEN_W * sizeof *dst);
         return;
     }
-    compose(v, y, NULL, dst);
+    compose(v, y, dst);
 }

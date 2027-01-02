@@ -186,6 +186,7 @@ The console doesn't start BASIC by itself when it finds a keyboard: the launcher
 | `BLIT src, dst, w, h` | Blitter copy within VRAM |
 | `CARTS` / `CART"name"` | Open the launcher / start a cart |
 | `MON` | Enter the machine-code monitor (ROM bank 1); `X` returns to BASIC |
+| `WIDTH n` | Text screen of 40 or 80 columns; clears it. At 80 the bitmap layer isn't shown (see Hi-res) |
 | File commands | See Program files below |
 
 The new keywords are appended to BASIC's keyword table and dispatched by its statement parser; apart from the floating-point package, the original code stays intact.
@@ -213,20 +214,22 @@ The VDP owns 128 KB of VRAM that the CPU reaches only through auto-incrementing 
 
 | Parameter | Value |
 | --- | --- |
-| Output | DVI (HDMI-compatible), 640×480 @ 60 Hz; logical 320×240, each pixel 2×2 |
+| Output | DVI (HDMI-compatible), 640×480 @ 60 Hz; logical 320×240, each pixel 2×2; a hi-res line 640 wide, each pixel 1×2 |
 | VRAM | 128 KB, separate from CPU memory |
 | CPU access | 2 address/data ports, 17-bit address, auto-increment step 0, ±1, ±2 … ±320 |
 | Palette | 256 entries × RGB565, at VRAM `$1FA00`; rewritable per scanline |
 | Layers | 2, each tile or bitmap mode, independent scroll X/Y, enable bit |
 | Tile mode | 1, 2, 4 or 8 bpp; 8×8 or 16×16 tiles; maps 32–256 cells per side; 16-bit cells (tile 0–1023, flip H/V, 4-bit palette offset) |
-| Bitmap mode | 320×240 at 4 bpp (37.5 KB) or 8 bpp (75 KB), palette offset |
+| Bitmap mode | 320×240 at 4 bpp (37.5 KB) or 8 bpp (75 KB), palette offset; hi-res 640×240 at 1, 2 or 4 bpp (19, 37.5 or 75 KB) |
 | Sprites | 128, attribute table at VRAM `$1FC00` (8 B each); 8–64 px per side; 4 or 8 bpp; flip; palette offset; depth: behind, between or in front of layers |
-| Sprite limits | A budget of 128 slots per scanline; a sprite 8, 16, 32 or 64 pixels wide takes 4, 5, 7 or 12 slots (its fixed cost plus its width, as measured on the Pico 2). So a line holds 32 small sprites, 10 of the widest (640 pixels, two screen widths), or a mix such as one 64-pixel sprite and 29 small ones. All 128 can be on screen at once on different lines. Past the budget the lowest-numbered sprites are drawn and the rest dropped on that line. `DC_CTRL` bits 5–7 can limit the table to its first 16–112 entries, which saves the compositor scanning the rest |
+| Sprite limits | A budget of 128 slots per scanline; a sprite 8, 16, 32 or 64 pixels wide takes 4, 5, 7 or 12 slots (its fixed cost plus its width, as measured on the Pico 2). So a line holds 32 small sprites, 10 of the widest (640 pixels, two screen widths), or a mix such as one 64-pixel sprite and 29 small ones. All 128 can be on screen at once on different lines. Past the budget the lowest-numbered sprites are drawn and the rest dropped on that line. A hi-res line has 64 slots. `DC_CTRL` bits 5–7 can limit the table to its first 16–112 entries, which saves the compositor scanning the rest |
 | Collision | 4-bit collision mask per sprite; overlap sets a flag and can raise an IRQ |
 | Raster | Readable scanline counter; line-compare IRQ; VSYNC IRQ |
 | Text | The console's own 8×8 arcade-style font in kernal ROM, copied to VRAM at boot for a text layer |
 
 **Display list.** A list in VRAM of (scanline, register, value) entries that the VDP applies at the start of each matching line — a copper-style coprocessor. It gives split screens, palette gradients and per-line scroll with no CPU time.
+
+**Hi-res (80 columns).** Bit 7 of `$9F39` (the high byte of `L1_SCROLL_X`) makes layer 1 hi-res: it is drawn 640 pixels wide, at any depth and tile size, with its scroll X in its own pixels, and layer 0 isn't shown (its enable bit and registers are kept). Sprites, their coordinates and the border stay 320 wide, each pixel doubled; sprites behind layer 0 and between the layers both show behind layer 1. A hi-res line takes the compositor twice as long per pixel of the layer, so its sprite budget is 64 slots: 16 small sprites or 5 of the widest, the rest dropped as on any line. Hardware of the time gave something up for hi-res too (the Amiga's hi-res had fewer colour planes); here it is layer 0 and half the sprites. With layer 1 off the bit does nothing. The display list can set it per line, for graphics above and 80-column text below. The kernal's 80-column text is this mode with the 8×8 font: 80×30 characters.
 
 **VRAM layout at boot.** `$00000`–`$1EFFF` (124 KB) free for bitmaps, tile maps, tiles and sprite graphics; `$1F000`–`$1F9FF` display list and font, `$1FA00`–`$1FBFF` palette, `$1FC00`–`$1FFFF` sprite attributes.
 
@@ -746,7 +749,8 @@ The desktop emulator in `emulator/` implements the register map. Where this spec
 - Step index table: 0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 320, 640, 40, 80, 160, 512.
 - Display-list entry: 4 bytes, uint16 line, I/O register (low byte of `$9Fxx`), value; sorted by line and ended by line `$FFFF`. Any I/O register can be written, so data-port writes change palette entries per line.
 - Bitmap layers ignore scroll. Where sprites overlap, the lower index wins; overlapping sprites whose collision masks share a bit raise SPRCOL at vblank.
-- Boot VRAM: text map `$1E000` (64 × 32 cells), font `$1F000`, display list `$1F800`.
+- Boot VRAM: text map `$1E000` (64 × 32 cells), font `$1F000`, display list `$1F800`. The 80-column text map is `$1D000`–`$1EFFF` (128 × 32 cells).
+- The emulator's frame is 640×240 RGB565, as the Pico's line buffers hold it (a 320-wide line has each pixel twice); `--png` screenshots are 640×480, as sent over DVI, and the launcher and system menu are drawn at 320×240 and doubled.
 
 **Blitter**
 
@@ -780,17 +784,17 @@ The desktop emulator in `emulator/` implements the register map. Where this spec
 - **Floating point.** On the MXU as described above (`pico_float.s`). A variable's value is 4 bytes, a string's descriptor 3 and an integer 2; `FOR` frames and the expression stack keep Microsoft's 5-byte format. An MXU error becomes BASIC's: divide by zero `?DIVISION BY ZERO`, overflow (or a result of 2<sup>127</sup> or more) `?OVERFLOW`, a domain error (`LOG` of 0 or less, `SQR` of a negative) `?ILLEGAL QUANTITY`. `FMT` is set before every operation, so a program's own MXU use can't upset BASIC's; nothing else uses the MXU. Measured against the 5-byte package on the emulator, loops of `+`, `-` and `*` run at the same speed (an empty `FOR` loop 2% slower), `/` 17% faster, `STR$` 14% faster, `SIN` and `SQR` 6.7 times, `^` 5.2 times, `LOG` and `EXP` 4.5 times as fast.
 - **Memory.** Program text from `$0401` (`$0400` holds 0) to `$9DFF`: 39,423 bytes free. `$9E00`–`$9EFF` is BASIC's file buffer. BASIC's zero page runs from `$02` to about `$E2`, plus `$F0`/`$F1`; BASIC's variables in kernal RAM are at `$0238`–`$026F`.
 - **Boot.** The kernal copies two trampolines to `$0220` (they switch the ROM window, so they run from RAM), checks for the signature `MSB` at `$C003` of bank 2, and jumps to `$C000` there. With bank 2 empty it shows its banner as before.
-- **Tokens.** Statements keep Commodore's token numbers where both have the keyword (`DATA` `$83`, `PRINT` `$99`, `SYS` `$9E`, `NEW` `$A2`), so the usual `10 SYS 1037` stub tokenizes as on a C64. Slots Commodore used for file I/O hold console statements. The keyword table is longer than 256 bytes, so the tokenizer and `LIST` walk it with a zero-page pointer.
+- **Tokens.** Statements keep Commodore's token numbers where both have the keyword (`DATA` `$83`, `PRINT` `$99`, `SYS` `$9E`, `NEW` `$A2`), so the usual `10 SYS 1037` stub tokenizes as on a C64. Slots Commodore used for file I/O hold console statements. The console's own statements follow `NEW` (`LINE` `$A3` to `WIDTH` `$AA`); adding one moves the tokens after it (`TO`, `THEN`, the operators, the functions) up by one, so a `.prg` saved before `WIDTH` was added lists wrongly, while `.bas` text is unaffected. The keyword table is longer than 256 bytes, so the tokenizer and `LIST` walk it with a zero-page pointer.
 - **Keyboard.** Letters outside quotes become capitals as they are typed. Esc is the BREAK key. `GET` does not wait; keys typed while a program runs wait in an 8-key queue. The line editor has a blinking cursor, drawn through a new kernal entry at `$FF30` (draw character A at the cursor without moving it).
-- **Graphics.** At start BASIC turns layer 0 into a 4 bpp 320×240 bitmap at VRAM `$00000`, cleared to colour 0 (transparent) under the text layer. `LINE` and `BOX` draw on it with colours 0–15; `BOX` with a nonzero fill argument fills, clipped to the screen. `BLIT` copies within VRAM in that bitmap's layout (4 bpp, 160 bytes per row; width in pixels, height in rows).
+- **Graphics.** At start BASIC turns layer 0 into a 4 bpp 320×240 bitmap at VRAM `$00000`, cleared to colour 0 (transparent) under the text layer. At 80 columns the bitmap isn't shown, but `LINE`, `BOX` and `BLIT` still draw on it, and it shows again after `WIDTH 40`. `LINE` and `BOX` draw on it with colours 0–15; `BOX` with a nonzero fill argument fills, clipped to the screen. `BLIT` copies within VRAM in that bitmap's layout (4 bpp, 160 bytes per row; width in pixels, height in rows).
 - **Arguments.** `SPRITE n, x, y, graphics [, flags]`: graphics is the VRAM address ÷ 32 (+32,768 for 8 bpp), flags is attribute byte 6 + 256 × byte 7 (default 12 + 256 × 5: in front, 16×16). `SOUND voice, freq, vol, wave [, adsr]`: adsr is `ATK_DEC` × 256 + `SUS_REL`; volume 0 releases the voice, otherwise the envelope restarts. `JOY(n)` takes slot 1 or 2.
 - **Files.** `/basic` is a folder on the desktop: `basic/` next to the loaded program, or in the current folder, or `--basic-dir`. `LOAD` decides between `.prg` and text from a `.bas` name or the first byte (a digit, space or line end means text). Text loads replace the program and are read through the line editor, so they behave exactly as if typed. `SAVE"name.bas"` writes `LIST` output with LF line ends.
 - **New errors.** `?NOT FOUND ERROR` and `?FILE ERROR` (the message table is indexed by an 8-bit register, so they are short).
 
 **Kernal**
 
-- Jump table: `$FF00` CHROUT, `$FF03` CLS, `$FF06` PADREAD, `$FF09` SETCOLOUR, `$FF0C` PLOT, `$FF0F` GETKEY, `$FF12` PRINT, `$FF15` MUSIC_PLAY, `$FF18` MUSIC_STOP, `$FF1B` SFX_PLAY, `$FF1E` PCM_PLAY, `$FF21` MUSIC_TICK, `$FF24` PCM_STOP, `$FF27` MONITOR, `$FF30` CURSOR (BASIC's cursor). CHROUT preserves A, X and Y.
-- Kernal RAM: `$0204`–`$0218` boot, pads and text state; `$0219`–`$027F` BASIC; `$0280`–`$02B7` music driver; `$02B8`–`$02FF` monitor; `$0300`–`$03FF` vectors and RAM code (interrupt stubs, KCALL, and helpers the music driver and monitor patch, at fixed addresses).
+- Jump table: `$FF00` CHROUT, `$FF03` CLS, `$FF06` PADREAD, `$FF09` SETCOLOUR, `$FF0C` PLOT, `$FF0F` GETKEY, `$FF12` PRINT, `$FF15` MUSIC_PLAY, `$FF18` MUSIC_STOP, `$FF1B` SFX_PLAY, `$FF1E` PCM_PLAY, `$FF21` MUSIC_TICK, `$FF24` PCM_STOP, `$FF27` MONITOR, `$FF30` CURSOR (BASIC's cursor), `$FF33` TEXTMODE (A = 40 or 80: sets up layer 1 for that many columns, hi-res at 80, and clears the screen). CHROUT preserves A, X and Y.
+- Kernal RAM: `$0204`–`$0219` boot, pads and text state (`$0219` the text width, 40 or 80); `$021A`–`$027F` BASIC; `$0280`–`$02B7` music driver; `$02B8`–`$02FF` monitor; `$0300`–`$03FF` vectors and RAM code (interrupt stubs, KCALL, and helpers the music driver and monitor patch, at fixed addresses).
 - The default IRQ handler acknowledges every source and runs the music driver on VSYNC. If the interrupt was a `BRK`, it saves the registers and opens the monitor instead; leaving the monitor continues after the `BRK`.
 
 **Music driver**
@@ -921,7 +925,7 @@ Every chip register in the I/O page at `$9F00`–`$9FFF`, plus the VRAM-resident
 | `$9F35` | `L0_MAP_BASE` | R/W | Map VRAM address ÷ 512 |
 | `$9F36` | `L0_TILE_BASE` | R/W | Tile or bitmap VRAM address ÷ 512 |
 | `$9F37` | `L0_PAL_OFS` | R/W | Palette offset (bitmap mode) |
-| `$9F38`–`$9F3F` | `L1_*` | R/W | Layer 1, same layout as `$9F30`–`$9F37` |
+| `$9F38`–`$9F3F` | `L1_*` | R/W | Layer 1, same layout as `$9F30`–`$9F37`; `$9F39` bit 7: hi-res (layer 1 640 wide, layer 0 not shown) |
 
 ### Sprite attributes — VRAM `$1FC00` + 8 × n
 

@@ -85,8 +85,8 @@ void vdp_reg_write(vdp *v, uint8_t r, uint8_t val)
     if (r >= 0x10) {
         vdp_layer *l = &v->layer[(r - 0x10) >> 3];
         switch (r & 7) {
-        case 0: l->scroll_x = (uint16_t)((l->scroll_x & 0x0F00) | val); break;
-        case 1: l->scroll_x = (uint16_t)((l->scroll_x & 0x00FF) | ((val & 0x0F) << 8)); break;
+        case 0: l->scroll_x = (uint16_t)((l->scroll_x & 0x8F00) | val); break;
+        case 1: l->scroll_x = (uint16_t)((l->scroll_x & 0x00FF) | ((val & (r & 8 ? 0x8F : 0x0F)) << 8)); break;   /* L1 bit 7: hi-res */
         case 2: l->scroll_y = (uint16_t)((l->scroll_y & 0x0F00) | val); break;
         case 3: l->scroll_y = (uint16_t)((l->scroll_y & 0x00FF) | ((val & 0x0F) << 8)); break;
         case 4: l->config = val; break;

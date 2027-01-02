@@ -15,7 +15,6 @@
         .setcpu "W65C02"
         .include "console.inc"
 
-TEXT_COLS       = 40
 TEXT_ROWS       = 30
 TOP_ROW         = $0213         ; text map row shown at screen row 0
 PREV1           = $0214         ; previous pad state, for PAD*_NEW
@@ -97,15 +96,12 @@ reset:
         sta VDP_DATA0
         sta VDP_DATA0
 
-        ; text layer on layer 1: 1 bpp, 8x8 tiles, 64x32 map
-        lda #$10
-        sta L1_CONFIG
-        lda #<(VRAM_TEXTMAP / 512)
-        sta L1_MAP_BASE
+        ; text layer on layer 1: 1 bpp, 8x8 tiles, 64x32 map, 40 columns
+        lda #40
+        sta TEXT_WIDTH
+        jsr text_layer
         lda #<(VRAM_FONT / 512)
         sta L1_TILE_BASE
-        stz L1_SCROLL_X
-        stz L1_SCROLL_X+1
         stz L1_SCROLL_Y
         stz L1_SCROLL_Y+1
         lda #DEFAULT_BACK
@@ -202,8 +198,38 @@ banner: .byte "PICO RETRO CONSOLE", 13
 ; ---------------------------------------------------------------------------
 ; Text console
 ;
-; Map cell address for column X, screen row Y:
-;   $1E000 + ((TOP_ROW + Y) & 31) * 128 + X * 2
+; Map cell address for column X, screen row Y, with r = (TOP_ROW + Y) & 31:
+;   40 columns: $1E000 + r * 128 + X * 2   (64 x 32 map)
+;   80 columns: $1D000 + r * 256 + X * 2   (128 x 32 map, layer 1 hi-res)
+
+; $FF33: A = 40 or 80 (anything else is 40). Sets up layer 1 for that many
+; columns and clears the screen.
+textmode:
+        cmp #80
+        beq @set
+        lda #40
+@set:   sta TEXT_WIDTH
+        jsr text_layer
+        jmp cls
+
+; Layer 1's map, its size and hi-res for TEXT_WIDTH (scroll X back to 0).
+text_layer:
+        bit TEXT_WIDTH          ; bit 6: 80 ($50) rather than 40 ($28)
+        bvs @w80
+        lda #$10                ; 1 bpp, 8x8 tiles, 64x32 map
+        sta L1_CONFIG
+        lda #<(VRAM_TEXTMAP / 512)
+        sta L1_MAP_BASE
+        stz L1_SCROLL_X+1
+        bra @x
+@w80:   lda #$20                ; 128x32 map
+        sta L1_CONFIG
+        lda #<(VRAM_TEXTMAP80 / 512)
+        sta L1_MAP_BASE
+        lda #$80                ; hi-res: 640 wide, layer 0 not shown
+        sta L1_SCROLL_X+1
+@x:     stz L1_SCROLL_X
+        rts
 
 ; Points VRAM port 0 at the cell for CURSOR_X / CURSOR_Y, step 1.
 cell_addr:
@@ -211,6 +237,17 @@ cell_addr:
         clc
         adc CURSOR_Y
         and #31
+        jsr row_addr
+        lda CURSOR_X
+        asl
+        ora VDP_ADDR0
+        sta VDP_ADDR0
+        rts
+
+; Points VRAM port 0 at the start of map row A (0-31), step 1.
+row_addr:
+        bit TEXT_WIDTH
+        bvs @w80
         pha
         lsr                     ; row / 2 -> high byte offset
         clc
@@ -221,28 +258,18 @@ cell_addr:
         ror
         ror                     ; bit 0 -> bit 7
         sta VDP_ADDR0
-        lda CURSOR_X
-        asl
-        ora VDP_ADDR0
-        sta VDP_ADDR0
-        lda #1 | (1 << 4)       ; A16 set, step +1
+        bra @step
+@w80:   clc                     ; a row is 256 bytes
+        adc #>(VRAM_TEXTMAP80 & $FFFF)
+        sta VDP_ADDR0+1
+        stz VDP_ADDR0
+@step:  lda #1 | (1 << 4)       ; A16 set, step +1
         sta VDP_ADDR0+2
         rts
 
 ; Clears map row A (0-31).
 clear_map_row:
-        pha
-        lsr
-        clc
-        adc #>(VRAM_TEXTMAP & $FFFF)
-        sta VDP_ADDR0+1
-        pla
-        and #1
-        ror
-        ror
-        sta VDP_ADDR0
-        lda #1 | (1 << 4)
-        sta VDP_ADDR0+2
+        jsr row_addr
         lda TEXT_COLOUR
         asl
         asl
@@ -250,6 +277,9 @@ clear_map_row:
         asl
         tay
         ldx #64
+        bit TEXT_WIDTH
+        bvc @c
+        ldx #128
 @c:     lda #' '
         sta VDP_DATA0
         sty VDP_DATA0
@@ -325,7 +355,7 @@ chrout:
         sta VDP_DATA0
         inc CURSOR_X
         lda CURSOR_X
-        cmp #TEXT_COLS
+        cmp TEXT_WIDTH
         bcc @out
 @nl:    jsr newline
         bra @out
@@ -632,6 +662,7 @@ font:
 
         .segment "KJUMP2"
         jmp cursor_put          ; $FF30  A = character drawn at the cursor
+        jmp textmode            ; $FF33  A = 40 or 80 columns
 
         .segment "VECTORS"
         .word nmi_entry

@@ -48,6 +48,21 @@ void ui_dim(ui_fb fb)
         for (int x = 0; x < SCREEN_W; x++) fb[y][x] = (uint16_t)((fb[y][x] >> 2) & 0x39E7);
 }
 
+void ui_to_frame(const ui_fb in, uint16_t out[SCREEN_H][FB_W])
+{
+    for (int y = 0; y < SCREEN_H; y++)
+        for (int x = 0; x < SCREEN_W; x++) out[y][2 * x] = out[y][2 * x + 1] = in[y][x];
+}
+
+void ui_from_frame(const uint16_t in[SCREEN_H][FB_W], ui_fb out)
+{
+    for (int y = 0; y < SCREEN_H; y++)
+        for (int x = 0; x < SCREEN_W; x++) {
+            uint16_t a = in[y][2 * x], b = in[y][2 * x + 1];
+            out[y][x] = (uint16_t)(((a & 0xF7DE) >> 1) + ((b & 0xF7DE) >> 1) + (a & b & 0x0821));
+        }
+}
+
 uint16_t ui_palette(uint8_t i)
 {
     return (uint16_t)(palette_rgb565[i * 2] | (palette_rgb565[i * 2 + 1] << 8));

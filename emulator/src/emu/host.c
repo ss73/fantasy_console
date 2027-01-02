@@ -461,9 +461,12 @@ static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t len)
     fwrite(t, 1, 4, f);
 }
 
+/* The frame as the console sends it: 640x480, each line twice */
 int emu_write_png(const machine *m, const char *path)
 {
-    return emu_write_png_rgb565(path, &m->fb[0][0], SCREEN_W, SCREEN_H);
+    static uint16_t px[SCREEN_H * 2][FB_W];
+    for (int y = 0; y < SCREEN_H * 2; y++) memcpy(px[y], m->fb[y / 2], sizeof px[y]);
+    return emu_write_png_rgb565(path, &px[0][0], FB_W, SCREEN_H * 2);
 }
 
 int emu_write_png_rgb565(const char *path, const uint16_t *pixels, int w, int h)

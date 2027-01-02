@@ -37,9 +37,9 @@ static int item_count(int page)
     }
 }
 
-void sysmenu_open(sysmenu *s, const uint16_t frame[SCREEN_H][SCREEN_W])
+void sysmenu_open(sysmenu *s, const uint16_t frame[SCREEN_H][FB_W])
 {
-    memcpy(s->backdrop, frame, sizeof s->backdrop);
+    ui_from_frame(frame, s->backdrop);
     ui_dim(s->backdrop);
     s->page = PAGE_MAIN;
     s->sel = 0;
